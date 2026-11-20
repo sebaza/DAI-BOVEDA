@@ -280,6 +280,27 @@ export const GLOSARIO: readonly { termino: string; definicion: string }[] = [
 ];
 
 // ---------------------------------------------------------------------------
+// Encabezado del módulo y acciones de la página (enlace a la vista, imprimir). Pensado para quien decide: qué responde, no cómo.
+// ---------------------------------------------------------------------------
+export const ENCABEZADO_NEURAL = {
+  titulo: "Trayectorias estudiantiles",
+  bajada:
+    "Dónde y cuándo se pierden estudiantes de pregrado de la UCN, qué se espera para las cohortes actuales y cuánto confiar en cada cifra. " +
+    "Son cifras de conjuntos: no se muestran nombres, RUT ni listas de estudiantes.",
+  comoLeerla: "Cómo leerla",
+} as const;
+
+export const ACCIONES_NEURAL = {
+  etiqueta: "Acciones de la página",
+  copiarEnlace: "Copiar enlace a esta vista",
+  enlaceCopiado: "Enlace copiado.",
+  enlaceNoCopiado: "No se pudo copiar. Copia la dirección desde la barra del navegador.",
+  imprimir: "Imprimir o guardar en PDF",
+  impresoEl: "Impreso el {fecha}",
+  publicadoEl: "Datos publicados el {fecha}",
+} as const;
+
+// ---------------------------------------------------------------------------
 // Propósito de cada pestaña (una frase) y cómo leerla. Un solo lugar para que el texto no se repita ni se contradiga.
 // ---------------------------------------------------------------------------
 export interface PropositoVista { proposito: string; leer: string }
@@ -475,6 +496,7 @@ export const MODELO_TEXTOS = {
   poblacion: "Población",
   particion: "Partición",
   calculo: "Cálculo",
+  modelo: "Modelo",
   tipos: {
     esperado: "Esperado: lo que el modelo anticipaba para casos que no vio al entrenarse, frente a lo ocurrido.",
     proyeccion: "Proyección: el modelo aplicado a los estudiantes actuales al cierre del corte.",
@@ -625,6 +647,7 @@ export const HISTORICO_TEXTOS = {
     titulo: "Lo esencial",
     sinDatos: "sin datos",
     ver: "Ver el bloque",
+    comparacionUcn: "UCN: {valor}",
     continuidad: { titulo: "Siguieron al año siguiente", detalle: "siguieron {siguieron} de {n} estudiantes" },
     bajas: { titulo: "Bajas en el primer año", detalle: "de {n} bajas, ocurren en el 1.er año (semestres 1 y 2)" },
     eliminados: { titulo: "Eliminados en {anio}", tituloSinDatos: "Eliminados en el último año completo", detalle: "estudiantes de pregrado eliminados en el último año completo" },

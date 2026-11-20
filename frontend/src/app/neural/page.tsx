@@ -33,7 +33,7 @@ function PaginaNeural() {
           <div className="min-h-screen">
             <BovedaCabecera usuario={usuario} onCerrarSesion={cerrarSesion} modulo="DAI Neural" />
             <main className="mx-auto max-w-[1500px] px-4 py-6 md:px-6">
-              <nav aria-label="Ruta de navegación" className="mb-4 min-w-0">
+              <nav data-no-imprimir aria-label="Ruta de navegación" className="mb-4 min-w-0">
                 <ol className="flex min-w-0 items-center gap-2 text-sm">
                   <li className="shrink-0">
                     <Link href="/" className="rounded text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline">

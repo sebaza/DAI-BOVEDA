@@ -355,3 +355,42 @@ select option, select optgroup {
     transition: none;
   }
 }
+
+/* DAI Neural: imprimir o guardar en PDF la pestaña activa. Fuera de la impresión, el encabezado de papel no se ve. */
+[data-solo-imprimir] {
+  display: none;
+}
+
+@media print {
+  :root {
+    --portal-bg: #ffffff;
+    --portal-bg-soft: #ffffff;
+    --portal-bg-gradient: none;
+    --portal-fg: #111111;
+    --portal-muted: #444444;
+    --boveda-linea: #bbbbbb;
+    --boveda-madera: #ffffff;
+    --boveda-madera-2: #f4f4f4;
+    --portal-panel: #ffffff;
+    --portal-panel-strong: #ffffff;
+    --ucn-azul-claro: #1f4e79;
+    color-scheme: light;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111111;
+  }
+
+  [data-no-imprimir] {
+    display: none !important;
+  }
+
+  [data-solo-imprimir] {
+    display: block !important;
+  }
+
+  main section {
+    break-inside: avoid;
+  }
+}

@@ -245,8 +245,18 @@ export function NeuralSelectorPoblacion({ idPrefijo, jerarquia, seleccion, onSel
   if (!facultades.includes(seleccion.facultad)) facultades.push(seleccion.facultad);
   const programas = jerarquia?.find((f) => f.facultad === seleccion.facultad)?.programas ?? [];
   const valorPrograma = seleccion.programa !== null && programas.some((p) => p.codigo === seleccion.programa) ? seleccion.programa : "";
+  // La población que esta pestaña muestra de verdad (no la elección cruda): la lee el encabezado de impresión del panel.
+  const programaVisible = programas.find((p) => p.codigo === valorPrograma);
+  const poblacionResuelta = jerarquia === null
+    ? null
+    : facultadSinDatos
+      ? UCN
+      : programaVisible
+        ? `${seleccion.facultad} · ${programaVisible.nombre} (${programaVisible.codigo})`
+        : seleccion.facultad;
   return (
     <section className={`${CARD} space-y-3`} aria-label={TX.etiqueta}>
+      {poblacionResuelta ? <span hidden data-poblacion-resuelta>{poblacionResuelta}</span> : null}
       <BuscadorPoblacion idPrefijo={idPrefijo} jerarquia={jerarquia} onSeleccion={onSeleccion} />
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1 basis-56 sm:max-w-xs">

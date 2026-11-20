@@ -17,7 +17,7 @@ interface BovedaCabeceraProps {
 export function BovedaCabecera({ usuario, onCerrarSesion, modulo }: BovedaCabeceraProps) {
   const rol = usuario ? rolDelUsuario(usuario) : null;
   return (
-    <header className="boveda-banda sticky top-0 z-30 h-16">
+    <header data-no-imprimir className="boveda-banda sticky top-0 z-30 h-16">
       <div className="mx-auto flex h-full max-w-[1500px] items-center justify-between gap-3 px-4 pb-2 md:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Link

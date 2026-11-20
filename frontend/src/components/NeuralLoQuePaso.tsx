@@ -40,6 +40,10 @@ export function NeuralLoQuePaso({ seleccion, onSeleccion }: { seleccion: Selecci
   const [destino, setDestino] = useState<{ id: string } | null>(null);
   const r = resolverFiltro(seleccion, jerarquia);
   const estado = useCarga((s) => neuralApi.historico(r.filtro, s), [r.filtro.facultad, r.filtro.programa]);
+  // Referencia de toda la UCN para «Lo esencial»: se pide una sola vez mientras haya una facultad o un programa elegido.
+  const conPoblacion = r.filtro.facultad !== null || r.filtro.programa !== null;
+  const estadoUcn = useCarga((s) => neuralApi.historico({ facultad: null, programa: null }, s), [conPoblacion], conPoblacion);
+  const ucn = conPoblacion && estadoUcn.fase === "ok" && estadoUcn.datos.disponible ? estadoUcn.datos : null;
   useEffect(() => {
     if (estado.fase === "ok") setJerarquia(estado.datos.jerarquia ?? []);
   }, [estado]);
@@ -60,12 +64,13 @@ export function NeuralLoQuePaso({ seleccion, onSeleccion }: { seleccion: Selecci
   };
   return (
     <div className="space-y-5">
+      {/* Las cifras van primero para que quepan en la primera pantalla; su etiqueta dice de qué población son. */}
+      {!r.esperandoLista && estado.fase === "ok" && estado.datos.disponible ? <LoEsencial d={estado.datos} ucn={ucn} onIr={ir} /> : null}
       <NeuralSelectorPoblacion idPrefijo="neural-hist" jerarquia={jerarquia} seleccion={r.seleccion} onSeleccion={onSeleccion} programaSinDatos={r.programaSinDatos} facultadSinDatos={r.facultadSinDatos}>
         {estado.fase === "ok" && estado.datos.disponible ? (
           <p className="min-w-0 basis-full text-xs leading-5 text-[var(--portal-muted)]">{TX.leyenda}</p>
         ) : null}
       </NeuralSelectorPoblacion>
-      {!r.esperandoLista && estado.fase === "ok" && estado.datos.disponible ? <LoEsencial d={estado.datos} onIr={ir} /> : null}
       <Segmentado etiqueta={TX.tema} valor={tema} onCambio={setTema} opciones={TEMAS.map((id) => ({ id, label: TX.temas[id] }))} />
       <Carga estado={r.esperandoLista ? { fase: "cargando" } : estado} filas={6} alto="h-10">
         {(d) => (d.disponible ? <Bloques d={d} tema={tema} /> : <Vacio titulo="Aún no hay datos">{TX.noDisponible}</Vacio>)}
@@ -80,33 +85,56 @@ export function NeuralLoQuePaso({ seleccion, onSeleccion }: { seleccion: Selecci
 interface CifraEsencial {
   id: string; titulo: string; tema: TemaHistorico; bloque: number;
   /** Sin cifra para esta población: la tarjeta dice «sin datos». */
-  cifra: { valor: string; detalle: string; pocos: boolean } | null;
+  cifra: {
+    valor: string; detalle: string; pocos: boolean;
+    /** La misma cifra en toda la UCN, como referencia (solo porcentajes y solo con una facultad o un programa elegido). */
+    comparacion: { valor: string; pocos: boolean } | null;
+  } | null;
 }
 
-function cifrasEsenciales(d: HistoricoVista): CifraEsencial[] {
+/** Continuidad al año siguiente: el porcentaje y si sale de pocos casos. */
+function cifraContinuidad(d: HistoricoVista): { valor: string; pocos: boolean } | null {
+  const s = d.siguieron;
+  return s ? { valor: pct(s.pct_siguieron, 0), pocos: s.pocos_casos || s.n < POCOS_CASOS } : null;
+}
+
+/** Parte de las bajas que ocurre en el primer año: el porcentaje y si sale de pocos casos. */
+function cifraBajas(d: HistoricoVista): { valor: string; pocos: boolean } | null {
+  const m = d.semestres;
+  return m && m.pct_bajas_primer_anio != null && m.bajas != null
+    ? { valor: pct(m.pct_bajas_primer_anio, 0), pocos: m.pocos_casos || m.bajas < POCOS_CASOS }
+    : null;
+}
+
+function cifrasEsenciales(d: HistoricoVista, ucn: HistoricoVista | null): CifraEsencial[] {
   const t = TX.esencial;
   const s = d.siguieron;
   const m = d.semestres;
   const e = d.eliminados?.clave ?? null;
+  const continuidad = cifraContinuidad(d);
+  const bajas = cifraBajas(d);
   return [
     {
       id: "continuidad", titulo: t.continuidad.titulo, tema: "permanencia", bloque: 1,
-      cifra: s ? { valor: pct(s.pct_siguieron, 0), detalle: llenar(t.continuidad.detalle, { siguieron: entero(s.siguieron), n: entero(s.n) }), pocos: s.pocos_casos || s.n < POCOS_CASOS } : null,
+      cifra: s && continuidad
+        ? { ...continuidad, detalle: llenar(t.continuidad.detalle, { siguieron: entero(s.siguieron), n: entero(s.n) }), comparacion: ucn ? cifraContinuidad(ucn) : null }
+        : null,
     },
     {
       id: "bajas", titulo: t.bajas.titulo, tema: "permanencia", bloque: 2,
-      cifra: m && m.pct_bajas_primer_anio != null && m.bajas != null
-        ? { valor: pct(m.pct_bajas_primer_anio, 0), detalle: llenar(t.bajas.detalle, { n: entero(m.bajas) }), pocos: m.pocos_casos || m.bajas < POCOS_CASOS }
+      cifra: m && m.bajas != null && bajas
+        ? { ...bajas, detalle: llenar(t.bajas.detalle, { n: entero(m.bajas) }), comparacion: ucn ? cifraBajas(ucn) : null }
         : null,
     },
     {
       id: "eliminados", titulo: e ? llenar(t.eliminados.titulo, { anio: String(e.anio) }) : t.eliminados.tituloSinDatos, tema: "egreso", bloque: 1,
-      cifra: e ? { valor: entero(e.eliminados), detalle: t.eliminados.detalle, pocos: e.eliminados < POCOS_CASOS } : null,
+      // Una cantidad absoluta no se compara con la de toda la UCN.
+      cifra: e ? { valor: entero(e.eliminados), detalle: t.eliminados.detalle, pocos: e.eliminados < POCOS_CASOS, comparacion: null } : null,
     },
   ];
 }
 
-function LoEsencial({ d, onIr }: { d: HistoricoVista; onIr: (tema: TemaHistorico, bloque: number) => void }) {
+function LoEsencial({ d, ucn, onIr }: { d: HistoricoVista; ucn: HistoricoVista | null; onIr: (tema: TemaHistorico, bloque: number) => void }) {
   const t = TX.esencial;
   return (
     <PoblacionContext.Provider value={textoPoblacion(d.filtro, d.programa)}>
@@ -116,7 +144,7 @@ function LoEsencial({ d, onIr }: { d: HistoricoVista; onIr: (tema: TemaHistorico
           <ChipPoblacion />
         </div>
         <ul className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {cifrasEsenciales(d).map((c) => (
+          {cifrasEsenciales(d, ucn).map((c) => (
             <li key={c.id} className="min-w-0">
               <button
                 type="button"
@@ -129,6 +157,12 @@ function LoEsencial({ d, onIr }: { d: HistoricoVista; onIr: (tema: TemaHistorico
                     <span className="mt-1 text-2xl font-bold leading-8 text-[var(--portal-fg)]">{c.cifra.valor}</span>
                     <span className="text-sm leading-5 text-[var(--portal-fg)]">{c.cifra.detalle}</span>
                     {c.cifra.pocos ? <span className="mt-1"><PocosCasos /></span> : null}
+                    {c.cifra.comparacion ? (
+                      <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs leading-5 text-[var(--portal-muted)]">
+                        {llenar(t.comparacionUcn, { valor: c.cifra.comparacion.valor })}
+                        {c.cifra.comparacion.pocos ? <PocosCasos /> : null}
+                      </span>
+                    ) : null}
                   </>
                 ) : (
                   <span className="mt-1 text-sm leading-6 text-[var(--portal-muted)]">{t.sinDatos}</span>

@@ -1,7 +1,7 @@
 "use client";
 
-// Etiqueta del modelo que respalda una conclusión: «T1 · Continuidad · CatBoost … · corte al 1.er semestre», con el desplegable
-// «Cómo se calculó» (población, partición y si es esperado o proyección). Un bloque solo descriptivo dice «Dato observado, sin modelo».
+// Etiqueta del modelo que respalda una conclusión: «T1 · Continuidad · corte al 1.er semestre», con el desplegable
+// «Cómo se calculó» (población, partición, si es esperado o proyección, y el nombre del modelo). Un bloque solo descriptivo dice «Dato observado, sin modelo».
 // Los códigos T1–T6 pueden mostrarse al lector, siempre junto al nombre en español de la tarea. Todo sale de lo que dice el servidor.
 // Un modelo que el servidor no pudo identificar (`modelo_no_identificado`) no muestra etiqueta alguna.
 import { createContext, useContext } from "react";
@@ -31,9 +31,12 @@ export function ChipPoblacion({ soloUcn = false }: { soloUcn?: boolean }) {
   );
 }
 
-/** «T1 · Continuidad · CatBoost (…) · corte al 1.er semestre». El corte ya viene en español desde el servidor. */
+/**
+ * «T1 · Continuidad · corte al 1.er semestre». El corte ya viene en español desde el servidor. El nombre del algoritmo no va
+ * a la vista: queda en la fila «Modelo» de «Cómo se calculó».
+ */
 export function textoModelo(m: ModeloVisible): string {
-  return [`${m.tarea} · ${m.tarea_nombre}`, m.modelo_nombre, m.corte ? llenar(TX.corte, { corte: m.corte }) : ""].filter(Boolean).join(" · ");
+  return [`${m.tarea} · ${m.tarea_nombre}`, m.corte ? llenar(TX.corte, { corte: m.corte }) : ""].filter(Boolean).join(" · ");
 }
 
 /** Un modelo: su etiqueta y el desplegable «Cómo se calculó». */
@@ -53,6 +56,9 @@ export function EtiquetaModelo({ modelo }: { modelo: ModeloVisible }) {
           <div><dt className="inline font-semibold text-[var(--portal-fg)]">{TX.poblacion}: </dt><dd className="inline">{poblacion}</dd></div>
           <div><dt className="inline font-semibold text-[var(--portal-fg)]">{TX.particion}: </dt><dd className="inline">{modelo.particion}</dd></div>
           <div><dt className="inline font-semibold text-[var(--portal-fg)]">{TX.calculo}: </dt><dd className="inline">{tipo}</dd></div>
+          {modelo.modelo_nombre ? (
+            <div><dt className="inline font-semibold text-[var(--portal-fg)]">{TX.modelo}: </dt><dd className="inline">{modelo.modelo_nombre}</dd></div>
+          ) : null}
         </dl>
       </details>
     </div>
