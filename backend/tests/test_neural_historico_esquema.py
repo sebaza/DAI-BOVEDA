@@ -164,3 +164,20 @@ def test_generaciones_descarta_los_campos_que_no_estan_en_la_lista_permitida():
     doc["generaciones"] = g
     j = schemas.HistoricoVista.model_validate(doc).model_dump()["generaciones"]["filas"][0]
     assert "rut" not in j and "esperados" not in j and "persona_key" not in j["resultado"]
+
+
+def test_generaciones_reprobacion_primer_anio_es_opcional_y_conserva_solo_sus_campos():
+    doc = _documento_antiguo()
+    g = _generaciones()                                                  # rows without the field (older document) stay valid
+    g["filas"][0]["reprobacion_primer_anio"] = {"reprobados": 120, "evaluados": 800, "semestres_contados": 2, "persona_key": "x"}
+    g["filas"][1]["reprobacion_primer_anio"] = None
+    g["filas"][1]["reprobacion_primer_anio_motivo"] = "pandemia"
+    doc["generaciones"] = g
+    cerrada, curso = schemas.HistoricoVista.model_validate(doc).model_dump()["generaciones"]["filas"]
+    assert cerrada["reprobacion_primer_anio"] == {"reprobados": 120, "evaluados": 800, "semestres_contados": 2}
+    assert cerrada["reprobacion_primer_anio_motivo"] is None
+    assert curso["reprobacion_primer_anio"] is None and curso["reprobacion_primer_anio_motivo"] == "pandemia"
+    antiguo = _documento_antiguo()
+    antiguo["generaciones"] = _generaciones()
+    fila = schemas.HistoricoVista.model_validate(antiguo).model_dump()["generaciones"]["filas"][0]
+    assert fila["reprobacion_primer_anio"] is None and fila["reprobacion_primer_anio_motivo"] is None

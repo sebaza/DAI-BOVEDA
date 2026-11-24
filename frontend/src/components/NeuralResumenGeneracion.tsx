@@ -43,6 +43,14 @@ const corteCorto = (p: string): string => {
 
 const cifra = (a: number, n: number): string => llenar(TX.cifra, { a: entero(a), n: entero(n), pct: n > 0 ? pct(a / n, 1) : "—" });
 
+/** «Lo que pasó» de T2: reprobación observada del primer año de la generación (inscripciones de ramos, no estudiantes). */
+function pasoT2(f: HistGeneracionFila): ReactNode {
+  const r = f.reprobacion_primer_anio;
+  if (!r) return f.reprobacion_primer_anio_motivo === "pandemia" ? apagado(TX.t2SinRegistro) : apagado(TX.noObservado);
+  const plantilla = f.reprobacion_primer_anio_motivo === "pandemia_parcial" ? TX.t2PasoPandemia : r.semestres_contados === 1 ? TX.t2PasoUnSemestre : TX.t2Paso;
+  return llenar(plantilla, { a: entero(r.reprobados), n: entero(r.evaluados), pct: r.evaluados > 0 ? pct(r.reprobados / r.evaluados, 1) : "—" });
+}
+
 const FOCO = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]";
 
 export function NeuralResumenGeneracion({ hist, proy, opciones, valor, onValor }: {
@@ -150,7 +158,8 @@ function UnaGeneracion({ fila, proy, anios, corte }: { fila: HistGeneracionFila;
         </Item>
       ))),
     },
-    { id: "t2", pregunta: TX.filas.t2, paso: apagado(TX.t2), espera: apagado(TX.t2) },
+    // only a generation the model projects today is waiting for its enrolments; a past one simply has no projection
+    { id: "t2", pregunta: TX.filas.t2, paso: pasoT2(fila), espera: tieneProyeccion(proy, fila.cohorte) ? apagado(TX.t2Espera) : apagado(TX.sinProyeccionGen) },
     {
       id: "t3", pregunta: TX.filas.t3,
       paso: `${etiquetaEgreso}: ${cifra(r.egresados, fila.n)}`,
@@ -290,6 +299,7 @@ function TablaGeneraciones({ filas, proy, anios, corte, onValor }: {
   filas: readonly HistGeneracionFila[]; proy: EstadoCarga<ProyeccionVista>; anios: string; corte: string; onValor: (v: string) => void;
 }) {
   const t = TX.tabla;
+  const t2Un = TX.tablaUnSemestre;
   const orden = [...filas].sort((a, b) => b.cohorte - a.cohorte);
   return (
     <div className="space-y-2">
@@ -297,13 +307,13 @@ function TablaGeneraciones({ filas, proy, anios, corte, onValor }: {
       <p className="text-xs leading-5 text-[var(--portal-muted)]">{TX.todasDescripcion} {llenar(TX.cortePrograma, { corte: corteCorto(corte) })}</p>
       {proy.fase === "error" ? <div className="max-w-3xl"><Aviso>{TX.proyeccionNoDisponible}</Aviso></div> : null}
       <TablaScroll etiqueta={TX.todasTitulo}>
-        <table className="w-full min-w-[56rem] border-collapse">
+        <table className="w-full min-w-[64rem] border-collapse">
           <caption className="sr-only">{TX.todasDescripcion}</caption>
           <thead>
             <tr>
               <th className={TH}>{t.generacion}</th><th className={TH}>{t.ingresos}</th><th className={TH}>{t.estado}</th>
               <th className={TH}>{llenar(t.egresaron, { anios })}</th><th className={TH}>{t.cambiaron}</th><th className={TH}>{t.dejaron}</th>
-              <th className={TH}>{t.eliminados}</th><th className={TH}>{t.sinCierre}</th><th className={TH}>{t.segundoAnio}</th><th className={TH}>{t.proyeccion}</th>
+              <th className={TH}>{t.eliminados}</th><th className={TH}>{t.sinCierre}</th><th className={TH}>{t.segundoAnio}</th><th className={TH}>{t.reprobacion}</th><th className={TH}>{t.proyeccion}</th>
             </tr>
           </thead>
           <tbody>
@@ -331,6 +341,15 @@ function TablaGeneraciones({ filas, proy, anios, corte, onValor }: {
                     {f.siguieron_2do_anio
                       ? <Conteo v={f.siguieron_2do_anio.numerador} n={f.siguieron_2do_anio.denominador} />
                       : apagado(TX.noObservado)}
+                  </td>
+                  <td className={TD}>
+                    {f.reprobacion_primer_anio ? (
+                      <>
+                        <Conteo v={f.reprobacion_primer_anio.reprobados} n={f.reprobacion_primer_anio.evaluados} />
+                        {f.reprobacion_primer_anio_motivo === "pandemia_parcial" ? <span className="block text-xs text-[var(--portal-subtle)]">{TX.tablaUnSemestrePandemia}</span>
+                          : f.reprobacion_primer_anio.semestres_contados === 1 ? <span className="block text-xs text-[var(--portal-subtle)]">{t2Un}</span> : null}
+                      </>
+                    ) : apagado(f.reprobacion_primer_anio_motivo === "pandemia" ? TX.tablaSinRegistro : TX.noObservado)}
                   </td>
                   <td className={TD}>{tieneProyeccion(proy, f.cohorte) ? <Insignia tono="azul">{TX.conProyeccion}</Insignia> : TX.sinProyeccionMarca}</td>
                 </tr>

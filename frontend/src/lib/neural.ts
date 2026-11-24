@@ -403,7 +403,12 @@ export interface HistGeneracionResultado {
 export interface HistGeneracionFila {
   cohorte: number; n: number; pocos_casos: boolean; estado: "cerrada" | "en_curso"; semestres_observados: number;
   resultado: HistGeneracionResultado; siguieron_2do_anio: HistNumDen | null;
+  /** Reprobación observada del primer año: inscripciones de ramos (no estudiantes) de los primeros semestres regulares; `semestres_contados` 1 o 2. */
+  reprobacion_primer_anio?: HistReprobacionPrimerAnio | null;
+  /** Por qué no hay cifra cuando `reprobacion_primer_anio` es nulo: «pandemia» (no se registró), «sin_observar» o «sin_notas». */
+  reprobacion_primer_anio_motivo?: "pandemia" | "pandemia_parcial" | "sin_observar" | "sin_notas" | null;
 }
+export interface HistReprobacionPrimerAnio { reprobados: number; evaluados: number; semestres_contados?: number | null }
 /** Una fila por cohorte de ingreso (de la más antigua a la más nueva); `corte` es el último período cerrado leído. */
 export interface HistGeneraciones { horizonte_sem: number; corte: string; filas: HistGeneracionFila[] }
 export interface HistSemestre {

@@ -1077,3 +1077,113 @@ def test_verificar_conciliacion_detecta_una_fila_que_no_suma_n():
     doc = _documento_generaciones()
     doc["generaciones"]["P1"]["filas"][0]["resultado"]["eliminados"] += 1
     assert any("generaciones" in m for m in VH.verificar_conciliacion(doc))
+
+
+# ------------------------------------------------------------------ first-year course failure of each cohort (T2, observed)
+def _pa(rows):
+    """Aggregated attempts per (episode, period): ``(episodio_id, periodo, evaluados, reprobados)``."""
+    return pd.DataFrame(rows, columns=["episodio_id", "periodo", "intentos", "reprobados"])
+
+
+def _gen_pa(adm, *, coh=None, **extra):
+    """One cohort row source: episodes ``{id: periodo_admision}``; every episode closed in 3 semesters is enough for the block."""
+    filas = [_ep(0, 3, seg=3, coh=coh or int(a[:4]), episodio_id=i, periodo_admision=a, **extra) for i, a in adm.items()]
+    d = pd.DataFrame(filas)
+    d["matriculado_siguiente"] = True
+    return d
+
+
+def _fila(d, pa, cohorte, corte="202610"):
+    b = VH.bloque_generaciones(d, [], corte, primer_anio=pa)
+    return next(f for f in b["filas"] if f["cohorte"] == cohorte)
+
+
+def test_reprobacion_primer_anio_cuenta_solo_los_dos_primeros_semestres_regulares():
+    d = _gen_pa({1: "202210", 2: "202210"})
+    pa = _pa([(1, "202210", 5, 1), (1, "202215", 9, 9), (1, "202220", 4, 2), (1, "202310", 6, 6),     # summer and 2nd year are out
+              (2, "202210", 3, 0), (2, "202220", 2, 1), (2, "202310", 8, 8)])
+    f = _fila(d, pa, 2022)
+    assert f["reprobacion_primer_anio"] == {"reprobados": 4, "evaluados": 14, "semestres_contados": 2}
+    assert f["reprobacion_primer_anio_motivo"] is None
+
+
+def test_reprobacion_primer_anio_admision_del_segundo_semestre_va_de_YYYY20_a_YYYY_mas_1_10():
+    d = _gen_pa({1: "202220"})
+    pa = _pa([(1, "202210", 7, 7), (1, "202220", 5, 2), (1, "202310", 4, 1), (1, "202320", 9, 9)])
+    r = _fila(d, pa, 2022)["reprobacion_primer_anio"]
+    assert (r["reprobados"], r["evaluados"], r["semestres_contados"]) == (3, 9, 2)
+
+
+def test_reprobacion_primer_anio_mezcla_admisiones_10_y_20_de_la_misma_generacion():
+    d = _gen_pa({1: "202210", 2: "202220"})
+    pa = _pa([(1, "202210", 4, 1), (1, "202220", 4, 1), (1, "202310", 9, 9), (2, "202220", 2, 1), (2, "202310", 2, 0)])
+    r = _fila(d, pa, 2022)["reprobacion_primer_anio"]
+    assert (r["reprobados"], r["evaluados"]) == (3, 12)
+
+
+def test_reprobacion_primer_anio_aprobados_sin_intento_evaluado_no_suman():
+    d = _gen_pa({1: "202210", 2: "202210"})
+    pa = _pa([(1, "202210", 5, 0)])                                                                  # episode 2 has no attempts at all
+    r = _fila(d, pa, 2022)["reprobacion_primer_anio"]
+    assert (r["reprobados"], r["evaluados"]) == (0, 5)
+
+
+def test_reprobacion_primer_anio_excluye_los_periodos_201920_y_202010_como_unidades():
+    d = _gen_pa({1: "201910", 2: "201920", 3: "202010", 4: "202020"})
+    pa = _pa([(1, "201910", 10, 2), (1, "201920", 10, 0), (2, "201920", 10, 0), (2, "202010", 10, 0),
+              (3, "202010", 10, 0), (3, "202020", 6, 3), (4, "202020", 4, 1), (4, "202110", 4, 1)])
+    # cohort 2019: only 201910 of the 201910 episode counts (the 201920 episode has nothing left): one semester
+    f19 = _fila(d, pa, 2019)["reprobacion_primer_anio"]
+    assert (f19["reprobados"], f19["evaluados"], f19["semestres_contados"]) == (2, 10, 1)
+    # cohort 2020: 202010 is excluded, 202020 counts for the 202010 episode (1 semester); the 202020 episode counts two
+    f20 = _fila(d, pa, 2020)["reprobacion_primer_anio"]
+    assert (f20["reprobados"], f20["evaluados"], f20["semestres_contados"]) == (5, 14, 1)
+    assert _fila(d, pa, 2019)["reprobacion_primer_anio_motivo"] == "pandemia_parcial"
+    assert _fila(d, pa, 2020)["reprobacion_primer_anio_motivo"] == "pandemia_parcial"
+
+
+def test_reprobacion_primer_anio_es_nula_por_pandemia_si_toda_la_ventana_esta_excluida():
+    d = _gen_pa({1: "201920"})
+    pa = _pa([(1, "201920", 10, 0), (1, "202010", 10, 0)])
+    f = _fila(d, pa, 2019)
+    assert f["reprobacion_primer_anio"] is None and f["reprobacion_primer_anio_motivo"] == "pandemia"
+
+
+def test_reprobacion_primer_anio_cohorte_2026_cuenta_solo_202610():
+    d = _gen_pa({1: "202610", 2: "202610"})
+    pa = _pa([(1, "202610", 5, 1), (2, "202610", 3, 0)])
+    r = _fila(d, pa, 2026)["reprobacion_primer_anio"]
+    assert (r["reprobados"], r["evaluados"], r["semestres_contados"]) == (1, 8, 1)
+
+
+def test_reprobacion_primer_anio_es_nula_si_aun_no_hay_semestre_observado_o_faltan_las_entradas():
+    d = _gen_pa({1: "202620"})                                                                       # first regular semester is after the cut
+    f = _fila(d, _pa([]), 2026)
+    assert f["reprobacion_primer_anio"] is None and f["reprobacion_primer_anio_motivo"] == "sin_observar"
+    assert VH.bloque_generaciones(d, [], "202610")["filas"][0]["reprobacion_primer_anio"] is None       # no attempts frame at all
+    sin_adm = _gen_pa({1: "202210"}).drop(columns="periodo_admision")
+    assert VH.bloque_generaciones(sin_adm, [], "202610", primer_anio=_pa([]))["filas"][0]["reprobacion_primer_anio"] is None
+
+
+def test_reprobacion_primer_anio_observada_sin_notas_es_nula_sin_inventar_cero_de_cero():
+    d = _gen_pa({1: "202210"})
+    f = _fila(d, _pa([]), 2022)
+    assert f["reprobacion_primer_anio"] is None and f["reprobacion_primer_anio_motivo"] == "sin_notas"
+
+
+def test_documento_con_reprobacion_primer_anio_sigue_conciliando_y_no_publica_personas():
+    t3 = _gen_t3().assign(episodio_id=range(13), cod_programa=["P1"] * 7 + ["P2"] * 6, programa="Uno", facultad="Facultad A",
+                          duracion_nominal_sem=10, tiempo_titulacion=np.nan,
+                          periodo_admision=["201810"] * 7 + ["202310"] * 6)
+    prog = pd.DataFrame({"nombre_programa": ["Uno", "Dos"], "facultad_nombre": "Facultad A"}, index=pd.Index(["P1", "P2"], name="cod_programa"))
+    t1 = pd.DataFrame({"facultad": "Facultad A", "cohorte_anio": 2022, "cod_programa": ["P1", "P2"] * 5})
+    t5 = pd.DataFrame({"facultad": "Facultad A", "cohorte_anio": 2022, "cod_programa": "P1", "resultado": "continua", "p": 0.1}, index=range(4))
+    causas = pd.DataFrame({"facultad": ["Facultad A"], "cod_programa": ["P1"], "cod_causal": ["0B"]})
+    pa = _pa([(0, "201810", 4, 1), (0, "201820", 4, 1), (7, "202310", 3, 1), (8, "202310", 2, 0), (8, "202320", 2, 1)])
+    doc = VH.construir_documento(t3, t1, np.zeros(10, dtype=int), np.zeros(10), t5, causas, programas=prog, primer_anio=pa)
+    ucn = {f["cohorte"]: f["reprobacion_primer_anio"] for f in doc["generaciones"][VH.UCN]["filas"]}
+    assert (ucn[2018]["reprobados"], ucn[2018]["evaluados"]) == (2, 8) and (ucn[2023]["reprobados"], ucn[2023]["evaluados"]) == (2, 7)
+    assert {f["cohorte"]: f["reprobacion_primer_anio"]["evaluados"] for f in doc["generaciones"]["P2"]["filas"]} == {2023: 7}
+    assert VH.verificar_conciliacion(doc) == []
+    texto = json.dumps(doc["generaciones"], default=int).lower()
+    assert all(p not in texto for p in ("persona_key", "episodio", "rut", "periodo_admision"))

@@ -655,9 +655,19 @@ class HistGeneracionResultado(BaseModel):
     sin_cierre: int | None = None
 
 
+class HistReprobacionPrimerAnio(BaseModel):
+    """Observed course failure of the first year of a cohort: evaluated ATTEMPTS (course enrolments, not students) of its first
+    regular semesters; ``semestres_contados`` is 1 or 2 (a semester of the pandemic or not yet closed is not counted)."""
+
+    reprobados: int
+    evaluados: int
+    semestres_contados: int | None = None
+
+
 class HistGeneracionFila(ConPocosCasos):
     """One entry cohort of a filter. ``pocos_casos`` is a mark, never a filter; ``siguieron_2do_anio`` is empty until the second
-    year of the cohort has been observed."""
+    year of the cohort has been observed. ``reprobacion_primer_anio`` is empty (with its ``_motivo``: «pandemia», «sin_observar»
+    or «sin_notas») when the first year cannot be observed; both default to ``None`` so older documents still validate."""
 
     cohorte: int
     n: int
@@ -665,6 +675,8 @@ class HistGeneracionFila(ConPocosCasos):
     semestres_observados: int
     resultado: HistGeneracionResultado
     siguieron_2do_anio: HistNumDen | None = None
+    reprobacion_primer_anio: HistReprobacionPrimerAnio | None = None
+    reprobacion_primer_anio_motivo: str | None = None
 
 
 class HistGeneraciones(BaseModel):

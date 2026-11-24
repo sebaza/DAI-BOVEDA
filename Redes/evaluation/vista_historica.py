@@ -191,12 +191,61 @@ def clasificar_en_curso(t3: pd.DataFrame) -> pd.Series:
     return clase
 
 
-def bloque_generaciones(d: pd.DataFrame, elegibles: Iterable[int], corte: str) -> Optional[Dict[str, Any]]:
+PERIODOS_SIN_REPROBACION = ("201920", "202010")   # P58: failures were not recorded in these periods (same rule as the T2 benchmark)
+SEMESTRES_PRIMER_ANIO = 2                         # regular semesters (suffix 10 / 20) that make the first year
+
+
+def ventana_primer_anio(periodo_admision: Any) -> List[str]:
+    """The first ``SEMESTRES_PRIMER_ANIO`` regular periods (suffix 10 / 20) from ``periodo_admision`` on: a YYYY10 admission gives
+    ``[YYYY10, YYYY20]``, a YYYY20 admission ``[YYYY20, (YYYY+1)10]``; any other suffix (summer / winter) starts at the next regular period.
+    ``[]`` when the period is not ``YYYYSS``."""
+    p = str(periodo_admision)
+    if len(p) != 6 or not p.isdigit() or p[4:] not in ("10", "15", "20", "25"):
+        return []
+    sem = 2 * int(p[:4]) + (0 if int(p[4:]) <= 10 else 1)                          # index of the first regular semester (10 even, 20 odd)
+    return [f"{i // 2}{'10' if i % 2 == 0 else '20'}" for i in range(sem, sem + SEMESTRES_PRIMER_ANIO)]
+
+
+def _reprobacion_primer_anio(g: pd.DataFrame, primer_anio: Optional[pd.DataFrame], corte: str):
+    """``(value, motivo)`` of the first-year course failure of the episodes of ``g`` (one cohort of one filter). ``value`` is
+    ``{reprobados, evaluados, semestres_contados}`` over the evaluated attempts of the first two regular semesters of each episode
+    (``ventana_primer_anio``) up to ``corte``, minus ``PERIODOS_SIN_REPROBACION``; it counts ATTEMPTS (course enrolments), not students.
+    ``semestres_contados`` is the smallest number of counted semesters among the episodes that have at least one (1 or 2).
+    ``None`` with ``motivo`` ``pandemia`` (every possible semester is a P58 period), ``sin_observar`` (no regular semester up to
+    ``corte``) or ``sin_notas`` (counted semesters but no evaluated attempt); a value with ``motivo`` ``pandemia_parcial`` when a
+    semester of some episode's window was dropped as a P58 period; ``(None, None)`` when the inputs are missing."""
+    if primer_anio is None or not {"episodio_id", "periodo_admision"} <= set(g.columns):
+        return None, None
+    contados, pandemia = {}, False
+    for eid, adm in zip(g["episodio_id"], g["periodo_admision"]):
+        validos = [p for p in ventana_primer_anio(adm) if p <= corte]
+        cuenta = [p for p in validos if p not in PERIODOS_SIN_REPROBACION]
+        pandemia = pandemia or len(cuenta) < len(validos)
+        contados[eid] = cuenta
+    ventanas = pd.DataFrame([(e, p) for e, ps in contados.items() for p in ps], columns=["episodio_id", "periodo"])
+    con_semestre = [len(ps) for ps in contados.values() if ps]
+    if not con_semestre:
+        return None, ("pandemia" if pandemia else "sin_observar")
+    a = primer_anio.merge(ventanas, on=["episodio_id", "periodo"], how="inner")
+    evaluados = int(a["intentos"].sum())
+    if evaluados == 0:
+        return None, "sin_notas"
+    valor = {"reprobados": int(a["reprobados"].sum()), "evaluados": evaluados, "semestres_contados": int(min(con_semestre))}
+    return valor, ("pandemia_parcial" if pandemia else None)          # some semester of the window is a P58 period
+
+
+def bloque_generaciones(d: pd.DataFrame, elegibles: Iterable[int], corte: str,
+                        primer_anio: Optional[pd.DataFrame] = None) -> Optional[Dict[str, Any]]:
     """``{horizonte_sem, corte, filas}``: one row per entry cohort of ``d`` (ascending), ``None`` when ``d`` is empty. A cohort of
     ``elegibles`` is ``cerrada`` and its ``resultado`` uses ``clasificar`` (the same rule as the funnel, so the closed rows add up to
     ``bloque_trayectoria``); any other is ``en_curso`` and its ``resultado`` uses ``clasificar_en_curso``. Either way ``resultado`` adds
     up to ``n``. ``siguieron_2do_anio`` is the first-year retention of the cohort (``matriculado_siguiente``), ``None`` when the column
-    is missing or the second year is not observed yet. Aggregates only; no model expectation for any cohort."""
+    is missing or the second year is not observed yet. ``reprobacion_primer_anio`` is the OBSERVED course failure of the first year of the
+    cohort (``{reprobados, evaluados, semestres_contados}``, per attempt = course enrolment, not per student; see
+    ``_reprobacion_primer_anio``), computed from ``primer_anio`` (``episodio_id``, ``periodo``, ``intentos``, ``reprobados``: evaluated
+    attempts aggregated by episode and period) for the SAME episodes of the row; ``None`` when it cannot be observed, and then
+    ``reprobacion_primer_anio_motivo`` says why (``pandemia``, ``sin_observar``, ``sin_notas``). Aggregates only; no model expectation
+    for any cohort."""
     if d.empty:
         return None
     elegibles = {int(c) for c in elegibles}
@@ -213,9 +262,11 @@ def bloque_generaciones(d: pd.DataFrame, elegibles: Iterable[int], corte: str) -
         siguieron = None
         if "matriculado_siguiente" in g and observados >= MIN_SEM_SEGUNDO_ANIO:
             siguieron = {"numerador": int(g["matriculado_siguiente"].fillna(False).astype(bool).sum()), "denominador": int(len(g))}
+        reprobacion, motivo = _reprobacion_primer_anio(g, primer_anio, corte)
         filas.append({"cohorte": cohorte, "n": int(len(g)), "pocos_casos": bool(len(g) < N_POCOS_CASOS),
                       "estado": "cerrada" if cerrada else "en_curso", "semestres_observados": min(observados, HORIZONTE_SEM),
-                      "resultado": resultado, "siguieron_2do_anio": siguieron})
+                      "resultado": resultado, "siguieron_2do_anio": siguieron,
+                      "reprobacion_primer_anio": reprobacion, "reprobacion_primer_anio_motivo": motivo})
     return {"horizonte_sem": HORIZONTE_SEM, "corte": str(corte), "filas": filas}
 
 
@@ -461,7 +512,8 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
                         senales: Optional[Mapping[str, Any]] = None,
                         esperar_semestre: Optional[Mapping[str, Any]] = None,
                         programas: Optional[pd.DataFrame] = None,
-                        corte: Optional[str] = None) -> Dict[str, Any]:
+                        corte: Optional[str] = None,
+                        primer_anio: Optional[pd.DataFrame] = None) -> Dict[str, Any]:
     """All blocks from the prepared frames (each with a ``facultad`` column).
 
     ``t3`` is every T3 k = 0 episode (``Q_T3`` columns: ``cohorte_anio``, ``seguimiento_max``, ``tiempo``, ``causa``, ``eliminado``,
@@ -475,7 +527,9 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
     ``senales`` and ``esperar_semestre`` are the finished blocks of ``vista_modelo``; they are stored under "Toda la UCN" only.
     ``programas`` (index ``cod_programa``, ``nombre_programa``, ``facultad_nombre``) turns on the program filters: every frame needs
     ``cod_programa`` for its program blocks. ``corte`` is the last closed period read (default ``CORTE_SEGUIMIENTO``); it is
-    published in ``generaciones``, which covers every entry cohort of ``t3`` (not only the eligible ones)."""
+    published in ``generaciones``, which covers every entry cohort of ``t3`` (not only the eligible ones). ``primer_anio`` (``Q_PRIMER_ANIO``:
+    ``episodio_id``, ``periodo``, ``intentos``, ``reprobados``) turns on the first-year course failure of each cohort; ``t3`` then needs
+    ``episodio_id`` and ``periodo_admision``."""
     from evaluation import vista_egreso as VE, vista_permanencia as VP, vista_ramos as VR
 
     extra = [x["facultad"] for x in (ramos, esperado) if x is not None]
@@ -505,7 +559,7 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
         "horizonte_sem": HORIZONTE_SEM,
         "trayectoria": tray,
         "semestres": pf(t3e, bloque_semestres),
-        "generaciones": pf(t3, lambda x: bloque_generaciones(x, elegibles, corte or CORTE_SEGUIMIENTO)),
+        "generaciones": pf(t3, lambda x: bloque_generaciones(x, elegibles, corte or CORTE_SEGUIMIENTO, primer_anio)),
         "siguieron": _siguieron(t1, t3, oficial, nombres, cods),
         "por_facultad": puntos_facultad(t1.reset_index(drop=True), t1["y"].to_numpy(), t1["p"].to_numpy()),
         "eliminados": _eliminados(t5, base_causas, anual, matricula, oficial, todos, cods),
@@ -909,7 +963,7 @@ def _rango(s: pd.Series) -> Optional[List[int]]:
 Q_T3 = """
 WITH ult AS (SELECT DISTINCT ON (episodio_id) episodio_id, cod_estado FROM neural_core.evento_estado
              WHERE episodio_id IS NOT NULL AND NOT es_correccion_sistema ORDER BY episodio_id, orden_canonico DESC)
-SELECT s.episodio_id, s.cod_programa, p.nombre_programa AS programa, p.sede AS sede, s.cohorte_anio, s.tiempo, s.causa, s.seguimiento_max,
+SELECT s.episodio_id, s.cod_programa, p.nombre_programa AS programa, p.sede AS sede, s.cohorte_anio, s.periodo_admision, s.tiempo, s.causa, s.seguimiento_max,
        s.duracion_nominal AS duracion_nominal_sem, s.tiempo_titulacion, COALESCE(u.cod_estado = 'E', false) AS eliminado,
        EXISTS (SELECT 1 FROM neural_mart.programa_traslados t
                WHERE t.origen_episodio_id IN (s.episodio_id, s.episodio_especialidad_id)) AS cambio_programa,
@@ -966,6 +1020,15 @@ LEFT JOIN neural_core.asignatura_malla m ON m.cod_programa = i.cod_carrera AND m
 WHERE i.es_intento_evaluado AND i.periodo BETWEEN %s AND %s AND i.periodo NOT IN ('201920', '202010')
 GROUP BY 1, 2, 3
 """
+# evaluated attempts per T3 episode and regular period up to the cut (aggregates: the per-episode rows never leave the process); the window of
+# the first year and the P58 exclusion are applied in ``_reprobacion_primer_anio``
+Q_PRIMER_ANIO = """
+SELECT i.episodio_id, i.periodo, count(*) AS intentos, count(*) FILTER (WHERE NOT i.aprobado_curricular) AS reprobados
+FROM neural_core.intento_asignatura i
+JOIN neural_mart.snapshot_t3 s ON s.episodio_id = i.episodio_id AND s.k = 0
+WHERE i.es_intento_evaluado AND i.periodo <= %s AND substr(i.periodo, 5, 2) IN ('10', '20') AND i.periodo >= s.periodo_admision
+GROUP BY 1, 2
+"""
 Q_NOMBRES = """
 SELECT DISTINCT ON (codigo_asignatura) codigo_asignatura AS codigo, nombre_asignatura AS nombre, depto, depto_desc
 FROM neural_core.asignatura_malla ORDER BY codigo_asignatura, catalogo DESC
@@ -1019,7 +1082,9 @@ def construir(conn, artefactos: Path) -> Dict[str, Any]:
     from evaluation import vista_modelo as VM
     from evaluation import vista_oficial as VO
 
+    primer_anio = _leer(conn, Q_PRIMER_ANIO, (CORTE_SEGUIMIENTO,))
     doc = construir_documento(t3, t1, y1, p1, t5, causas, **_entradas_nuevas(conn, artefactos, programas), programas=programas,
+                              primer_anio=primer_anio,
                               matricula=matricula, oficial=VO.cargar_oficial(artefactos),
                               senales=VM.calcular_senales(conn, artefactos, log=lambda m: print(m, flush=True)),
                               esperar_semestre=VM.calcular_esperar(conn, artefactos))
