@@ -5,13 +5,14 @@ import { useMemo, useState } from "react";
 
 import { neuralApi, type CohorteResultado, type CohortesPrograma, type EstadisticaComparacion, type FacultadFiltro, type ProgramaResumen } from "../lib/neural";
 import { opcionBanda, type PuntoBanda } from "../lib/neuralGraficos";
-import { COHORTES_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
+import { COHORTES_TEXTOS as TX, GENERACION_TEXTOS as GT, llenar } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
+import { NeuralResumenGeneracion, TODAS, listaGeneraciones, periodoDeCurva } from "./NeuralResumenGeneracion";
 import { NeuralSelectorPoblacion, UCN, resolverFiltro, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
 import { TrasladosDelPrograma } from "./NeuralTraslados";
 import {
   CARD, Carga, ErrorCarga, Esqueleto, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, Notas, POCOS_CASOS, PocosCasos, SELECT, TD, TH, TablaScroll, Titulo, Vacio,
-  entero, num, pct, useCarga, type DatosGrafico,
+  entero, num, pct, useCarga, type DatosGrafico, type EstadoCarga,
 } from "./NeuralUI";
 
 /**
@@ -99,6 +100,27 @@ export function NeuralCohortes({ seleccion, onSeleccion, onVerTraslados }: {
 
 function Programa({ cod, onVerTraslados }: { cod: string; onVerTraslados?: () => void }) {
   const estado = useCarga((s) => neuralApi.cohortes(cod, s), [cod]);
+  // El resumen por generación y la proyección se piden aparte: si una falla, las demás secciones siguen.
+  const hist = useCarga((s) => neuralApi.historico({ facultad: null, programa: cod }, s), [cod]);
+  const proy = useCarga((s) => neuralApi.proyeccion({ facultad: null, programa: cod }, s), [cod]);
+  // Un solo selector de generación para la pestaña: sin elección explícita vale la más reciente; «Todas» es el programa entero.
+  const [elegida, setElegida] = useState<string | null>(null);
+  const deLaCurva = estado.fase === "ok" ? estado.datos.semestres_por_cohorte.map((s) => s.cohorte) : [];
+  const filasGen = hist.fase === "ok" ? hist.datos.generaciones?.filas : undefined;
+  const opciones = useMemo(() => listaGeneraciones(filasGen, deLaCurva), [filasGen, deLaCurva.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const valor = elegida !== null && (elegida === TODAS || opciones.includes(elegida)) ? elegida : opciones[0] ?? TODAS;
+  const curva = valor === TODAS ? { periodo: null, varios: false } : periodoDeCurva(valor, deLaCurva);
+  return (
+    <div className="space-y-5">
+      <NeuralResumenGeneracion hist={hist} proy={proy} opciones={opciones} valor={valor} onValor={setElegida} />
+      <Resultados estado={estado} cod={cod} cohorte={curva.periodo ?? ""} sinPeriodo={valor !== TODAS && curva.periodo === null} anioVarios={valor !== TODAS && curva.varios ? valor : null} onVerTraslados={onVerTraslados} />
+    </div>
+  );
+}
+
+function Resultados({ estado, cod, cohorte, sinPeriodo, anioVarios, onVerTraslados }: {
+  estado: EstadoCarga<CohortesPrograma>; cod: string; cohorte: string; sinPeriodo: boolean; anioVarios: string | null; onVerTraslados?: () => void;
+}) {
   return (
     <Carga estado={estado} filas={6} alto="h-8">
       {(d) => (
@@ -110,7 +132,7 @@ function Programa({ cod, onVerTraslados }: { cod: string; onVerTraslados?: () =>
             <TablaResultados filas={d.resultados} />
           </section>
           <section className={CARD} aria-label="Curva por semestre">
-            <Curva d={d} />
+            <Curva d={d} cohorte={cohorte} sinPeriodo={sinPeriodo} anioVarios={anioVarios} />
           </section>
           <TrasladosDelPrograma cod={cod} onVerTodo={onVerTraslados} />
           <Notas notas={d.notas} />
@@ -167,16 +189,14 @@ function TablaResultados({ filas }: { filas: CohorteResultado[] }) {
   );
 }
 
-function Curva({ d }: { d: CohortesPrograma }) {
-  const [cohorte, setCohorte] = useState("");
+function Curva({ d, cohorte, sinPeriodo, anioVarios }: { d: CohortesPrograma; cohorte: string; sinPeriodo: boolean; anioVarios: string | null }) {
   const [metrica, setMetrica] = useState<"creditos" | "promedio">("creditos");
-  const cohortes = useMemo(() => [...new Set(d.semestres_por_cohorte.map((s) => s.cohorte))].sort(), [d.semestres_por_cohorte]);
   const dec = metrica === "creditos" ? 0 : 2;
 
   const base: (EstadisticaComparacion & { semestre_k: number })[] = useMemo(
-    () => (cohorte ? d.semestres_por_cohorte.filter((s) => s.cohorte === cohorte) : d.semestres_programa)
+    () => (sinPeriodo ? [] : cohorte ? d.semestres_por_cohorte.filter((s) => s.cohorte === cohorte) : d.semestres_programa)
       .slice().sort((a, b) => a.semestre_k - b.semestre_k),
-    [d, cohorte],
+    [d, cohorte, sinPeriodo],
   );
   const puntos = useMemo<PuntoBanda[]>(
     () => base.map((s) => metrica === "creditos"
@@ -184,7 +204,7 @@ function Curva({ d }: { d: CohortesPrograma }) {
       : { k: s.semestre_k, p25: s.promedio_p25, p50: s.promedio_p50, p75: s.promedio_p75, n: s.n_promedio, pocosCasos: s.n_promedio < POCOS_CASOS }),
     [base, metrica],
   );
-  const nombreRef = cohorte ? `Generación ${cohorte}` : "Todo el programa";
+  const nombreRef = cohorte ? `Generación ${cohorte.slice(0, 4)}` : sinPeriodo ? "Generación elegida" : "Todo el programa";
   const option = useMemo(
     () => opcionBanda({ puntos, decimales: dec, etiquetaY: metrica === "creditos" ? "Créditos acumulados" : "Promedio acumulado", nombreReferencia: nombreRef }),
     [puntos, dec, metrica, nombreRef],
@@ -201,15 +221,14 @@ function Curva({ d }: { d: CohortesPrograma }) {
       <Titulo sub="Valor central (mediana) y rango central (del 25 % al 75 % de las personas) entre quienes siguen activos en cada semestre desde el ingreso.">Evolución por semestre</Titulo>
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="w-56">
-          <label htmlFor="neural-coh-sel" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Generación</label>
-          <select id="neural-coh-sel" className={SELECT} value={cohorte} onChange={(e) => setCohorte(e.target.value)}>
-            <option value="">Todo el programa</option>
-            {cohortes.map((c) => <option key={c} value={c}>Generación {c}</option>)}
-          </select>
+          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{GT.selector}</p>
+          <p className="flex min-h-11 items-center text-sm text-[var(--portal-fg)]">{nombreRef}</p>
+          <p className="text-xs leading-5 text-[var(--portal-muted)]">{GT.curvaGeneracion}</p>
+          {anioVarios ? <p className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">{llenar(GT.curvaPeriodo, { anio: anioVarios })}</p> : null}
         </div>
         <div className="w-56">
           <label htmlFor="neural-coh-met" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Indicador</label>
-          <select id="neural-coh-met" className={SELECT} value={metrica} onChange={(e) => setMetrica(e.target.value as "creditos" | "promedio")}>
+          <select id="neural-coh-met" className={`${SELECT} min-h-11`} value={metrica} onChange={(e) => setMetrica(e.target.value as "creditos" | "promedio")}>
             <option value="creditos">Créditos acumulados</option>
             <option value="promedio">Promedio acumulado</option>
           </select>

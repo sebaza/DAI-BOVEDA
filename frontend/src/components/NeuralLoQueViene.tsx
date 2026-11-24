@@ -13,7 +13,7 @@ import {
 import {
   COLOR_CONTINUIDAD, COLOR_EGRESO, COLOR_ELIMINACION, opcionRangos, opcionUmbral, type FilaRango, type FilaUmbral,
 } from "../lib/neuralGraficosProyeccion";
-import { MODELO_TEXTOS, PROYECCION_TEXTOS as TX, llenar, periodoLegible } from "../lib/neuralLenguaSimple";
+import { MODELO_TEXTOS, PROYECCION_TEXTOS as TX, llenar, periodoLegible, ventanaLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
 import { Bloque, BloqueSinDatos, Clave, ComoUsarlo, PRIMERO_EN_CELULAR } from "./NeuralLoQuePasoTemas";
 import { EtiquetaModelo, PoblacionContext, textoPoblacion } from "./NeuralModeloEtiqueta";
@@ -28,7 +28,8 @@ const PREFIJO = "neural-proy";
 // ---------------------------------------------------------------------------
 // Textos de cifras (rango, corte, cohorte)
 // ---------------------------------------------------------------------------
-const rangoTexto = (lo: number, hi: number) => llenar(TX.rangoEtiqueta, { lo: entero(Math.round(lo)), hi: entero(Math.round(hi)) });
+const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+export const rangoTexto = (lo: number, hi: number) => llenar(TX.rangoEtiqueta, { lo: entero(Math.round(lo)), hi: entero(Math.round(hi)) });
 const periodoCorto = (p: string) => periodoLegible(p).replace("semestre", "sem.");
 const textoCorte = (corte: string | null) => (corte ? llenar(TX.corte, { corte: `${periodoLegible(corte)} (${corte})` }) : "");
 const etiquetaCohorte = (c: number | string) => (typeof c === "number" ? `Ingreso ${c}` : TX.cohorteOtra);
@@ -344,13 +345,13 @@ function VentanaEgreso({ titulo, hito, total, por, yaPasado, n, conModelo }: {
     return h ? [{
       etiqueta: etiquetaFila(c.cohorte, c.corte), cohorte: etiquetaCohorte(c.cohorte), corte: c.corte ? periodoLegible(c.corte) : "—",
       hasta: periodoLegible(h.hasta), n: c.n, pocos: c.pocos_casos, esperados: h.esperados, lo: h.lo, hi: h.hi, modelo: c.modelo ?? null,
-      nota: `Egresos entre ${periodoLegible(h.desde)} y ${periodoLegible(h.hasta)}`,
+      nota: `Egresos ${ventanaLegible(h.desde, h.hasta)}`,
     }] : [];
   });
   const clave: ReactNode = total ? (
     <Clave valor={entero(Math.round(total.esperados))} texto={<>{t.clave} (de {entero(n)} estudiantes)</>}>
       <Rango lo={total.lo} hi={total.hi} esperados={total.esperados} />
-      <p className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.periodo, { desde: periodoLegible(total.desde), hasta: periodoLegible(total.hasta) })}</p>
+      <p className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.periodo, { ventana: mayuscula(ventanaLegible(total.desde, total.hasta)) })}</p>
     </Clave>
   ) : <p className="text-sm leading-6 text-[var(--portal-muted)]">{t.noDisponible}</p>;
   return (

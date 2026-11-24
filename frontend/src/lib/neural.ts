@@ -394,6 +394,18 @@ export interface HistPrimerAnio {
 export interface HistTrayectoria extends ConModelo {
   horizonte_sem: number; cohortes: number[]; n: number; pocos_casos: boolean; embudo: HistEmbudo; primer_anio: HistPrimerAnio; cuadre?: HistCuadre[];
 }
+/** Resultado de una generación. Cerrada: las seis partes del embudo (con `matriculados` y `sin_informacion`). En curso: sin esas dos, con `sin_cierre`. Suman `HistGeneracionFila.n`. */
+export interface HistGeneracionResultado {
+  egresados: number; cambio_programa: number; dejaron_ucn: number; eliminados: number;
+  matriculados?: number | null; sin_informacion?: number | null; sin_cierre?: number | null;
+}
+/** Una cohorte de ingreso de un filtro. `pocos_casos` es una marca, nunca un filtro; `siguieron_2do_anio` es nulo mientras no se observe su segundo año. */
+export interface HistGeneracionFila {
+  cohorte: number; n: number; pocos_casos: boolean; estado: "cerrada" | "en_curso"; semestres_observados: number;
+  resultado: HistGeneracionResultado; siguieron_2do_anio: HistNumDen | null;
+}
+/** Una fila por cohorte de ingreso (de la más antigua a la más nueva); `corte` es el último período cerrado leído. */
+export interface HistGeneraciones { horizonte_sem: number; corte: string; filas: HistGeneracionFila[] }
 export interface HistSemestre {
   semestre: number; dejan: number | null; eliminados: number | null; pct_dejan: number | null; pct_eliminados: number | null;
   cambio_programa?: number | null; dejan_ucn?: number | null; pct_cambio_programa?: number | null; pct_dejan_ucn?: number | null;
@@ -484,6 +496,7 @@ export interface HistoricoVista {
   /** Semestres de seguimiento de la trayectoria (14); ausente en un documento antiguo. */
   horizonte_sem?: number | null;
   trayectoria?: HistTrayectoria | null;
+  generaciones?: HistGeneraciones | null;
   semestres: HistSemestres | null; siguieron: HistSiguieron | null; por_facultad: HistPuntoFacultad[];
   eliminados: HistEliminados | null; alcance: HistAlcance | null;
   perfil_ingreso?: HistPerfil | null; primer_semestre?: HistPrimerSemestre | null; ramos_reprobados?: HistRamos | null;

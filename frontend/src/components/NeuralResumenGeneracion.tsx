@@ -1,0 +1,348 @@
+"use client";
+
+// Pestaña «Cohortes»: resumen de una generación. Con una generación elegida muestra qué pasó con sus ingresos (barra al 100 %) y las seis
+// preguntas del modelo (T1 a T6), cada una con «lo que pasó» y «lo que se espera». Con «Todas» muestra una fila por generación.
+// «Lo que pasó» viene del histórico; «lo que se espera» solo de la proyección y solo si la generación tiene entrada en `por_cohorte`: una
+// generación pasada, sin proyección, muestra únicamente lo que pasó. Cada solicitud es independiente: si la proyección falla, lo que pasó se ve igual.
+// Solo cifras de grupos; nunca datos por estudiante.
+import type { ReactNode } from "react";
+
+import type { HistGeneracionFila, HistGeneracionResultado, HistoricoVista, ProyCohorte, ProyCohorteEgreso, ProyeccionVista } from "../lib/neural";
+import { GENERACION_TEXTOS as TX, llenar, periodoLegible, ventanaLegible } from "../lib/neuralLenguaSimple";
+import { PALETA } from "../lib/paleta";
+import { COLORES_EMBUDO } from "../lib/paletaHistorico";
+import { rangoTexto } from "./NeuralLoQueViene";
+import {
+  Aviso, CARD, ErrorCarga, Esqueleto, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, PocosCasos, SELECT, TD, TH, TablaScroll, Titulo, Vacio,
+  entero, pct, useAncho, type DatosGrafico, type EstadoCarga,
+} from "./NeuralUI";
+
+/** Valor de «Todas las generaciones» en el selector; una generación se identifica por su año (texto). */
+export const TODAS = "todas";
+
+/** Las generaciones elegibles: las del resumen y las de la curva, de la más reciente a la más antigua. */
+export function listaGeneraciones(filas: readonly HistGeneracionFila[] | undefined, deLaCurva: readonly string[]): string[] {
+  // Solo años: la curva trae períodos de ingreso («202410»); se toman sus 4 primeros caracteres.
+  const todas = new Set<string>([...(filas ?? []).map((f) => String(f.cohorte)), ...deLaCurva.map((p) => p.slice(0, 4))]);
+  return [...todas].sort((a, b) => (Number.isNaN(Number(a)) || Number.isNaN(Number(b)) ? b.localeCompare(a) : Number(b) - Number(a)));
+}
+
+/** El período de la curva que corresponde a un año: el único que hay, o el del 1.er semestre (YYYY10) si hay varios; `null` si no hay ninguno. */
+export function periodoDeCurva(anio: string, deLaCurva: readonly string[]): { periodo: string | null; varios: boolean } {
+  const delAnio = [...new Set(deLaCurva.filter((p) => p.startsWith(anio)))];
+  if (delAnio.length === 0) return { periodo: null, varios: false };
+  if (delAnio.length === 1) return { periodo: delAnio[0], varios: false };
+  return { periodo: delAnio.includes(`${anio}10`) ? `${anio}10` : delAnio.sort()[0], varios: true };
+}
+
+/** «202610» -> «2026-1». Lo que no calza con un período se devuelve igual. */
+const corteCorto = (p: string): string => {
+  const m = /^(\d{4})([12])0$/.exec(p);
+  return m ? `${m[1]}-${m[2]}` : p;
+};
+
+const cifra = (a: number, n: number): string => llenar(TX.cifra, { a: entero(a), n: entero(n), pct: n > 0 ? pct(a / n, 1) : "—" });
+
+const FOCO = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]";
+
+export function NeuralResumenGeneracion({ hist, proy, opciones, valor, onValor }: {
+  hist: EstadoCarga<HistoricoVista>;
+  proy: EstadoCarga<ProyeccionVista>;
+  opciones: readonly string[];
+  valor: string;
+  onValor: (v: string) => void;
+}) {
+  return (
+    <section className={CARD} aria-label={TX.titulo}>
+      <Titulo sub={TX.sub}>{TX.titulo}</Titulo>
+      <div className="mb-4 w-full sm:w-64">
+        <label htmlFor="neural-coh-sel" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">{TX.selector}</label>
+        <select id="neural-coh-sel" className={`${SELECT} min-h-11`} value={valor} onChange={(e) => onValor(e.target.value)}>
+          <option value={TODAS}>{TX.todas}</option>
+          {opciones.map((c) => <option key={c} value={c}>{llenar(TX.opcion, { cohorte: c })}</option>)}
+        </select>
+      </div>
+      {hist.fase === "cargando" ? (
+        <Esqueleto filas={4} alto="h-8" />
+      ) : hist.fase === "error" ? (
+        <ErrorCarga mensaje={hist.mensaje} status={hist.status} onReintentar={hist.reintentar} />
+      ) : !hist.datos.generaciones || hist.datos.generaciones.filas.length === 0 ? (
+        <Vacio titulo={TX.sinDatos}>{TX.sinDatosAyuda}</Vacio>
+      ) : (
+        <Cuerpo g={hist.datos.generaciones} proy={proy} valor={valor} onValor={onValor} />
+      )}
+    </section>
+  );
+}
+
+function Cuerpo({ g, proy, valor, onValor }: {
+  g: NonNullable<HistoricoVista["generaciones"]>; proy: EstadoCarga<ProyeccionVista>; valor: string; onValor: (v: string) => void;
+}) {
+  const anios = String(g.horizonte_sem / 2);
+  const fila = valor === TODAS ? null : g.filas.find((f) => String(f.cohorte) === valor) ?? null;
+  return (
+    <div className="space-y-4">
+      {valor === TODAS ? (
+        <TablaGeneraciones filas={g.filas} proy={proy} anios={anios} corte={g.corte} onValor={onValor} />
+      ) : fila ? (
+        <UnaGeneracion fila={fila} proy={proy} anios={anios} corte={g.corte} />
+      ) : (
+        <Vacio>{llenar(TX.sinFila, { cohorte: valor })}</Vacio>
+      )}
+      <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.notaDefinicion}</p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Lo que se espera: solo entradas de `por_cohorte` de esa generación
+// ---------------------------------------------------------------------------
+interface Entradas { continuidad: ProyCohorte[]; eliminacion: ProyCohorte[]; egreso: ProyCohorteEgreso[] }
+
+const deLaGeneracion = <T extends { cohorte: number | string }>(xs: readonly T[] | undefined, c: number): T[] => (xs ?? []).filter((x) => String(x.cohorte) === String(c));
+
+function entradasDe(proy: ProyeccionVista, c: number): Entradas {
+  if (!proy.disponible) return { continuidad: [], eliminacion: [], egreso: [] };
+  return {
+    continuidad: deLaGeneracion(proy.continuidad?.por_cohorte, c),
+    eliminacion: deLaGeneracion(proy.eliminacion?.por_cohorte, c),
+    egreso: deLaGeneracion(proy.egreso?.por_cohorte, c),
+  };
+}
+
+const tieneProyeccion = (proy: EstadoCarga<ProyeccionVista>, c: number): boolean => {
+  if (proy.fase !== "ok") return false;
+  const e = entradasDe(proy.datos, c);
+  return e.continuidad.length + e.eliminacion.length + e.egreso.length > 0;
+};
+
+function Item({ children, pocos }: { children: ReactNode; pocos: boolean }) {
+  return <li className="[overflow-wrap:anywhere]">{children}{pocos ? <> <PocosCasos /></> : null}</li>;
+}
+
+const apagado = (t: string): ReactNode => <span className="text-[var(--portal-muted)]">{t}</span>;
+
+// ---------------------------------------------------------------------------
+// Una generación
+// ---------------------------------------------------------------------------
+function UnaGeneracion({ fila, proy, anios, corte }: { fila: HistGeneracionFila; proy: EstadoCarga<ProyeccionVista>; anios: string; corte: string }) {
+  const enCurso = fila.estado === "en_curso";
+  const r = fila.resultado;
+  const etiquetaEgreso = enCurso ? TX.partes.egresados_en_curso : llenar(TX.partes.egresados_cerrada, { anios });
+  /** Cada solicitud es independiente: cargando o error se dicen aquí, sin tocar la columna «Lo que pasó». */
+  const espera = (f: (x: Entradas) => ReactNode[]): ReactNode => {
+    if (proy.fase === "cargando") return apagado(TX.proyeccionCargando);
+    if (proy.fase === "error") return apagado(TX.proyeccionNoDisponible);
+    const lista = f(entradasDe(proy.datos, fila.cohorte));
+    return lista.length ? <ul className="space-y-1">{lista}</ul> : apagado(TX.sinProyeccionGen);
+  };
+  const filas: { id: string; pregunta: string; paso: ReactNode; espera: ReactNode }[] = [
+    {
+      id: "t1", pregunta: TX.filas.t1,
+      paso: fila.siguieron_2do_anio
+        ? llenar(TX.siguieron, { a: entero(fila.siguieron_2do_anio.numerador), n: entero(fila.siguieron_2do_anio.denominador), pct: fila.siguieron_2do_anio.denominador > 0 ? pct(fila.siguieron_2do_anio.numerador / fila.siguieron_2do_anio.denominador, 1) : "—" })
+        : apagado(TX.noObservado),
+      espera: espera((x) => x.continuidad.map((c, i) => (
+        <Item key={i} pocos={c.pocos_casos}>
+          {llenar(TX.continuidad, {
+            rango: rangoTexto(c.lo, c.hi), n: entero(c.n), corte: c.corte ? periodoLegible(c.corte) : TX.sinFechaCorte, esperado: entero(Math.round(c.esperados)),
+          })}
+        </Item>
+      ))),
+    },
+    { id: "t2", pregunta: TX.filas.t2, paso: apagado(TX.t2), espera: apagado(TX.t2) },
+    {
+      id: "t3", pregunta: TX.filas.t3,
+      paso: `${etiquetaEgreso}: ${cifra(r.egresados, fila.n)}`,
+      espera: espera((x) => x.egreso.flatMap((c, i) => (["nominal", "nominal_mas_2"] as const).flatMap((h) => {
+        const t = c[h];
+        return t ? [(
+          <Item key={`${i}-${h}`} pocos={c.pocos_casos}>
+            {llenar(TX.egreso, {
+              hito: TX.hitos[h], rango: rangoTexto(t.lo, t.hi), n: entero(c.n), ventana: ventanaLegible(t.desde, t.hasta), esperado: entero(Math.round(t.esperados)),
+            })}
+          </Item>
+        )] : [];
+      }))),
+    },
+    { id: "t4", pregunta: TX.filas.t4, paso: cifra(r.cambio_programa, fila.n), espera: apagado(TX.sinPrediccion) },
+    {
+      id: "t5", pregunta: TX.filas.t5, paso: cifra(r.eliminados, fila.n),
+      espera: espera((x) => x.eliminacion.map((c, i) => (
+        <Item key={i} pocos={c.pocos_casos}>
+          {llenar(TX.eliminacion, {
+            rango: rangoTexto(c.lo, c.hi), n: entero(c.n), esperado: entero(Math.round(c.esperados)),
+            ventana: c.horizonte_desde && c.horizonte
+              ? llenar(TX.eliminacionVentana, { desde: periodoLegible(c.horizonte_desde), hasta: periodoLegible(c.horizonte) })
+              : c.corte ? llenar(TX.eliminacionVentanaCorte, { corte: periodoLegible(c.corte) }) : TX.eliminacionVentanaSinCorte,
+          })}{" "}
+          <Insignia tono="aviso" titulo="El modelo no conoció el reglamento vigente desde el 2.º semestre 2025 y las eliminaciones recientes se registran con atraso.">{TX.orientativo}</Insignia>
+        </Item>
+      ))),
+    },
+    { id: "t6", pregunta: TX.filas.t6, paso: apagado(TX.sinCifra), espera: apagado(TX.sinPrediccion) },
+  ];
+  return (
+    <div className="space-y-4">
+      <div>
+        <h4 className="text-base font-semibold leading-6 text-[var(--portal-fg)]">
+          {llenar(TX.encabezado, { cohorte: String(fila.cohorte), n: entero(fila.n) })}{fila.pocos_casos ? <> <PocosCasos /></> : null}
+        </h4>
+        <p className="mt-0.5 text-sm leading-6 text-[var(--portal-muted)]">
+          {enCurso ? llenar(TX.enCurso, { sem: entero(fila.semestres_observados), corte: corteCorto(corte) }) : llenar(TX.cerrada, { anios })}
+        </p>
+      </div>
+      <BarraResultado fila={fila} anios={anios} />
+      {enCurso ? <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.sinCierreAyuda}</p> : null}
+      <div>
+        <h4 className="mb-2 text-sm font-semibold leading-5 text-[var(--portal-fg)]">{TX.preguntasTitulo}</h4>
+        <TablaScroll etiqueta={TX.preguntasTitulo}>
+          <table className="w-full min-w-[40rem] border-collapse">
+            <caption className="sr-only">{TX.preguntasCaption}</caption>
+            <thead>
+              <tr><th className={TH}>{TX.columnas.pregunta}</th><th className={TH}>{TX.columnas.paso}</th><th className={TH}>{TX.columnas.espera}</th></tr>
+            </thead>
+            <tbody>
+              {filas.map((f) => (
+                <tr key={f.id} className={FILA}>
+                  <th scope="row" className={`${TD} whitespace-nowrap text-left font-semibold`}>{f.pregunta}</th>
+                  <td className={`${TD} min-w-[12rem]`}>{f.paso}</td>
+                  <td className={`${TD} min-w-[16rem]`}>{f.espera}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {fila.pocos_casos ? <div className="border-t border-[var(--boveda-linea)] px-3 py-2"><LeyendaPocosCasos /></div> : null}
+        </TablaScroll>
+        <p className="mt-2 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.notaProyeccion}</p>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// La barra al 100 %: dónde quedó cada ingreso
+// ---------------------------------------------------------------------------
+type ClaveResultado = keyof HistGeneracionResultado;
+const ORDEN: readonly ClaveResultado[] = ["egresados", "matriculados", "cambio_programa", "dejaron_ucn", "eliminados", "sin_informacion", "sin_cierre"];
+/** Ancho en píxeles que necesita un rótulo como «37,6 %» más un margen (igual que en la portada del histórico). */
+const ANCHO_ROTULO = 52;
+
+function BarraResultado({ fila, anios }: { fila: HistGeneracionFila; anios: string }) {
+  const [ref, ancho] = useAncho<HTMLDivElement>();
+  const enCurso = fila.estado === "en_curso";
+  const nombre = (k: ClaveResultado): string =>
+    k === "egresados" ? (enCurso ? TX.partes.egresados_en_curso : llenar(TX.partes.egresados_cerrada, { anios })) : TX.partes[k] ?? k;
+  const color = (k: ClaveResultado): string => (k === "sin_cierre" || k === "sin_informacion" ? PALETA.neutro : COLORES_EMBUDO[k]);
+  const partes = ORDEN.flatMap((k) => {
+    const v = fila.resultado[k];
+    return v == null ? [] : [{ clave: k, n: v, pct: fila.n > 0 ? v / fila.n : 0 }];
+  });
+  const visibles = partes.filter((p) => p.n > 0);
+  const disponible = Math.max(0, ancho - (visibles.length - 1) * 2);
+  const cabe = (p: { pct: number }) => ancho > 0 && p.pct * disponible >= ANCHO_ROTULO;
+  const c = TX.columnasBarra;
+  const datos: DatosGrafico = {
+    columnas: [c.situacion, c.n, llenar(c.pct, { n: entero(fila.n) })],
+    filas: [...partes.map((p) => [nombre(p.clave), p.n, pct(p.pct, 1)]), [TX.totalBarra, partes.reduce((a, p) => a + p.n, 0), pct(1, 1)]],
+  };
+  const aria = `${TX.barraTitulo}. ${partes.map((p) => `${nombre(p.clave)}: ${entero(p.n)} de ${entero(fila.n)} (${pct(p.pct, 1)})`).join("; ")}.`;
+  return (
+    <MarcoGrafico datos={datos} descripcion={llenar(TX.barraDescripcion, { cohorte: String(fila.cohorte) })}>
+      <div className="py-3">
+        <p className="mb-2 text-sm font-medium leading-5 text-[var(--portal-fg)]">{TX.barraTitulo}</p>
+        <div role="img" aria-label={aria}>
+          <div ref={ref} className="flex gap-[2px]">
+            {visibles.map((p) => (
+              <div key={p.clave} title={`${nombre(p.clave)}: ${entero(p.n)} de ${entero(fila.n)} (${pct(p.pct, 1)})`} className="h-8 min-w-[2px] rounded-sm" style={{ flex: `${p.pct} 1 0`, background: color(p.clave) }} />
+            ))}
+          </div>
+          <div aria-hidden className="mt-1 flex gap-[2px]">
+            {visibles.map((p) => (
+              <div key={p.clave} className="min-w-[2px] overflow-hidden whitespace-nowrap text-center text-xs font-semibold tabular-nums leading-4 text-[var(--portal-fg)]" style={{ flex: `${p.pct} 1 0` }}>
+                {cabe(p) ? pct(p.pct, 1) : null}
+              </div>
+            ))}
+          </div>
+        </div>
+        <ul className="mt-3 grid grid-cols-1 gap-x-4 gap-y-1 text-xs leading-5 text-[var(--portal-muted)] min-[420px]:grid-cols-2">
+          {partes.map((p) => (
+            <li key={p.clave} className="flex min-w-0 items-start gap-2">
+              <span aria-hidden className="mt-1 h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: color(p.clave) }} />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{`${nombre(p.clave)} · ${entero(p.n)} de ${entero(fila.n)} (${pct(p.pct, 1)})`}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </MarcoGrafico>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Todas las generaciones
+// ---------------------------------------------------------------------------
+function Conteo({ v, n }: { v: number | null | undefined; n: number }) {
+  if (v == null) return <>—</>;
+  return <>{entero(v)} <span className="text-xs text-[var(--portal-subtle)]">de {entero(n)} ({n > 0 ? pct(v / n, 1) : "—"})</span></>;
+}
+
+function TablaGeneraciones({ filas, proy, anios, corte, onValor }: {
+  filas: readonly HistGeneracionFila[]; proy: EstadoCarga<ProyeccionVista>; anios: string; corte: string; onValor: (v: string) => void;
+}) {
+  const t = TX.tabla;
+  const orden = [...filas].sort((a, b) => b.cohorte - a.cohorte);
+  return (
+    <div className="space-y-2">
+      <h4 className="text-sm font-semibold leading-5 text-[var(--portal-fg)]">{TX.todasTitulo}</h4>
+      <p className="text-xs leading-5 text-[var(--portal-muted)]">{TX.todasDescripcion} {llenar(TX.cortePrograma, { corte: corteCorto(corte) })}</p>
+      {proy.fase === "error" ? <div className="max-w-3xl"><Aviso>{TX.proyeccionNoDisponible}</Aviso></div> : null}
+      <TablaScroll etiqueta={TX.todasTitulo}>
+        <table className="w-full min-w-[56rem] border-collapse">
+          <caption className="sr-only">{TX.todasDescripcion}</caption>
+          <thead>
+            <tr>
+              <th className={TH}>{t.generacion}</th><th className={TH}>{t.ingresos}</th><th className={TH}>{t.estado}</th>
+              <th className={TH}>{llenar(t.egresaron, { anios })}</th><th className={TH}>{t.cambiaron}</th><th className={TH}>{t.dejaron}</th>
+              <th className={TH}>{t.eliminados}</th><th className={TH}>{t.sinCierre}</th><th className={TH}>{t.segundoAnio}</th><th className={TH}>{t.proyeccion}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {orden.map((f) => {
+              const r = f.resultado;
+              const enCurso = f.estado === "en_curso";
+              return (
+                <tr key={f.cohorte} className={FILA}>
+                  <th scope="row" className={`${TD} text-left font-semibold`}>
+                    <button type="button" onClick={() => onValor(String(f.cohorte))} className={`min-h-11 rounded px-1 text-[var(--ucn-azul-claro)] underline-offset-2 hover:underline ${FOCO}`}>
+                      {f.cohorte}
+                    </button>
+                  </th>
+                  <td className={`${TD} ${f.pocos_casos ? "opacity-60" : ""}`}>{entero(f.n)}{f.pocos_casos ? <> <PocosCasos /></> : null}</td>
+                  <td className={TD}>{enCurso ? TX.estadoEnCurso : TX.estadoCerrada}</td>
+                  <td className={TD}><Conteo v={r.egresados} n={f.n} /></td>
+                  <td className={TD}><Conteo v={r.cambio_programa} n={f.n} /></td>
+                  <td className={TD}><Conteo v={r.dejaron_ucn} n={f.n} /></td>
+                  <td className={TD}><Conteo v={r.eliminados} n={f.n} /></td>
+                  <td className={TD}>
+                    <Conteo v={enCurso ? r.sin_cierre : r.matriculados} n={f.n} />
+                    {!enCurso && r.sin_informacion ? <span className="block text-xs text-[var(--portal-subtle)]">{llenar(TX.sinInfoSufijo, { k: entero(r.sin_informacion) })}</span> : null}
+                  </td>
+                  <td className={TD}>
+                    {f.siguieron_2do_anio
+                      ? <Conteo v={f.siguieron_2do_anio.numerador} n={f.siguieron_2do_anio.denominador} />
+                      : apagado(TX.noObservado)}
+                  </td>
+                  <td className={TD}>{tieneProyeccion(proy, f.cohorte) ? <Insignia tono="azul">{TX.conProyeccion}</Insignia> : TX.sinProyeccionMarca}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <div className="space-y-1 border-t border-[var(--boveda-linea)] px-3 py-2">
+          {filas.some((f) => f.pocos_casos) ? <LeyendaPocosCasos /> : null}
+          <p className="text-xs leading-5 text-[var(--portal-muted)]">{TX.notaTabla}</p>
+        </div>
+      </TablaScroll>
+    </div>
+  );
+}

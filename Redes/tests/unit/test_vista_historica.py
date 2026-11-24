@@ -799,7 +799,8 @@ def test_verificar_conciliacion_detecta_un_embudo_que_no_suma():
     assert VH.verificar_conciliacion(doc) == []
     doc["trayectoria"]["P1"]["embudo"]["egresados"] += 1
     msgs = VH.verificar_conciliacion(doc)
-    assert len(msgs) == 1 and "embudo" in msgs[0] and "P1" in msgs[0]
+    assert any("el embudo no suma n" in m and "P1" in m for m in msgs)
+    assert all("embudo" in m and "P1" in m for m in msgs)           # the closed cohorts no longer match this funnel either
 
 
 def test_verificar_conciliacion_revisa_el_puente_de_siguieron():
@@ -858,7 +859,15 @@ def test_exporter_incluye_trayectoria_y_los_campos_nuevos_del_meta():
 def test_la_migracion_035_amplia_el_check_con_trayectoria():
     texto = (SQL.parent / "035_vista_historica_trayectoria.sql").read_text(encoding="utf-8")
     assert len(validate_sql(texto, "035_vista_historica_trayectoria.sql")) >= 2
-    for b in ("trayectoria", *MV.BLOQUES, "meta"):
+    for b in ("trayectoria", *(b for b in MV.BLOQUES if b != "generaciones"), "meta"):
+        assert f"'{b}'" in texto, b
+    assert "persona_key" not in texto.lower() and "episodio_id" not in texto.lower()
+
+
+def test_la_migracion_036_amplia_el_check_con_generaciones():
+    texto = (SQL.parent / "036_vista_historica_generaciones.sql").read_text(encoding="utf-8")
+    assert len(validate_sql(texto, "036_vista_historica_generaciones.sql")) >= 2
+    for b in ("generaciones", *MV.BLOQUES, "meta", "por_facultad"):
         assert f"'{b}'" in texto, b
     assert "persona_key" not in texto.lower() and "episodio_id" not in texto.lower()
 
@@ -979,3 +988,92 @@ def test_verificar_conciliacion_exige_que_primer_anio_sea_el_complemento_de_la_r
     mal = copy.deepcopy(doc)
     mal["trayectoria"]["P1"]["primer_anio"]["sin_salida_registrada"] += 1
     assert any("primer año" in m for m in VH.verificar_conciliacion(mal))
+
+
+# ------------------------------------------------------------------------------ per-cohort outcomes ("generaciones")
+def _gen_t3():
+    """Cohort 2018 (closed: 16 semesters of follow-up everywhere) and cohort 2023 (in progress: 3 to 5 semesters), one program."""
+    cerrada = [_ep(1, 8, coh=2018), _ep(1, 15, coh=2018), _ep(2, 5, coh=2018, cambio=True), _ep(2, 6, coh=2018, elim=True),
+               _ep(2, 7, coh=2018), _ep(0, 16, coh=2018), _ep(0, 10, coh=2018)]
+    en_curso = [_ep(1, 2, seg=3, coh=2023), _ep(2, 1, seg=5, coh=2023, cambio=True), _ep(2, 2, seg=4, coh=2023, elim=True),
+                _ep(2, 3, seg=4, coh=2023), _ep(0, 3, seg=3, coh=2023), _ep(0, 5, seg=5, coh=2023)]
+    d = pd.DataFrame(cerrada + en_curso)
+    d["matriculado_siguiente"] = [True, True, False, False, False, True, True] + [True, False, False, True, True, True]
+    return d.assign(clase=VH.clasificar(d))
+
+
+def test_generaciones_una_fila_por_cohorte_con_resultado_que_suma_n():
+    d = _gen_t3()
+    b = VH.bloque_generaciones(d, VH.cohortes_elegibles(d), "202520")
+    assert b["horizonte_sem"] == 14 and b["corte"] == "202520" and [f["cohorte"] for f in b["filas"]] == [2018, 2023]
+    cerrada, curso = b["filas"]
+    assert cerrada["estado"] == "cerrada" and cerrada["n"] == 7 and cerrada["pocos_casos"] is True
+    assert cerrada["semestres_observados"] == 14                                         # 16 observed, capped at the horizon
+    assert cerrada["resultado"] == {"egresados": 1, "matriculados": 2, "cambio_programa": 1, "dejaron_ucn": 1, "eliminados": 1,
+                                    "sin_informacion": 1}                                # egress at 15 and the censored 16 are still enrolled
+    assert curso["estado"] == "en_curso" and curso["n"] == 6 and curso["semestres_observados"] == 3
+    assert curso["resultado"] == {"egresados": 1, "cambio_programa": 1, "dejaron_ucn": 1, "eliminados": 1, "sin_cierre": 2}
+    assert all(sum(f["resultado"].values()) == f["n"] for f in b["filas"])
+
+
+def test_generaciones_siguieron_2do_anio_usa_la_misma_regla_que_la_retencion():
+    d = _gen_t3()
+    b = VH.bloque_generaciones(d, [2018], "202520")
+    assert b["filas"][0]["siguieron_2do_anio"] == {"numerador": 4, "denominador": 7}
+    assert b["filas"][1]["siguieron_2do_anio"] == {"numerador": 4, "denominador": 6}
+    retenidos = VH.retencion_por_cohorte(d, None, VH.UCN, False)
+    assert [(r["neural"]["numerador"], r["neural"]["denominador"]) for r in retenidos] == [(4, 7), (4, 6)]
+    corta = d.assign(seguimiento_max=np.where(d["cohorte_anio"] == 2023, 1, d["seguimiento_max"]))
+    assert VH.bloque_generaciones(corta, [2018], "202520")["filas"][1]["siguieron_2do_anio"] is None   # year 2 not observed yet
+    sin_columna = d.drop(columns="matriculado_siguiente")
+    assert all(f["siguieron_2do_anio"] is None for f in VH.bloque_generaciones(sin_columna, [2018], "202520")["filas"])
+
+
+def test_generaciones_vacio_es_none():
+    d = _gen_t3().iloc[0:0]
+    assert VH.bloque_generaciones(d, [], "202520") is None
+
+
+def _documento_generaciones():
+    t3 = _gen_t3().assign(episodio_id=range(13), cod_programa=["P1"] * 7 + ["P2"] * 6, programa="Uno", facultad="Facultad A",
+                          duracion_nominal_sem=10, tiempo_titulacion=np.nan)
+    prog = pd.DataFrame({"nombre_programa": ["Uno", "Dos"], "facultad_nombre": "Facultad A"}, index=pd.Index(["P1", "P2"], name="cod_programa"))
+    t1 = pd.DataFrame({"facultad": "Facultad A", "cohorte_anio": 2022, "cod_programa": ["P1", "P2"] * 5})
+    t5 = pd.DataFrame({"facultad": "Facultad A", "cohorte_anio": 2022, "cod_programa": "P1", "resultado": "continua", "p": 0.1}, index=range(4))
+    causas = pd.DataFrame({"facultad": ["Facultad A"], "cod_programa": ["P1"], "cod_causal": ["0B"]})
+    return VH.construir_documento(t3, t1, np.zeros(10, dtype=int), np.zeros(10), t5, causas, programas=prog)
+
+
+def test_documento_publica_generaciones_en_cada_filtro_y_las_cerradas_igualan_el_embudo():
+    doc = _documento_generaciones()
+    assert "generaciones" in MV.BLOQUES and set(doc["generaciones"]) >= {VH.UCN, "Facultad A", "P1", "P2"}
+    assert doc["generaciones"][VH.UCN]["corte"] == VH.CORTE_SEGUIMIENTO
+    assert [f["cohorte"] for f in doc["generaciones"]["P1"]["filas"]] == [2018] and doc["generaciones"]["P2"]["filas"][0]["cohorte"] == 2023
+    assert [f["estado"] for f in doc["generaciones"][VH.UCN]["filas"]] == ["cerrada", "en_curso"]
+    for f, g in doc["generaciones"].items():
+        cerradas = [x["resultado"] for x in g["filas"] if x["estado"] == "cerrada"]
+        embudo = (doc["trayectoria"].get(f) or {}).get("embudo", {})
+        assert {k: sum(r[k] for r in cerradas) for k in embudo} == embudo, f
+    assert "P2" not in doc["trayectoria"]                                              # only in-progress cohorts: no funnel, no closed rows
+    assert VH.verificar_conciliacion(doc) == []
+    texto = json.dumps(doc["generaciones"], default=int).lower()
+    assert all(p not in texto for p in ("persona_key", "episodio", "rut", "modelo", "esperad"))
+
+
+def test_verificar_conciliacion_detecta_una_generacion_que_no_cuadra_con_el_embudo():
+    doc = _documento_generaciones()
+    fila = doc["generaciones"][VH.UCN]["filas"][0]
+    fila["resultado"]["egresados"] += 1
+    fila["resultado"]["matriculados"] -= 1                                              # still adds up to n, but no longer matches the funnel
+    msgs = VH.verificar_conciliacion(doc)
+    assert len(msgs) == 1 and "generaciones" in msgs[0] and "embudo" in msgs[0] and VH.UCN in msgs[0]
+
+
+def test_verificar_conciliacion_detecta_una_fila_que_no_suma_n():
+    doc = _documento_generaciones()
+    doc["generaciones"]["P2"]["filas"][0]["resultado"]["sin_cierre"] += 1
+    msgs = VH.verificar_conciliacion(doc)
+    assert any("generaciones" in m and "P2" in m for m in msgs)
+    doc = _documento_generaciones()
+    doc["generaciones"]["P1"]["filas"][0]["resultado"]["eliminados"] += 1
+    assert any("generaciones" in m for m in VH.verificar_conciliacion(doc))

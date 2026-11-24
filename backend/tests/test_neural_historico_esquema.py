@@ -130,3 +130,37 @@ def test_pocos_casos_en_trayectoria_y_en_anio():
     assert t.pocos_casos is True and t.cuadre == []
     assert schemas.HistEliminadoAnio.model_validate({"anio": 2025, "eliminados": 7}).pocos_casos is True
     assert schemas.HistEliminadoAnio.model_validate({"anio": 2025, "eliminados": 10}).pocos_casos is False
+
+
+def _generaciones() -> dict:
+    return {"horizonte_sem": 14, "corte": "202520", "filas": [
+        {"cohorte": 2018, "n": 40, "pocos_casos": False, "estado": "cerrada", "semestres_observados": 14,
+         "resultado": {"egresados": 20, "matriculados": 5, "cambio_programa": 4, "dejaron_ucn": 6, "eliminados": 4, "sin_informacion": 1},
+         "siguieron_2do_anio": {"numerador": 35, "denominador": 40}},
+        {"cohorte": 2024, "n": 6, "pocos_casos": False, "estado": "en_curso", "semestres_observados": 1,
+         "resultado": {"egresados": 0, "cambio_programa": 1, "dejaron_ucn": 0, "eliminados": 0, "sin_cierre": 5},
+         "siguieron_2do_anio": None}]}
+
+
+def test_generaciones_es_aditivo_y_un_documento_antiguo_sigue_valido():
+    assert schemas.HistoricoVista.model_validate(_documento_antiguo()).generaciones is None
+    doc = _documento_antiguo()
+    doc["generaciones"] = _generaciones()
+    j = schemas.HistoricoVista.model_validate(doc).model_dump()["generaciones"]
+    assert j["corte"] == "202520" and [f["cohorte"] for f in j["filas"]] == [2018, 2024]
+    cerrada, curso = j["filas"]
+    assert sum(v for v in cerrada["resultado"].values() if v is not None) == cerrada["n"] and cerrada["pocos_casos"] is False
+    assert curso["pocos_casos"] is True                                  # computed from n, whatever the document carried
+    assert curso["siguieron_2do_anio"] is None and cerrada["siguieron_2do_anio"] == {"numerador": 35, "denominador": 40}
+    assert sum(v for v in curso["resultado"].values() if v is not None) == curso["n"]
+
+
+def test_generaciones_descarta_los_campos_que_no_estan_en_la_lista_permitida():
+    doc = _documento_antiguo()
+    g = _generaciones()
+    g["filas"][0]["rut"] = "1-9"
+    g["filas"][0]["resultado"]["persona_key"] = "x"
+    g["filas"][0]["esperados"] = 3.2
+    doc["generaciones"] = g
+    j = schemas.HistoricoVista.model_validate(doc).model_dump()["generaciones"]["filas"][0]
+    assert "rut" not in j and "esperados" not in j and "persona_key" not in j["resultado"]

@@ -60,7 +60,8 @@ EXTRA_DDL = [REDES / "sql" / "core" / "015_programa_traslados.sql", REDES / "sql
              REDES / "sql" / "core" / "032_vista_temas_proyeccion.sql",
              REDES / "sql" / "core" / "033_sin_supresion.sql",
              REDES / "sql" / "core" / "034_grupo_intervalos.sql",
-             REDES / "sql" / "core" / "035_vista_historica_trayectoria.sql"]
+             REDES / "sql" / "core" / "035_vista_historica_trayectoria.sql",
+             REDES / "sql" / "core" / "036_vista_historica_generaciones.sql"]
 
 
 def rut_a(i: int) -> str:
@@ -339,6 +340,13 @@ TRAYECTORIA_UCN = {"horizonte_sem": 14, "cohortes": [2015, 2019], "n": 14880, "e
                                "neural": {"numerador": 11690, "denominador": 12653, "pct": 0.9239},
                                "diferencia": [{"concepto": "otra_diferencia", "etiqueta": "Otras diferencias de registro", "n": -2395}]}]}
 
+GENERACIONES_UCN = {"horizonte_sem": 14, "corte": "202520", "filas": [
+    {"cohorte": 2018, "n": 40, "pocos_casos": False, "estado": "cerrada", "semestres_observados": 14,
+     "resultado": {"egresados": 20, "matriculados": 5, "cambio_programa": 4, "dejaron_ucn": 6, "eliminados": 4, "sin_informacion": 1},
+     "siguieron_2do_anio": {"numerador": 35, "denominador": 40}},
+    {"cohorte": 2024, "n": 6, "pocos_casos": True, "estado": "en_curso", "semestres_observados": 1,
+     "resultado": {"egresados": 0, "cambio_programa": 1, "dejaron_ucn": 0, "eliminados": 0, "sin_cierre": 5}, "siguieron_2do_anio": None}]}
+
 META_HISTORICO = {"version": 1, "modelo_t1": "cb_acad", "modelo_t5": "gru_adm", "programas": PROGRAMAS, "horizonte_sem": 14,
                   "filtros": ["Toda la UCN", "Facultad A", "Facultad Chica"], "periodo_causales_desde": "201610",
                   "modelos": {"semestres": None, "siguieron": MODELO_T1, "por_facultad": MODELO_T1},
@@ -364,6 +372,7 @@ def _cargar_historico(cur):
     docs = [
         ("meta", "Toda la UCN", META_HISTORICO),
         ("trayectoria", "Toda la UCN", TRAYECTORIA_UCN),
+        ("generaciones", "Toda la UCN", GENERACIONES_UCN),
         ("semestres", "Toda la UCN", _fila_semestres(14880, 4000, 3000)),
         ("semestres", "Facultad A", _fila_semestres(900, 200, 150)),
         ("semestres", "Facultad Chica", _fila_semestres(8, 2, 1)),
@@ -989,6 +998,14 @@ def test_historico_sirve_la_trayectoria_y_conserva_los_campos_de_lo_esencial(api
     assert j["siguieron"]["pct_siguieron"] == pytest.approx(0.943) and j["eliminados"]["clave"]["anio"] == 2024
     assert j["siguieron"]["cuadre"] == [] and j["eliminados"]["por_anio"] == []             # a document without the new fields
     assert get(api, "/historico", facultad="Facultad A").json()["trayectoria"] is None      # a filter without the block
+
+
+def test_historico_sirve_las_generaciones_solo_donde_existen(api):
+    g = get(api, "/historico").json()["generaciones"]
+    assert g["corte"] == "202520" and [f["cohorte"] for f in g["filas"]] == [2018, 2024]
+    assert all(sum(v for v in f["resultado"].values() if v is not None) == f["n"] for f in g["filas"])
+    assert g["filas"][1]["siguieron_2do_anio"] is None and g["filas"][1]["pocos_casos"] is True
+    assert get(api, "/historico", facultad="Facultad A").json()["generaciones"] is None      # a filter without the block
 
 
 def test_historico_serves_small_years_and_causal_cells_as_stored(api):

@@ -71,6 +71,7 @@ MODELO_T1, MODELO_T5 = "cb_acad", "gru_adm"
 MODELO_T2 = "cb_c_nuevas"
 ANIO_REGLAMENTO = 2025                # new academic regulation from 202520 (P117 / P118)
 PERIODO_TOTALES_HASTA = "202520"       # last closed period of the yearly totals (2025 is the last full year)
+CORTE_SEGUIMIENTO = "202610"           # last closed period of the T3 follow-up (cohort 2026 has its first semester); 202620 is in progress
 PERIODO_CAUSAL_DESDE = "201610"       # the causal text is informed in 97.9 % or more of the eliminations from 2016
 PASOS_CURVA = 20                      # capture curve: one point every 5 % of supported students
 FRACCION_APOYO = 0.10
@@ -165,6 +166,57 @@ def bloque_trayectoria(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
             "embudo": {"egresados": cuenta["egresado"], "matriculados": cuenta["matriculado"], "cambio_programa": cuenta["cambio_programa"],
                        "dejaron_ucn": cuenta["dejo_ucn"], "eliminados": cuenta["eliminado"], "sin_informacion": cuenta["sin_informacion"]},
             "primer_anio": primer}
+
+
+RESULTADO_CERRADA = ("egresados", "matriculados", "cambio_programa", "dejaron_ucn", "eliminados", "sin_informacion")
+RESULTADO_EN_CURSO = ("egresados", "cambio_programa", "dejaron_ucn", "eliminados", "sin_cierre")
+_CLASE_A_RESULTADO = {"egresado": "egresados", "matriculado": "matriculados", "cambio_programa": "cambio_programa",
+                      "dejo_ucn": "dejaron_ucn", "eliminado": "eliminados", "sin_informacion": "sin_informacion"}
+MIN_SEM_SEGUNDO_ANIO = 2              # semesters a cohort needs to have its second year observed
+N_POCOS_CASOS = 10
+
+
+def clasificar_en_curso(t3: pd.DataFrame) -> pd.Series:
+    """Class of every episode of a cohort that is still being followed: same egress / exit / change / elimination rules as
+    ``clasificar`` but without the horizon limit (everything observed so far); any other episode is ``sin_cierre`` (a censored
+    episode is NOT "enrolled": the data simply stop)."""
+    causa = t3["causa"].astype("float64")
+    cambio, elim = _col_bool(t3, "cambio_programa"), _col_bool(t3, "eliminado")
+    salida = causa == 2
+    clase = pd.Series("sin_cierre", index=t3.index, dtype=object)
+    clase[salida] = "dejo_ucn"
+    clase[salida & elim] = "eliminado"
+    clase[salida & cambio] = "cambio_programa"
+    clase[causa == 1] = "egresado"
+    return clase
+
+
+def bloque_generaciones(d: pd.DataFrame, elegibles: Iterable[int], corte: str) -> Optional[Dict[str, Any]]:
+    """``{horizonte_sem, corte, filas}``: one row per entry cohort of ``d`` (ascending), ``None`` when ``d`` is empty. A cohort of
+    ``elegibles`` is ``cerrada`` and its ``resultado`` uses ``clasificar`` (the same rule as the funnel, so the closed rows add up to
+    ``bloque_trayectoria``); any other is ``en_curso`` and its ``resultado`` uses ``clasificar_en_curso``. Either way ``resultado`` adds
+    up to ``n``. ``siguieron_2do_anio`` is the first-year retention of the cohort (``matriculado_siguiente``), ``None`` when the column
+    is missing or the second year is not observed yet. Aggregates only; no model expectation for any cohort."""
+    if d.empty:
+        return None
+    elegibles = {int(c) for c in elegibles}
+    d = con_clase(d)
+    filas = []
+    for cohorte, g in d.groupby("cohorte_anio", sort=True):
+        cohorte = int(cohorte)
+        cerrada = cohorte in elegibles
+        claves, clase = (RESULTADO_CERRADA, g["clase"]) if cerrada else (RESULTADO_EN_CURSO, clasificar_en_curso(g))
+        resultado = {k: 0 for k in claves}
+        for c, n in clase.value_counts().items():
+            resultado[_CLASE_A_RESULTADO.get(c, c)] += int(n)
+        observados = int(g["seguimiento_max"].min())
+        siguieron = None
+        if "matriculado_siguiente" in g and observados >= MIN_SEM_SEGUNDO_ANIO:
+            siguieron = {"numerador": int(g["matriculado_siguiente"].fillna(False).astype(bool).sum()), "denominador": int(len(g))}
+        filas.append({"cohorte": cohorte, "n": int(len(g)), "pocos_casos": bool(len(g) < N_POCOS_CASOS),
+                      "estado": "cerrada" if cerrada else "en_curso", "semestres_observados": min(observados, HORIZONTE_SEM),
+                      "resultado": resultado, "siguieron_2do_anio": siguieron})
+    return {"horizonte_sem": HORIZONTE_SEM, "corte": str(corte), "filas": filas}
 
 
 def bloque_semestres(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
@@ -408,7 +460,8 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
                         oficial: Optional[Mapping[str, Any]] = None,
                         senales: Optional[Mapping[str, Any]] = None,
                         esperar_semestre: Optional[Mapping[str, Any]] = None,
-                        programas: Optional[pd.DataFrame] = None) -> Dict[str, Any]:
+                        programas: Optional[pd.DataFrame] = None,
+                        corte: Optional[str] = None) -> Dict[str, Any]:
     """All blocks from the prepared frames (each with a ``facultad`` column).
 
     ``t3`` is every T3 k = 0 episode (``Q_T3`` columns: ``cohorte_anio``, ``seguimiento_max``, ``tiempo``, ``causa``, ``eliminado``,
@@ -421,7 +474,8 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
     document of ``vista_oficial.cargar_oficial`` (or ``None``) for the SIES reconciliation line.
     ``senales`` and ``esperar_semestre`` are the finished blocks of ``vista_modelo``; they are stored under "Toda la UCN" only.
     ``programas`` (index ``cod_programa``, ``nombre_programa``, ``facultad_nombre``) turns on the program filters: every frame needs
-    ``cod_programa`` for its program blocks."""
+    ``cod_programa`` for its program blocks. ``corte`` is the last closed period read (default ``CORTE_SEGUIMIENTO``); it is
+    published in ``generaciones``, which covers every entry cohort of ``t3`` (not only the eligible ones)."""
     from evaluation import vista_egreso as VE, vista_permanencia as VP, vista_ramos as VR
 
     extra = [x["facultad"] for x in (ramos, esperado) if x is not None]
@@ -451,6 +505,7 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
         "horizonte_sem": HORIZONTE_SEM,
         "trayectoria": tray,
         "semestres": pf(t3e, bloque_semestres),
+        "generaciones": pf(t3, lambda x: bloque_generaciones(x, elegibles, corte or CORTE_SEGUIMIENTO)),
         "siguieron": _siguieron(t1, t3, oficial, nombres, cods),
         "por_facultad": puntos_facultad(t1.reset_index(drop=True), t1["y"].to_numpy(), t1["p"].to_numpy()),
         "eliminados": _eliminados(t5, base_causas, anual, matricula, oficial, todos, cods),
@@ -716,6 +771,16 @@ def verificar_conciliacion(doc: Mapping[str, Any]) -> List[str]:
             ret = next((c for c in t.get("cuadre") or [] if c.get("indicador") == "retencion_1er_anio"), None)
             if pa["con_salida_registrada"] + pa["sin_salida_registrada"] != pa["no_siguieron"] or pa["dejaron"] != pa["no_siguieron"]                     or (ret is not None and ret["neural"]["numerador"] != t["n"] - pa["no_siguieron"]):
                 falla("el primer año no es el complemento de la retención", "trayectoria", f)
+    if "generaciones" in doc:
+        gens, tray = doc.get("generaciones") or {}, doc.get("trayectoria") or {}
+        for f in sorted(set(gens) | set(tray)):
+            filas = (gens.get(f) or {}).get("filas") or []
+            if any(sum(x["resultado"].values()) != x["n"] for x in filas):
+                falla("una generación no suma su n", "generaciones", f)
+            embudo = (tray.get(f) or {}).get("embudo") or {}
+            cerradas = [x["resultado"] for x in filas if x["estado"] == "cerrada"]
+            if {k: sum(r.get(k, 0) for r in cerradas) for k in RESULTADO_CERRADA} != {k: embudo.get(k, 0) for k in RESULTADO_CERRADA}:
+                falla("las generaciones cerradas no suman el embudo", "generaciones", f)
     for f, s in (doc.get("semestres") or {}).items():
         if sum(x["cambio_programa"] + x["dejan_ucn"] + x["eliminados"] for x in s["filas"]) != s["bajas"]:
             falla("los semestres no suman las bajas", "semestres", f)

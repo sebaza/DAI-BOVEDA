@@ -834,6 +834,10 @@ export const HISTORICO_TEXTOS = {
   },
 } as const;
 
+/** «entre 1.er semestre 2029 y 2.º semestre 2029»; si el período es uno solo, «en 2.º semestre 2029». */
+export const ventanaLegible = (desde: string, hasta: string): string =>
+  desde === hasta ? `en ${periodoLegible(desde)}` : `entre ${periodoLegible(desde)} y ${periodoLegible(hasta)}`;
+
 export const llenar = (texto: string, valores: Record<string, string>): string =>
   texto.replace(/\{(\w+)\}/g, (_m, k: string) => valores[k] ?? "");
 
@@ -906,7 +910,7 @@ export const PROYECCION_TEXTOS = {
     nominal: "A tiempo (duración nominal)",
     nominalMas2: "Con 2 semestres de atraso",
     clave: "egresos esperados",
-    periodo: "Entre {desde} y {hasta}.",
+    periodo: "{ventana}.",
     noDisponible: "Esta cifra no está disponible para este grupo.",
     yaPasado: "{n} estudiantes ya pasaron el final de este período sin egresar y no se cuentan.",
     truncado: "En {n} estudiantes el período proyectado quedó recortado.",
@@ -929,4 +933,86 @@ export const ACEPTACION_TEXTOS = {
   errorCargar: "No se pudo cargar la declaración de confidencialidad.",
   errorInconsistente: "El servidor registra la aceptación, pero rechazó la consulta de datos. Inténtalo nuevamente o avisa a la DAI.",
   versionCambio: "La declaración cambió. Léela y confírmala de nuevo.",
+} as const;
+
+// ---------------------------------------------------------------------------
+// Pestaña «Cohortes»: resumen de una generación (qué pasó y qué espera el modelo, en las seis preguntas T1 a T6)
+// ---------------------------------------------------------------------------
+export const GENERACION_TEXTOS = {
+  titulo: "Resumen de la generación",
+  sub: "Elige una generación para ver qué pasó con quienes ingresaron en ese año y, si el modelo la proyecta, qué se espera. Cada cifra indica de cuántas personas sale.",
+  selector: "Generación",
+  todas: "Todas las generaciones",
+  opcion: "Generación {cohorte}",
+  cargando: "Cargando el resumen por generación…",
+  sinDatos: "Sin datos por generación: este documento todavía no trae el resumen por generación.",
+  sinDatosAyuda: "La curva por semestre de más abajo sí se puede ver para las generaciones disponibles.",
+  sinFila: "No hay datos de la generación {cohorte} en el resumen por generación.",
+  encabezado: "Generación {cohorte} · {n} ingresos",
+  cerrada: "Seguimiento completo: {anios} años",
+  enCurso: "En curso: {sem} semestres observados hasta {corte}",
+  cortePrograma: "Corte de los datos: {corte}.",
+  barraTitulo: "Dónde quedó cada ingreso de esta generación",
+  barraDescripcion: "Reparto de los ingresos de la generación {cohorte} según su situación.",
+  columnasBarra: { situacion: "Situación", n: "Personas", pct: "Parte de {n}" },
+  totalBarra: "Total de ingresos",
+  partes: {
+    egresados_cerrada: "Egresaron en {anios} años",
+    egresados_en_curso: "Egresaron hasta ahora",
+    matriculados: "Siguen matriculados",
+    cambio_programa: "Se cambiaron a otra carrera o sede de la UCN",
+    dejaron_ucn: "Dejaron la UCN",
+    eliminados: "Fueron eliminados",
+    sin_informacion: "Sin información",
+    sin_cierre: "Sin salida, egreso ni cambio registrados hasta ahora",
+  } as Record<string, string>,
+  sinCierreAyuda: "«Sin cierre» no significa «siguen matriculados»: es quien aún no tiene una salida, un egreso ni un cambio registrado.",
+  preguntasTitulo: "Las 6 preguntas del modelo para esta generación",
+  columnas: { pregunta: "Pregunta", paso: "Lo que pasó", espera: "Lo que se espera" },
+  filas: {
+    t1: "T1 · Continuidad",
+    t2: "T2 · Reprobación de ramos",
+    t3: "T3 · Egreso",
+    t4: "T4 · Cambio de carrera",
+    t5: "T5 · Eliminación",
+    t6: "T6 · Postgrado en la UCN",
+  },
+  noObservado: "Aún no se observa",
+  sinCifra: "Sin cifra por generación",
+  t2: "Sin cifra por generación: este modelo mira cada ramo. Revisa la sección de ramos en «Lo que pasó».",
+  sinPrediccion: "Sin predicción: muy pocos casos para que el modelo acierte.",
+  sinProyeccionGen: "—",
+  proyeccionCargando: "Cargando la proyección…",
+  proyeccionNoDisponible: "La proyección no está disponible ahora; lo que pasó se muestra igual.",
+  hastaAhora: "hasta ahora",
+  siguieron: "{a} de {n} se matricularon en el 1.er semestre del año siguiente ({pct})",
+  curvaPeriodo: "La curva muestra a quienes ingresaron en el 1.er semestre de {anio}.",
+  preguntasCaption: "Lo que pasó y lo que se espera, una fila por pregunta",
+  cifra: "{a} de {n} ({pct})",
+  orientativo: "orientativo",
+  continuidad: "Seguirían matriculados {rango} de {n} estudiantes un año después del corte de {corte} (central {esperado}).",
+  eliminacion: "Podrían ser eliminados {rango} de {n} estudiantes {ventana} (central {esperado}).",
+  eliminacionVentana: "entre {desde} y {hasta}",
+  eliminacionVentanaCorte: "en los dos semestres siguientes al corte de {corte}",
+  egreso: "{hito}: podrían egresar {rango} de {n} estudiantes {ventana} (central {esperado}).",
+  hitos: { nominal: "A tiempo (duración nominal)", nominal_mas_2: "Con 2 semestres de atraso" },
+  notaDefinicion:
+    "Las cifras de esta sección cuentan dónde quedó cada ingreso al cierre del seguimiento (egresó, cambió de carrera, dejó la UCN, fue eliminado). La tabla «Resultados por generación» de más abajo cuenta titulaciones por plazo (duración del plan, con 1 y con 2 años más) y la continuidad tras el 1.er año; son definiciones distintas, así que sus cifras pueden no coincidir.",
+  notaProyeccion: "Lo que se espera viene del modelo y es un rango, no un número exacto. Una generación sin proyección muestra solo lo que pasó.",
+  todasTitulo: "Todas las generaciones",
+  todasDescripcion: "Una fila por generación de ingreso, de la más reciente a la más antigua.",
+  tabla: {
+    generacion: "Generación", ingresos: "Ingresos", estado: "Estado", egresaron: "Egresaron en {anios} años (o hasta ahora)",
+    cambiaron: "Cambiaron de carrera", dejaron: "Dejaron la UCN", eliminados: "Eliminados", sinCierre: "Sin cierre / Siguen matriculados",
+    segundoAnio: "Siguieron al 2.º año", proyeccion: "Proyección",
+  },
+  estadoCerrada: "Cerrada",
+  estadoEnCurso: "En curso",
+  conProyeccion: "con proyección",
+  sinProyeccionMarca: "—",
+  sinInfoSufijo: "(+{k} sin información)",
+  notaTabla: "«Cerrada»: 7 años de seguimiento; «en curso»: aún no los cumple. En una generación cerrada la columna muestra a quienes siguen matriculados; en una en curso, a quienes aún no tienen salida, egreso ni cambio registrados (no es lo mismo).",
+  curvaGeneracion: "Se elige arriba, en «Resumen de la generación».",
+  eliminacionVentanaSinCorte: "en los dos semestres siguientes al corte",
+  sinFechaCorte: "su fecha de corte",
 } as const;

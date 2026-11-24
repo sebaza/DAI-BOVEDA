@@ -642,6 +642,37 @@ class HistTrayectoria(ConModelo, ConPocosCasos):
     cuadre: list[HistCuadre] = []
 
 
+class HistGeneracionResultado(BaseModel):
+    """Counts of one cohort. A closed cohort uses the six parts of the funnel (``matriculados``, ``sin_informacion``); a cohort still
+    being followed uses ``sin_cierre`` instead of both. Every key is optional so one allow-list serves both; the parts add up to ``n``."""
+
+    egresados: int
+    matriculados: int | None = None
+    cambio_programa: int
+    dejaron_ucn: int
+    eliminados: int
+    sin_informacion: int | None = None
+    sin_cierre: int | None = None
+
+
+class HistGeneracionFila(ConPocosCasos):
+    """One entry cohort of a filter. ``pocos_casos`` is a mark, never a filter; ``siguieron_2do_anio`` is empty until the second
+    year of the cohort has been observed."""
+
+    cohorte: int
+    n: int
+    estado: str                                # «cerrada» or «en_curso»
+    semestres_observados: int
+    resultado: HistGeneracionResultado
+    siguieron_2do_anio: HistNumDen | None = None
+
+
+class HistGeneraciones(BaseModel):
+    horizonte_sem: int
+    corte: str
+    filas: list[HistGeneracionFila]
+
+
 class HistSemestre(BaseModel):
     """One row of the by-semester series. Its percentages are shares of the whole cohort (``HistSemestres.n``), so the
     «pocos casos» mark is the parent's (``HistSemestres.pocos_casos``) and every row inherits it."""
@@ -980,6 +1011,7 @@ class HistoricoVista(BaseModel):
     modelo_t5: str | None = None
     horizonte_sem: int | None = None
     trayectoria: HistTrayectoria | None = None
+    generaciones: HistGeneraciones | None = None
     semestres: HistSemestres | None = None
     siguieron: HistSiguieron | None = None
     por_facultad: list[HistPuntoFacultad]
