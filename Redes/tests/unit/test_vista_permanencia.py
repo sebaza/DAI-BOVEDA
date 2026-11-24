@@ -77,3 +77,12 @@ def test_primer_semestre_buckets_are_0_1_2_3plus():
 def test_small_population_is_published_and_empty_is_not():
     assert VP.bloque_perfil(_t1(9))["n"] == 9 and VP.bloque_primer_semestre(_t1(9))["n"] == 9
     assert VP.bloque_perfil(_t1(0)) is None and VP.bloque_primer_semestre(_t1(0)) is None
+
+
+def test_primer_semestre_declara_sin_ramos():
+    d = _t1(100)
+    d.loc[d.index[:7], "reprobados"] = np.nan                # 7 students without registered courses
+    b = VP.bloque_primer_semestre(d)
+    assert b["n_total"] == 100 and b["n"] == 93 and b["sin_ramos"] == 7 and b["n_total"] - b["n"] == b["sin_ramos"]
+    assert sum(f["n"] for f in b["filas"]) == b["n"]
+    assert VP.bloque_primer_semestre(_t1(40))["sin_ramos"] == 0

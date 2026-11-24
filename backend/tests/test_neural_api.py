@@ -59,7 +59,8 @@ EXTRA_DDL = [REDES / "sql" / "core" / "015_programa_traslados.sql", REDES / "sql
              REDES / "sql" / "core" / "029_vista_historica.sql",
              REDES / "sql" / "core" / "032_vista_temas_proyeccion.sql",
              REDES / "sql" / "core" / "033_sin_supresion.sql",
-             REDES / "sql" / "core" / "034_grupo_intervalos.sql"]
+             REDES / "sql" / "core" / "034_grupo_intervalos.sql",
+             REDES / "sql" / "core" / "035_vista_historica_trayectoria.sql"]
 
 
 def rut_a(i: int) -> str:
@@ -328,7 +329,17 @@ PROGRAMAS = [{"codigo": "P1", "nombre": "Programa Uno", "facultad": "Facultad A"
 MODELO_BLOQUE = {"siguieron": MODELO_T1, "alcance": MODELO_T1, "perfil_ingreso": MODELO_T1, "primer_semestre": MODELO_T1,
                  "eliminados": MODELO_T1, "ramos_esperado": MODELO_T2}
 
-META_HISTORICO = {"version": 1, "modelo_t1": "cb_acad", "modelo_t5": "gru_adm", "programas": PROGRAMAS,
+EMBUDO_UCN = {"egresados": 5000, "matriculados": 1500, "cambio_programa": 1800, "dejaron_ucn": 2400, "eliminados": 3000,
+              "sin_informacion": 1180}
+TRAYECTORIA_UCN = {"horizonte_sem": 14, "cohortes": [2015, 2019], "n": 14880, "embudo": EMBUDO_UCN,
+                   "primer_anio": {"dejaron": 1400, "cambio_programa": 400, "dejaron_ucn": 900, "eliminados": 100},
+                   "cuadre": [{"indicador": "retencion_1er_anio", "fuente": "SIES (dai_indicadores.mv_retencion_carrera)",
+                               "periodo": "cohortes 2015 a 2019", "nivel_oficial": "ucn",
+                               "oficial": {"numerador": 8318, "denominador": 10258, "pct": 0.8109},
+                               "neural": {"numerador": 11690, "denominador": 12653, "pct": 0.9239},
+                               "diferencia": [{"concepto": "otra_diferencia", "etiqueta": "Otras diferencias de registro", "n": -2395}]}]}
+
+META_HISTORICO = {"version": 1, "modelo_t1": "cb_acad", "modelo_t5": "gru_adm", "programas": PROGRAMAS, "horizonte_sem": 14,
                   "filtros": ["Toda la UCN", "Facultad A", "Facultad Chica"], "periodo_causales_desde": "201610",
                   "modelos": {"semestres": None, "siguieron": MODELO_T1, "por_facultad": MODELO_T1},
                   "cohortes": {"semestres": [2015, 2020], "siguieron": [2022, 2023], "eliminados": [2016, 2026],
@@ -352,6 +363,7 @@ def _cargar_historico(cur):
             {"grupo": "otras", "etiqueta": "Otras causas", "n": 7, "pct": 0.0006}]}}
     docs = [
         ("meta", "Toda la UCN", META_HISTORICO),
+        ("trayectoria", "Toda la UCN", TRAYECTORIA_UCN),
         ("semestres", "Toda la UCN", _fila_semestres(14880, 4000, 3000)),
         ("semestres", "Facultad A", _fila_semestres(900, 200, 150)),
         ("semestres", "Facultad Chica", _fila_semestres(8, 2, 1)),
@@ -372,7 +384,7 @@ def _cargar_historico(cur):
                                   "diferencia": -2.0}),
              ("ramos_reprobados", "P1", {"desde": "202110", "hasta": "202520", "por_tasa": [], "por_volumen": []})]
     for bloque, facultad, contenido in docs:
-        if isinstance(contenido, dict) and bloque in ("semestres", "ramos_reprobados"):
+        if isinstance(contenido, dict) and bloque in ("trayectoria", "semestres", "ramos_reprobados"):
             contenido = {**contenido, "modelo": None}
         elif isinstance(contenido, dict) and bloque in MODELO_BLOQUE:
             contenido = {**contenido, "modelo": MODELO_BLOQUE[bloque]}
@@ -391,7 +403,7 @@ def _seed_temas():
         {"dimension": "colegio", "filas": [   # a single small cell: the whole distribution is hidden
             {"grupo": "humanista", "etiqueta": "Humanista", "n": 500, "pct_siguieron": 0.9, "pct_esperado": 0.9},
             {"grupo": "otro", "etiqueta": "Otro", "n": 5, "pct_siguieron": 0.8, "pct_esperado": 0.8}]}]}
-    primer = {"n": 4900, "nota_asociacion": True, "filas": [
+    primer = {"n": 4900, "n_total": 4900, "sin_ramos": 0, "nota_asociacion": True, "filas": [
         {"reprobaciones": "0", "n": 3000, "pct_siguieron": 0.96}, {"reprobaciones": "1", "n": 1200, "pct_siguieron": 0.93},
         {"reprobaciones": "2", "n": 600, "pct_siguieron": 0.9}, {"reprobaciones": "3+", "n": 100, "pct_siguieron": 0.85}]}
     ramo = {"codigo": "CALC1", "nombre": "Cálculo I", "depto": "MAT", "intentos": 500, "reprobados": 200, "tasa": 0.4, "lo": 0.35, "hi": 0.45}
@@ -417,7 +429,8 @@ def _seed_temas():
             {"grupo": "tercera", "etiqueta": "3.a oportunidad", "n": 195}, {"grupo": "egresado", "etiqueta": "Egresado sin titularse", "n": 5}]},
         {"cod_programa": "P3", "programa": "Programa Tres", "total": 6, "causales": None},
         {"cod_programa": "P4", "programa": "Programa Cuatro", "total": 5, "causales": None}]}
-    tiempo = {"regla_duracion": "Duración nominal = mayor semestre de la malla.", "filas": [
+    tiempo = {"regla_duracion": "Duración nominal = mayor semestre de la malla.", "horizonte_sem": 14, "n": 106, "egresados": 0,
+              "sin_duracion": {"n": 0, "egresados": 0}, "filas": [
         {"cod_programa": "P1", "programa": "Programa Uno", "n": 100, "duracion_nominal_sem": 10, "pct_a_tiempo": 0.3,
          "pct_mas_1": 0.96, "pct_mas_2": 0.5},
         {"cod_programa": "P3", "programa": "Programa Tres", "n": 6, "duracion_nominal_sem": 10, "pct_a_tiempo": 0.5,
@@ -432,7 +445,7 @@ def _seed_temas():
     chica = {
         "perfil_ingreso": {"n": 8, "nota_asociacion": True, "dimensiones": [{"dimension": "via", "filas": [
             {"grupo": "regular", "etiqueta": "Ingreso regular", "n": 8, "pct_siguieron": 0.9, "pct_esperado": 0.9}]}]},
-        "primer_semestre": {"n": 8, "nota_asociacion": True, "filas": [{"reprobaciones": "0", "n": 8, "pct_siguieron": 1.0}]},
+        "primer_semestre": {"n": 8, "n_total": 8, "sin_ramos": 0, "nota_asociacion": True, "filas": [{"reprobaciones": "0", "n": 8, "pct_siguieron": 1.0}]},
         "ramos_reprobados": {"desde": "202110", "hasta": "202520", "por_tasa": [{**ramo, "intentos": 8, "reprobados": 4}], "por_volumen": []},
         "ramos_esperado": {"ventanas": {"prueba": {"desde": "202310", "hasta": "202420", "ramos": [
             {"codigo": "CHICO", "nombre": "Pocos", **{**cifras, "intentos": 8, "observados": 7}}], "deptos": []}}},
@@ -440,7 +453,8 @@ def _seed_temas():
         "semestre_malla": {"filas": [{"semestre": 1, "intentos": 6, "reprobados": 2, "tasa": 0.33}]},
         "causales_programa": {"desde": "201610", "hasta": "202520", "nivel": "facultad", "filas": [
             {"cod_programa": None, "programa": "Facultad Chica", "total": 6, "causales": None}]},
-        "tiempo_egreso": {"regla_duracion": "x", "filas": [{"cod_programa": "P3", "programa": "Programa Tres", "n": 6,
+        "tiempo_egreso": {"regla_duracion": "x", "horizonte_sem": 14, "n": 6, "egresados": 0, "sin_duracion": {"n": 0, "egresados": 0},
+                          "filas": [{"cod_programa": "P3", "programa": "Programa Tres", "n": 6,
                                                             "duracion_nominal_sem": 10, "pct_a_tiempo": 0.5, "pct_mas_1": 0.5, "pct_mas_2": 0.5}]}}
     docs = [("perfil_ingreso", "Toda la UCN", perfil), ("primer_semestre", "Toda la UCN", primer),
             ("ramos_reprobados", "Toda la UCN", ramos), ("ramos_esperado", "Toda la UCN", esperado),
@@ -964,6 +978,17 @@ def test_historico_serves_the_four_blocks_for_the_whole_ucn(api):
     assert j["eliminados"]["anio_reglamento"] == 2025 and j["eliminados"]["clave"]["anio"] == 2024
     assert j["alcance"]["alcanzados"] == 157 and j["alcance"]["de_cada_10"] == 5.6 and len(j["alcance"]["curva"]) == 21
     assert "predicciones individuales no están habilitadas" in j["aviso"]
+
+
+def test_historico_sirve_la_trayectoria_y_conserva_los_campos_de_lo_esencial(api):
+    j = get(api, "/historico").json()
+    t = j["trayectoria"]
+    assert t["n"] == 14880 and sum(t["embudo"].values()) == t["n"] and j["horizonte_sem"] == 14
+    assert t["cuadre"][0]["diferencia"][-1]["n"] == -2395 and t["cuadre"][0]["oficial"]["denominador"] == 10258
+    assert j["semestres"]["pct_bajas_primer_anio"] == 1.0                                  # the fields of «Lo esencial» stay
+    assert j["siguieron"]["pct_siguieron"] == pytest.approx(0.943) and j["eliminados"]["clave"]["anio"] == 2024
+    assert j["siguieron"]["cuadre"] == [] and j["eliminados"]["por_anio"] == []             # a document without the new fields
+    assert get(api, "/historico", facultad="Facultad A").json()["trayectoria"] is None      # a filter without the block
 
 
 def test_historico_serves_small_years_and_causal_cells_as_stored(api):

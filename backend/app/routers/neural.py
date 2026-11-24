@@ -413,7 +413,7 @@ def _elegir_filtro(meta: dict, facultad: str | None, programa: str | None, vista
 _PROGRAMA = Query(default=None, pattern=r"^[A-Za-z0-9_.-]{1,20}$", description="Código de programa; no se combina con facultad")
 
 
-_BLOQUES_HISTORICO = ["semestres", "siguieron", "eliminados", "alcance", "perfil_ingreso", "primer_semestre", "ramos_reprobados",
+_BLOQUES_HISTORICO = ["trayectoria", "semestres", "siguieron", "eliminados", "alcance", "perfil_ingreso", "primer_semestre", "ramos_reprobados",
                       "ramos_esperado", "cuellos_botella", "semestre_malla", "causales_programa"]
 _NOTAS_HISTORICO = [
     "Se muestran todos los grupos y celdas; los de menos de 10 personas llevan la marca «pocos casos». No hay listas ni datos por estudiante.",
@@ -442,7 +442,7 @@ def historico(facultad: str | None = Query(default=None, max_length=120, descrip
     return {
         "disponible": True, "filtro": filtro, "programa": elegido, "filtros": meta["filtros"], "jerarquia": _jerarquia(meta),
         "modelos": meta.get("modelos") or {}, "cohortes": meta.get("cohortes") or {},
-        "periodo_causales_desde": meta.get("periodo_causales_desde"),
+        "periodo_causales_desde": meta.get("periodo_causales_desde"), "horizonte_sem": meta.get("horizonte_sem"),
         "modelo_t1": meta.get("modelo_t1"), "modelo_t5": meta.get("modelo_t5"),
         **vista,
         "por_facultad": por_facultad if isinstance(por_facultad, list) else [],

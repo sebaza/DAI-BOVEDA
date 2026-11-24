@@ -566,24 +566,99 @@ class ProgramaElegido(ProgramaFiltro):
 # --------------------------------------------------------------------------- #
 # View "Lo que pasó" (historic results as numbers of students; aggregates, every cell served as stored)
 # --------------------------------------------------------------------------- #
+class HistCifraCuadre(BaseModel):
+    """One side of a reconciliation line. A count-only indicator (enrollment) has ``numerador`` and ``pct`` empty."""
+
+    numerador: int | None = None
+    denominador: int | None = None
+    pct: float | None = None
+
+
+class HistDiferencia(BaseModel):
+    """One named piece of the gap between the official figure and Neural's; ``n`` is signed and the last row closes the sum."""
+
+    concepto: str
+    etiqueta: str
+    n: int
+
+
+class HistCuadre(BaseModel):
+    """The official (SIES) figure next to Neural's, with the named pieces of the difference. ``oficial`` is empty when the
+    official source has no figure for this filter or period; ``nivel_oficial`` says how fine that source is."""
+
+    indicador: str
+    fuente: str
+    periodo: str
+    nivel_oficial: str | None = None
+    oficial: HistCifraCuadre | None = None
+    neural: HistCifraCuadre
+    diferencia: list[HistDiferencia] = []
+
+
+class HistEmbudo(BaseModel):
+    """Where the entries of the trajectory stand at the close of the horizon; the six parts add up to ``HistTrayectoria.n``."""
+
+    egresados: int
+    matriculados: int
+    cambio_programa: int
+    dejaron_ucn: int
+    eliminados: int
+    sin_informacion: int
+
+
+class HistPrimerAnio(BaseModel):
+    dejaron: int
+    cambio_programa: int
+    dejaron_ucn: int
+    eliminados: int
+    # `dejaron` = `no_siguieron` (N menos los retenidos); cambio/dejaron_ucn/eliminados son solo salidas registradas y no suman `dejaron`
+    no_siguieron: int | None = None
+    con_salida_registrada: int | None = None
+    sin_salida_registrada: int | None = None
+
+
+class HistTrayectoria(ConModelo, ConPocosCasos):
+    horizonte_sem: int
+    cohortes: list[int]
+    n: int
+    embudo: HistEmbudo
+    primer_anio: HistPrimerAnio
+    cuadre: list[HistCuadre] = []
+
+
 class HistSemestre(BaseModel):
     """One row of the by-semester series. Its percentages are shares of the whole cohort (``HistSemestres.n``), so the
     «pocos casos» mark is the parent's (``HistSemestres.pocos_casos``) and every row inherits it."""
 
     semestre: int
     dejan: int | None = None
+    cambio_programa: int | None = None
+    dejan_ucn: int | None = None
     eliminados: int | None = None
     pct_dejan: float | None = None
+    pct_cambio_programa: float | None = None
+    pct_dejan_ucn: float | None = None
     pct_eliminados: float | None = None
 
 
 class HistSemestres(ConModelo, ConPocosCasos):
     n: int
+    medida: str | None = None
     bajas: int | None = None
     bajas_primer_anio: int | None = None
     pct_bajas_primer_anio: float | None = None
     pct_bajas: float | None = None
     filas: list[HistSemestre]
+
+
+class HistPuente(BaseModel):
+    """From the entries the SIES rule looks at to the students the model looks at: entradas - salieron_primer_semestre - sin_t1_otro = base_modelo
+    (``sin_t1_otro`` can be negative)."""
+
+    entradas: int
+    salieron_primer_semestre: int
+    sin_t1_otro: int
+    base_modelo: int
 
 
 class HistSiguieron(ConModelo, ConPocosCasos):
@@ -593,6 +668,9 @@ class HistSiguieron(ConModelo, ConPocosCasos):
     pct_siguieron: float
     pct_esperado: float
     diferencia: float
+    sin_facultad: int | None = None
+    puente: HistPuente | None = None
+    cuadre: list[HistCuadre] = []
 
 
 class HistPuntoFacultad(ConPocosCasos):
@@ -634,12 +712,28 @@ class HistCausales(BaseModel):
     filas: list[HistCausal]
 
 
+class HistEliminadoAnio(ConPocosCasos):
+    """One calendar year of the section «Por año calendario»: people eliminated that year (each person once), the
+    undergraduate enrollment it is read against, and the year's causales (they add up to ``eliminados``)."""
+
+    _clave_n: ClassVar[str] = "eliminados"
+    anio: int
+    eliminados: int
+    matriculados: int | None = None
+    pct: float | None = None
+    fuente_matriculados: str | None = None
+    causales: list[HistCausalPrograma] = []
+    cuadre: HistCuadre | None = None
+
+
 class HistEliminados(ConModelo):
     totales: list[HistTotalAnio] = []
     anios: list[HistAnio]
     anio_reglamento: int
     clave: HistClave | None = None
     causales: HistCausales | None = None
+    por_anio: list[HistEliminadoAnio] = []
+    anio_resumen: int | None = None
 
 
 class HistPuntoCurva(BaseModel):
@@ -686,6 +780,8 @@ class HistPrimerSemestreFila(ConPocosCasos):
 
 class HistPrimerSemestre(ConModelo, ConPocosCasos):
     n: int
+    n_total: int | None = None
+    sin_ramos: int | None = None
     nota_asociacion: bool
     filas: list[HistPrimerSemestreFila]
 
@@ -775,11 +871,18 @@ class HistProgramaCausales(ConPocosCasos):
     causales: list[HistCausalPrograma] | None = None
 
 
+class HistCausalesAnio(BaseModel):
+    anio: int
+    total: int
+    filas: list[HistProgramaCausales]
+
+
 class HistCausalesPrograma(ConModelo):
     desde: str
     hasta: str
     nivel: str
     filas: list[HistProgramaCausales]
+    anios: list[HistCausalesAnio] = []
 
 
 class HistTiempoFila(ConPocosCasos):
@@ -787,6 +890,12 @@ class HistTiempoFila(ConPocosCasos):
     programa: str
     n: int
     duracion_nominal_sem: int
+    egresados: int | None = None
+    a_tiempo: int | None = None
+    mas_1: int | None = None
+    mas_2: int | None = None
+    despues: int | None = None
+    fuera_horizonte: list[str] = []
     pct_a_tiempo: float | None = None
     pct_mas_1: float | None = None
     pct_mas_2: float | None = None
@@ -794,6 +903,10 @@ class HistTiempoFila(ConPocosCasos):
 
 class HistTiempo(ConModelo):
     regla_duracion: str
+    horizonte_sem: int | None = None
+    n: int | None = None
+    egresados: int | None = None
+    sin_duracion: dict[str, int] | None = None
     filas: list[HistTiempoFila]
 
 
@@ -848,6 +961,8 @@ class HistoricoVista(BaseModel):
     periodo_causales_desde: str | None = None
     modelo_t1: str | None = None
     modelo_t5: str | None = None
+    horizonte_sem: int | None = None
+    trayectoria: HistTrayectoria | None = None
     semestres: HistSemestres | None = None
     siguieron: HistSiguieron | None = None
     por_facultad: list[HistPuntoFacultad]

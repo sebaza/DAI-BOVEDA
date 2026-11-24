@@ -369,23 +369,54 @@ export interface FacultadFiltro { facultad: string; programas: ProgramaFiltro[] 
 export interface ProgramaElegido extends ProgramaFiltro { facultad: string }
 
 // ---- «Histórico» (espejo de HistoricoVista en schemas.py): todas las cifras; los bloques de menos de 10 llevan pocos_casos ----
+/** Un lado de una línea de cuadre. En un indicador de solo conteo (matrícula) `numerador` y `pct` vienen vacíos: se imprime solo el conteo. */
+export interface HistCifraCuadre { numerador?: number | null; denominador?: number | null; pct?: number | null }
+/** Una pieza con nombre de la diferencia entre la cifra oficial y la de Neural. `n` lleva signo (negativo: Neural cuenta más que SIES) y la última fila cierra la suma. */
+export interface HistDiferencia { concepto: string; etiqueta: string; n: number }
+/** La cifra oficial (SIES) junto a la de Neural. `oficial` vacío: SIES no tiene cifra para este filtro o período; `nivel_oficial` dice hasta qué nivel llega la fuente. */
+export interface HistCuadre {
+  indicador: string; fuente: string; periodo: string; nivel_oficial?: string | null;
+  oficial?: HistCifraCuadre | null; neural: HistCifraCuadre; diferencia?: HistDiferencia[];
+}
+/** Dónde queda cada ingreso al cierre del horizonte; las seis partes suman `HistTrayectoria.n`. */
+export interface HistEmbudo { egresados: number; matriculados: number; cambio_programa: number; dejaron_ucn: number; eliminados: number; sin_informacion: number }
+/** `dejaron` = `no_siguieron` (los ingresos menos los retenidos). `cambio_programa`, `dejaron_ucn` y `eliminados` son solo salidas registradas y NO suman `dejaron`. */
+export interface HistPrimerAnio {
+  dejaron: number; cambio_programa: number; dejaron_ucn: number; eliminados: number;
+  no_siguieron?: number | null; con_salida_registrada?: number | null; sin_salida_registrada?: number | null;
+}
+export interface HistTrayectoria extends ConModelo {
+  horizonte_sem: number; cohortes: number[]; n: number; pocos_casos: boolean; embudo: HistEmbudo; primer_anio: HistPrimerAnio; cuadre?: HistCuadre[];
+}
 export interface HistSemestre {
   semestre: number; dejan: number | null; eliminados: number | null; pct_dejan: number | null; pct_eliminados: number | null;
+  cambio_programa?: number | null; dejan_ucn?: number | null; pct_cambio_programa?: number | null; pct_dejan_ucn?: number | null;
 }
 export interface HistSemestres extends ConModelo {
+  /** «salida_registrada»: cada baja está en el semestre en que se registró la salida definitiva. */
+  medida?: string | null;
   n: number; pocos_casos: boolean; bajas: number | null; bajas_primer_anio: number | null; pct_bajas_primer_anio: number | null; pct_bajas: number | null;
   filas: HistSemestre[];
 }
 export interface HistSiguieron extends ConModelo {
   n: number; pocos_casos: boolean; siguieron: number; esperados: number; pct_siguieron: number; pct_esperado: number; diferencia: number;
+  sin_facultad?: number | null; cuadre?: HistCuadre[];
+  /** Del total que mira la regla SIES a los que terminaron el 1.er semestre (los que mira el modelo): entradas - salieron - sin_t1_otro = base_modelo; `sin_t1_otro` puede ser negativo. */
+  puente?: { entradas: number; salieron_primer_semestre: number; sin_t1_otro: number; base_modelo: number } | null;
 }
 export interface HistPuntoFacultad { facultad: string; n: number; pocos_casos: boolean; pct_siguieron: number; pct_esperado: number }
 export interface HistAnio {
   anio: number; n: number; pocos_casos: boolean; eliminados: number; tasa: number; parcial: boolean; esperados: number | null; tasa_esperada: number | null;
 }
 export interface HistCausal { grupo: string; etiqueta: string; n: number | null; pct: number | null }
+/** Un año calendario: personas eliminadas ese año (cada una una vez), la matrícula de pregrado contra la que se leen y las causales (suman `eliminados`). */
+export interface HistEliminadoAnio {
+  anio: number; eliminados: number; pocos_casos: boolean; matriculados?: number | null; pct?: number | null; fuente_matriculados?: string | null;
+  causales?: HistCausalPrograma[]; cuadre?: HistCuadre | null;
+}
 export interface HistEliminados extends ConModelo {
   anios: HistAnio[]; anio_reglamento: number;
+  por_anio?: HistEliminadoAnio[]; anio_resumen?: number | null;
   /** Total de eliminados de pregrado por año calendario (todas las cohortes). */
   totales: { anio: number; eliminados: number }[];
   clave: { anio: number; eliminados: number } | null;
@@ -399,7 +430,9 @@ export interface HistPerfilFila { grupo: string; etiqueta: string; n: number; po
 export interface HistPerfilDimension { dimension: string; filas: HistPerfilFila[] }
 export interface HistPerfil extends ConModelo { n: number; pocos_casos: boolean; nota_asociacion: boolean; dimensiones: HistPerfilDimension[] }
 export interface HistPrimerSemestreFila { reprobaciones: string; n: number; pocos_casos: boolean; pct_siguieron: number | null }
-export interface HistPrimerSemestre extends ConModelo { n: number; pocos_casos: boolean; nota_asociacion: boolean; filas: HistPrimerSemestreFila[] }
+export interface HistPrimerSemestre extends ConModelo {
+  n: number; pocos_casos: boolean; nota_asociacion: boolean; filas: HistPrimerSemestreFila[]; n_total?: number | null; sin_ramos?: number | null;
+}
 export interface HistRamoFila { codigo: string; nombre: string; depto: string | null; intentos: number; reprobados: number; tasa: number; lo: number | null; hi: number | null }
 export interface HistRamos extends ConModelo { desde: string; hasta: string; por_tasa: HistRamoFila[]; por_volumen: HistRamoFila[] }
 export interface HistEsperadoCifras { intentos: number; observados: number; esperados: number; diferencia: number; lo: number; hi: number }
@@ -413,12 +446,18 @@ export interface HistSemestreMallaFila { semestre: number; intentos: number; rep
 export interface HistSemestreMalla extends ConModelo { filas: HistSemestreMallaFila[] }
 export interface HistCausalPrograma { grupo: string; etiqueta: string; n: number }
 export interface HistProgramaCausales { cod_programa: string | null; programa: string; total: number; pocos_casos: boolean; causales: HistCausalPrograma[] | null }
-export interface HistCausalesPrograma extends ConModelo { desde: string; hasta: string; nivel: string; filas: HistProgramaCausales[] }
+export interface HistCausalesAnio { anio: number; total: number; filas: HistProgramaCausales[] }
+export interface HistCausalesPrograma extends ConModelo { desde: string; hasta: string; nivel: string; filas: HistProgramaCausales[]; anios?: HistCausalesAnio[] }
+export type TramoTiempo = "a_tiempo" | "mas_1" | "mas_2";
 export interface HistTiempoFila {
   cod_programa: string; programa: string; n: number; pocos_casos: boolean; duracion_nominal_sem: number;
   pct_a_tiempo: number | null; pct_mas_1: number | null; pct_mas_2: number | null;
+  egresados?: number | null; a_tiempo?: number | null; mas_1?: number | null; mas_2?: number | null; despues?: number | null; fuera_horizonte?: string[];
 }
-export interface HistTiempo extends ConModelo { regla_duracion: string; filas: HistTiempoFila[] }
+export interface HistTiempo extends ConModelo {
+  regla_duracion: string; filas: HistTiempoFila[];
+  horizonte_sem?: number | null; n?: number | null; egresados?: number | null; sin_duracion?: Record<string, number> | null;
+}
 export interface HistSenal { familia: string; etiqueta: string; peso_pct: number; caida_ap: number }
 export interface HistSenalesTarea { tarea: string; k: number; modelo: string; n_muestra: number; senales: HistSenal[] }
 export interface HistSenales extends ConModelo { aplica_a_poblacion?: boolean; tareas: HistSenalesTarea[] }
@@ -434,6 +473,9 @@ export interface HistoricoVista {
   jerarquia?: FacultadFiltro[];
   modelos?: Record<string, ModeloVisible | ModeloVisible[] | null>;
   periodo_causales_desde: string | null; modelo_t1: string | null; modelo_t5: string | null;
+  /** Semestres de seguimiento de la trayectoria (14); ausente en un documento antiguo. */
+  horizonte_sem?: number | null;
+  trayectoria?: HistTrayectoria | null;
   semestres: HistSemestres | null; siguieron: HistSiguieron | null; por_facultad: HistPuntoFacultad[];
   eliminados: HistEliminados | null; alcance: HistAlcance | null;
   perfil_ingreso?: HistPerfil | null; primer_semestre?: HistPrimerSemestre | null; ramos_reprobados?: HistRamos | null;

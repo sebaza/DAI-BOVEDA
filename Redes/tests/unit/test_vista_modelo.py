@@ -82,7 +82,8 @@ def test_document_stores_the_model_blocks_under_ucn_only():
     rng = np.random.default_rng(4)
     n = 300
     fac = np.array(["Facultad A", "Facultad B"])[rng.integers(0, 2, n)]
-    t3 = pd.DataFrame({"tiempo": rng.integers(1, 13, n), "causa": rng.integers(0, 3, n), "eliminado": False, "facultad": fac, "cohorte_anio": 2018})
+    t3 = pd.DataFrame({"tiempo": rng.integers(1, 13, n), "causa": rng.integers(0, 3, n), "eliminado": False, "facultad": fac, "cohorte_anio": 2018,
+                       "seguimiento_max": 16})
     t1 = pd.DataFrame({"facultad": fac, "cohorte_anio": 2022})
     t5 = pd.DataFrame({"facultad": fac, "cohorte_anio": 2022, "resultado": "continua", "p": rng.random(n) * 0.3})
     causas = pd.DataFrame({"facultad": fac, "cod_causal": "0B"})

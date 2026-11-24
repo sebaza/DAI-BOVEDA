@@ -14,6 +14,7 @@ const EJE_PCT = (dec = 0) => ({ formatter: (v: number) => `${coma(v * 100, dec)}
 
 export const COLOR_DEJAN = PALETA.azul;
 export const COLOR_ELIMINADOS = PALETA.adverso;
+export const COLOR_CAMBIO = PALETA.serie3;
 export const COLOR_SIGUIERON = PALETA.favorable;
 const SIN_DATO = "sin dato";
 
@@ -21,12 +22,15 @@ const SIN_DATO = "sin dato";
 // 1. Barras apiladas por semestre de permanencia
 // ---------------------------------------------------------------------------
 /** `pocos`: la cohorte (el denominador de todas las filas) tiene menos de 10 estudiantes, así que todas las barras se ven más claras. */
-export function opcionSemestres(filas: readonly HistSemestre[], pocos = false, nCohorte?: number | null): { option: Record<string, unknown>; alto: number } {
+export function opcionSemestres(filas: readonly HistSemestre[], pocos = false, nCohorte?: number | null, etiquetaEje = "Semestre desde el ingreso"): { option: Record<string, unknown>; alto: number } {
   const cats = filas.map((f) => String(f.semestre));
+  // Con el cambio de carrera separado (documento nuevo) las barras son tres; sin él, «Deja la UCN» sigue incluyéndolo como antes.
+  const separado = filas.some((f) => f.cambio_programa != null && f.dejan_ucn != null);
+  const nombres = separado ? ["Se cambia de carrera", "Deja la UCN", "Eliminado"] : ["Deja la UCN", "Eliminado"];
   const option = {
     animation: false,
     grid: { left: 8, right: 12, top: 30, bottom: 36, containLabel: true },
-    legend: { top: 0, data: ["Deja la UCN", "Eliminado"] },
+    legend: { top: 0, data: nombres },
     tooltip: {
       trigger: "axis", axisPointer: { type: "shadow" },
       formatter: (params: unknown) => {
@@ -34,14 +38,18 @@ export function opcionSemestres(filas: readonly HistSemestre[], pocos = false, n
         const f = filas[i];
         if (!f) return "";
         const celda = (n: number | null, p: number | null) => (n == null ? SIN_DATO : `${ent(n)} estudiantes (${pc(p)} de la cohorte)`);
-        return [`<strong>Semestre ${f.semestre}${marcaPocos(pocos, nCohorte)}</strong>`, `Deja la UCN: ${celda(f.dejan, f.pct_dejan)}`,
+        const salidas = separado
+          ? [`Se cambia de carrera: ${celda(f.cambio_programa ?? null, f.pct_cambio_programa ?? null)}`, `Deja la UCN: ${celda(f.dejan_ucn ?? null, f.pct_dejan_ucn ?? null)}`]
+          : [`Deja la UCN: ${celda(f.dejan, f.pct_dejan)}`];
+        return [`<strong>Semestre ${f.semestre}${marcaPocos(pocos, nCohorte)}</strong>`, ...salidas,
           `Eliminado: ${celda(f.eliminados, f.pct_eliminados)}`].join("<br/>");
       },
     },
-    xAxis: { type: "category", data: cats, name: "Semestre desde el ingreso", nameLocation: "middle", nameGap: 26 },
+    xAxis: { type: "category", data: cats, name: etiquetaEje, nameLocation: "middle", nameGap: 26 },
     yAxis: { type: "value", axisLabel: EJE_PCT(0), name: "% de la cohorte", nameLocation: "end", nameGap: 8 },
     series: [
-      { name: "Deja la UCN", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos(f.pct_dejan ?? 0, pocos)), itemStyle: { color: COLOR_DEJAN }, barMaxWidth: 26 },
+      ...(separado ? [{ name: "Se cambia de carrera", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos(f.pct_cambio_programa ?? 0, pocos)), itemStyle: { color: COLOR_CAMBIO }, barMaxWidth: 26 }] : []),
+      { name: "Deja la UCN", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos((separado ? f.pct_dejan_ucn : f.pct_dejan) ?? 0, pocos)), itemStyle: { color: COLOR_DEJAN }, barMaxWidth: 26 },
       { name: "Eliminado", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos(f.pct_eliminados ?? 0, pocos)), itemStyle: { color: COLOR_ELIMINADOS }, barMaxWidth: 26 },
     ],
   };

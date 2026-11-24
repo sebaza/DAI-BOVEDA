@@ -5,9 +5,9 @@ import json
 from typing import Any, Dict, List, Mapping, Tuple
 
 UCN = "Toda la UCN"
-BLOQUES = ("semestres", "siguieron", "eliminados", "alcance", "perfil_ingreso", "primer_semestre", "ramos_reprobados", "ramos_esperado",
+BLOQUES = ("trayectoria", "semestres", "siguieron", "eliminados", "alcance", "perfil_ingreso", "primer_semestre", "ramos_reprobados", "ramos_esperado",
            "cuellos_botella", "semestre_malla", "causales_programa", "tiempo_egreso", "senales", "esperar_semestre")
-META = ("version", "modelo_t1", "modelo_t5", "filtros", "programas", "modelos", "cohortes", "periodo_causales_desde")
+META = ("version", "modelo_t1", "modelo_t5", "filtros", "programas", "modelos", "cohortes", "periodo_causales_desde", "horizonte_sem", "oficial")
 
 
 def filas(doc: Mapping[str, Any]) -> List[Tuple[str, str, str]]:

@@ -86,14 +86,16 @@ def _bucket(r: Any) -> str:
 
 
 def bloque_primer_semestre(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
-    """``{n, filas: [{reprobaciones, n, pct_siguieron}]}``: continuing by failures of the first semester (0, 1, 2, 3 or more)."""
-    n = int(len(d))
-    if n == 0 or not {"reprobados", "y", "p"} <= set(d.columns):
+    """``{n_total, n, sin_ramos, filas: [{reprobaciones, n, pct_siguieron}]}``: continuing by failures of the first semester (0, 1, 2, 3
+    or more). ``n_total`` is everybody in the T1 population of the filter; ``n`` leaves out the students without registered courses
+    (``reprobados`` missing): ``sin_ramos = n_total - n``."""
+    n_total = int(len(d))
+    if n_total == 0 or not {"reprobados", "y", "p"} <= set(d.columns):
         return None
     d = d.loc[d["reprobados"].notna()]
     clave = d["reprobados"].map(_bucket)
     filas = [dict(f, reprobaciones=f["grupo"]) for f in _grupos(d, clave, {}, list(REPROBACIONES))]
     if not filas:
         return None
-    return {"n": int(len(d)), "nota_asociacion": True,
+    return {"n_total": n_total, "n": int(len(d)), "sin_ramos": n_total - int(len(d)), "nota_asociacion": True,
             "filas": [{"reprobaciones": f["grupo"], "n": int(f["n"]), "pct_siguieron": _pct(f["siguieron"], f["n"])} for f in filas]}

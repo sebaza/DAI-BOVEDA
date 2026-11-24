@@ -7,7 +7,7 @@ import { useState, type ReactNode } from "react";
 
 import {
   type ConModelo, type HistCausalesPrograma, type HistCuellos, type HistEsperado, type HistEsperar, type HistPerfil, type HistPrimerSemestre, type HistRamos,
-  type HistSemestreMalla, type HistSenales, type HistTiempo, type TareaId,
+  type HistSemestreMalla, type HistSenales, type HistTiempo, type HistTiempoFila, type TareaId,
 } from "../lib/neural";
 import {
   COLOR_DEJAN, etiquetaReprobaciones, opcionCausalesPrograma, opcionCuellos, opcionEsperado, opcionPerfil, opcionPrimerSemestre, opcionRamos, opcionSemestreMalla,
@@ -220,6 +220,13 @@ export function BloquePrimerSemestre({ n, b, cohortes }: { n: number; b: HistPri
   return (
     <Bloque modelo={b} n={n} titulo={t.titulo} definicion={llenar(t.definicion, { cohortes })} poblacion={llenar(TX.poblacion.primerSemestre, { cohortes })}>
       {b == null || filas.length === 0 ? <BloqueSinDatos /> : (
+        <>
+        {b.n_total != null ? (
+          <p className="mb-2 text-xs leading-5 text-[var(--portal-muted)]">
+            {llenar(t.poblacionN, { n: entero(b.n), total: entero(b.n_total) })}
+            {b.sin_ramos != null && b.sin_ramos > 0 ? <> {llenar(TX.secciones.reciente.sinRamos, { k: entero(b.sin_ramos) })}</> : null}
+          </p>
+        ) : null}
         <div className={DISPOSICION}>
           <Grafico
             construir={() => opcionPrimerSemestre(filas)}
@@ -242,6 +249,7 @@ export function BloquePrimerSemestre({ n, b, cohortes }: { n: number; b: HistPri
             {b.nota_asociacion ? <p className="mt-2 text-xs font-medium text-[var(--portal-muted)]">{NOTA_ASOCIACION}</p> : null}
           </Clave>
         </div>
+        </>
       )}
       <ComoUsarlo>{t.comoUsar}</ComoUsarlo>
     </Bloque>
@@ -459,11 +467,13 @@ export function BloqueSemestreMalla({ n, b, ventanaRamos }: { n: number; b: Hist
 // ---------------------------------------------------------------------------
 const PLURAL_NIVEL: Record<string, string> = { programa: "programas", facultad: "facultades" };
 
-export function BloqueCausalesPrograma({ n, b }: { n: number; b: HistCausalesPrograma | null | undefined }) {
+/** `anio`: las filas de ese año calendario (`anios`), que suman el total de eliminados del año. Sin `anio`, o si el documento no trae `anios`, el período completo como antes. */
+export function BloqueCausalesPrograma({ n, b, anio }: { n: number; b: HistCausalesPrograma | null | undefined; anio?: number }) {
   const t = TX.causalesPrograma;
   const nivel = b?.nivel ?? "programa";
+  const delAnio = anio != null && b?.anios && b.anios.length > 0 ? b.anios.find((a) => a.anio === anio) ?? null : undefined;
   const periodo = b ? { desde: periodoLegible(b.desde), hasta: periodoLegible(b.hasta) } : { desde: "—", hasta: "—" };
-  const todas = b?.filas ?? [];
+  const todas = delAnio === undefined ? b?.filas ?? [] : delAnio?.filas ?? [];
   const conDetalleTodas = todas.filter((f) => f.causales && f.causales.length > 0).sort((x, y) => y.total - x.total);
   const conDetalle = conDetalleTodas.slice(0, 15);
   const masProgramas = conDetalleTodas.slice(15);
@@ -472,7 +482,7 @@ export function BloqueCausalesPrograma({ n, b }: { n: number; b: HistCausalesPro
     const c = (f.causales ?? []).slice().sort((x, y) => y.n - x.n)[0];
     return c ? `${c.etiqueta} (${entero(c.n)})` : "—";
   };
-  const total = todas.reduce((s, f) => s + f.total, 0);
+  const total = delAnio ? delAnio.total : todas.reduce((s, f) => s + f.total, 0);
   const porCausa = new Map<string, number>();
   for (const f of conDetalleTodas) for (const c of f.causales ?? []) if (c.grupo !== "otros") porCausa.set(c.etiqueta, (porCausa.get(c.etiqueta) ?? 0) + c.n);
   const base = conDetalleTodas.reduce((s, f) => s + f.total, 0);
@@ -480,12 +490,12 @@ export function BloqueCausalesPrograma({ n, b }: { n: number; b: HistCausalesPro
   return (
     <Bloque
       modelo={b} n={n} titulo={t.titulo}
-      definicion={llenar(t.definicion, { nivel, nivelPlural: PLURAL_NIVEL[nivel] ?? nivel, ...periodo })}
-      poblacion={`Período: ${periodo.desde} a ${periodo.hasta}, todas las cohortes de pregrado.`}
+      definicion={delAnio ? llenar(t.definicionAnio, { nivel, anio: String(delAnio.anio) }) : llenar(t.definicion, { nivel, nivelPlural: PLURAL_NIVEL[nivel] ?? nivel, ...periodo })}
+      poblacion={delAnio ? llenar(t.poblacionAnio, { anio: String(delAnio.anio) }) : `Período: ${periodo.desde} a ${periodo.hasta}, todas las cohortes de pregrado.`}
     >
       {b == null || todas.length === 0 ? <BloqueSinDatos /> : (
         <div className="space-y-3">
-          <Clave valor={entero(total)} texto={<>eliminaciones de pregrado entre {periodo.desde} y {periodo.hasta}</>}>
+          <Clave valor={entero(total)} texto={delAnio ? <>eliminados de pregrado en {delAnio.anio}</> : <>eliminaciones de pregrado entre {periodo.desde} y {periodo.hasta}</>}>
             {principal && base > 0 ? (
               <p className="mt-2 text-xs leading-5 text-[var(--portal-muted)]">
                 Entre {nivel === "facultad" ? "las" : "los"} {PLURAL_NIVEL[nivel] ?? nivel} con detalle, la causa más frecuente es «{principal[0]}» ({pct(principal[1] / base, 0)} de sus eliminaciones).
@@ -540,7 +550,7 @@ export function BloqueCausalesPrograma({ n, b }: { n: number; b: HistCausalesPro
               </TablaScroll>
             </div>
           ) : null}
-          <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{t.nota}</p>
+          <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{delAnio ? t.notaAnio : t.nota}</p>
           <p className="max-w-3xl text-xs font-medium leading-5 text-[var(--portal-muted)]">El motivo personal no existe en los datos.</p>
         </div>
       )}
@@ -552,6 +562,16 @@ export function BloqueCausalesPrograma({ n, b }: { n: number; b: HistCausalesPro
 // ---------------------------------------------------------------------------
 // Egreso y causas: cuánto tardan en egresar
 // ---------------------------------------------------------------------------
+/** Celdas de la tabla de una fila: egresados y cada tramo con su conteo acumulado y su porcentaje de los ingresos; «fuera del horizonte» si el tramo no cabe. */
+function celdasTiempo(f: HistTiempoFila): string[] {
+  if (f.a_tiempo == null || f.egresados == null) return [entero(f.n), pct(f.pct_a_tiempo, 0), pct(f.pct_mas_1, 0), pct(f.pct_mas_2, 0)];
+  const fuera = new Set(f.fuera_horizonte ?? []);
+  const c1 = f.a_tiempo + (f.mas_1 ?? 0);
+  const c2 = c1 + (f.mas_2 ?? 0);
+  const celda = (tramo: string, cuenta: number, p: number | null) => (fuera.has(tramo) ? TX.tiempo.fuera : `${entero(cuenta)} (${pct(p, 0)})`);
+  return [entero(f.n), entero(f.egresados), celda("a_tiempo", f.a_tiempo, f.pct_a_tiempo), celda("mas_1", c1, f.pct_mas_1), celda("mas_2", c2, f.pct_mas_2)];
+}
+
 export function BloqueTiempo({ n, b, cohortes }: { n: number; b: HistTiempo | null | undefined; cohortes: string }) {
   const t = TX.tiempo;
   const todas = b?.filas ?? [];
@@ -560,33 +580,49 @@ export function BloqueTiempo({ n, b, cohortes }: { n: number; b: HistTiempo | nu
   const conCifra = todas.filter((f) => f.pct_a_tiempo != null);
   const base = conCifra.reduce((s, f) => s + f.n, 0);
   const promedio = base > 0 ? conCifra.reduce((s, f) => s + (f.pct_a_tiempo ?? 0) * f.n, 0) / base : null;
+  // Con los conteos del documento nuevo: egresados a tiempo de los ingresos con duración, y los ingresos sin duración registrada.
+  const conConteo = todas.length > 0 && todas.every((f) => f.a_tiempo != null && f.egresados != null);
+  const aTiempo = todas.reduce((s, f) => s + (f.a_tiempo ?? 0), 0);
+  const sinDuracion = b?.sin_duracion?.n ?? 0;
+  const anios = b?.horizonte_sem != null ? String(b.horizonte_sem / 2) : "7";
+  const columnas = conConteo
+    ? [TX.recorte.col.programa, t.columnas.ingresos, t.columnas.egresados, t.columnas.aTiempo, t.columnas.mas1, t.columnas.mas2]
+    : [TX.recorte.col.programa, TX.recorte.col.estudiantes, TX.recorte.col.aTiempo, TX.recorte.col.mas1, TX.recorte.col.mas2];
+  const poblacion = b?.n != null
+    ? llenar(t.poblacion, { n: entero(b.n), cohortes, anios })
+    : cohortes === "—" ? "Cohortes con seguimiento suficiente." : `Datos: cohortes ${cohortes}, con seguimiento suficiente.`;
   return (
-    <Bloque modelo={b} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={cohortes === "—" ? "Cohortes con seguimiento suficiente." : `Datos: cohortes ${cohortes}, con seguimiento suficiente.`}>
+    <Bloque modelo={b} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={poblacion}>
       {b == null || filas.length === 0 ? <BloqueSinDatos /> : (
         <div className="space-y-3">
-          {promedio != null ? (
+          {conConteo && base > 0 ? (
+            <Clave
+              valor={pctDe(aTiempo / base, base, 0)}
+              texto={<>{llenar(t.resumen, { a: entero(aTiempo), base: entero(base), e: entero(b.egresados) })}{base < POCOS_CASOS ? <> <PocosCasos /></> : null}</>}
+            />
+          ) : promedio != null ? (
             <Clave valor={pctDe(promedio, base, 0)} texto={<>egresa dentro de la duración nominal, en promedio entre los {entero(conCifra.length)} programas con cifra{base < POCOS_CASOS ? <> <PocosCasos /></> : null}</>} />
           ) : null}
+          {sinDuracion > 0 ? <p className="text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.sinDuracion, { k: entero(sinDuracion) })}</p> : null}
           <Grafico
             construir={(ancho) => opcionTiempo(filas, ancho)}
             tablaExterna={verRecorte(filas.length, ordenadas.length, TX.recorte.programas)}
             datos={ordenadas.length > filas.length ? undefined : {
-              columnas: [TX.recorte.col.programa, TX.recorte.col.estudiantes, TX.recorte.col.aTiempo, TX.recorte.col.mas1, TX.recorte.col.mas2],
-              filas: filas.map((f) => [f.programa, f.n, pct(f.pct_a_tiempo, 0), pct(f.pct_mas_1, 0), pct(f.pct_mas_2, 0)]),
+              columnas,
+              filas: filas.map((f) => [f.programa, ...celdasTiempo(f)]),
               columnaN: 1,
             }}
             descripcion="Porcentaje acumulado de egreso por programa: a tiempo, con un año y con dos años de atraso."
             aria="Barras: egreso a tiempo y con atraso por programa."
           />
           <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{b.regla_duracion}</p>
+          {conConteo ? <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.notaAcumulado, { anios })}</p> : null}
+          <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{t.relacionTitulacion}</p>
           {todas.some((f) => f.pocos_casos) ? <LeyendaPocosCasos grafico /> : null}
           <Recorte
             mostrados={filas.length} total={ordenadas.length} que={TX.recorte.programas}
-            encabezados={[TX.recorte.col.programa, TX.recorte.col.estudiantes, TX.recorte.col.aTiempo, TX.recorte.col.mas1, TX.recorte.col.mas2]}
-            filas={ordenadas.map((f) => ({
-              nombre: f.programa, pocos: f.pocos_casos,
-              celdas: [entero(f.n), pct(f.pct_a_tiempo, 0), pct(f.pct_mas_1, 0), pct(f.pct_mas_2, 0)],
-            }))}
+            encabezados={columnas}
+            filas={ordenadas.map((f) => ({ nombre: f.programa, pocos: f.pocos_casos, celdas: celdasTiempo(f) }))}
           />
         </div>
       )}

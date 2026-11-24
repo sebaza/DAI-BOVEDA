@@ -23,9 +23,12 @@ def test_causal_groups_follow_p117_and_unknown_codes_fall_in_otras():
 
 
 def _t3(n=200):
+    """Episodes of one cohort with the columns of ``Q_T3`` that the document needs (no traslado, 16 semesters of follow-up)."""
     rng = np.random.default_rng(0)
     causa = rng.choice([0, 1, 2], size=n, p=[0.3, 0.2, 0.5])
-    return pd.DataFrame({"tiempo": rng.integers(1, 13, size=n), "causa": causa, "eliminado": causa == 2})
+    return pd.DataFrame({"episodio_id": np.arange(n), "tiempo": rng.integers(1, 15, size=n), "causa": causa, "eliminado": causa == 2,
+                         "cambio_programa": False, "seguimiento_max": 16, "tiempo_titulacion": np.nan,
+                         "matriculado_siguiente": causa != 2})
 
 
 def test_semestres_counts_exits_by_semester_and_first_year_share():
@@ -33,7 +36,7 @@ def test_semestres_counts_exits_by_semester_and_first_year_share():
     b = VH.bloque_semestres(d)
     sal = d[d["causa"] == 2]
     assert b["n"] == len(d) and b["bajas"] == len(sal)
-    assert [f["semestre"] for f in b["filas"]] == list(range(1, 13))
+    assert [f["semestre"] for f in b["filas"]] == list(range(1, 15))
     for f in b["filas"]:
         c = int(((sal["tiempo"] == f["semestre"]) & sal["eliminado"]).sum())
         assert f["eliminados"] == c
@@ -184,24 +187,26 @@ def test_document_has_no_person_level_keys():
     rng = np.random.default_rng(2)
     n = 400
     fac = np.array(["Facultad A", "Facultad B"])[rng.integers(0, 2, n)]
-    t3 = _t3(n).assign(facultad=fac, cohorte_anio=2018)
+    t3 = _t3(n).assign(facultad=fac, cohorte_anio=2018, cod_programa=np.where(fac == "Facultad A", "P1", "P2"), programa="Prog",
+                       duracion_nominal_sem=10)
     t1 = pd.DataFrame({"facultad": fac, "cohorte_anio": 2022, "via_clase": rng.choice(["regular", "especial"], n),
                        "tipo_colegio": rng.choice(["H1", "T1"], n), "pct_ponderado": rng.uniform(300, 900, n),
                        "reprobados": rng.integers(0, 5, n)})
     t5 = pd.DataFrame({"facultad": fac, "cohorte_anio": 2022, "resultado": "continua", "p": rng.random(n) * 0.3})
-    causas = pd.DataFrame({"facultad": fac, "episodio_id": np.arange(n), "periodo": "202010",
+    causas = pd.DataFrame({"facultad": fac, "episodio_id": np.arange(n), "periodo": "202010", "persona_key": [f"p{i % 250}" for i in range(n)],
                            "cod_programa": np.where(fac == "Facultad A", "P1", "P2"), "programa": np.where(fac == "Facultad A", "Uno", "Dos"),
                            "cod_causal": rng.choice(["0B", "0D", "2C"], n)})
+    matricula = pd.DataFrame({"facultad": fac, "anio": 2020, "persona_key": [f"p{i}" for i in range(n)],
+                              "cod_programa": np.where(fac == "Facultad A", "P1", "P2")})
     ramos = pd.DataFrame({"facultad": fac[:60], "codigo": [f"C{i % 12}" for i in range(60)], "nombre": [f"Curso {i % 12}" for i in range(60)],
                           "depto": "DM", "semestre": [1 + i % 4 for i in range(60)], "intentos": 80, "reprobados": 30})
     esperado = pd.DataFrame({"facultad": fac[:40], "ventana": ["prueba", "posterior"] * 20, "codigo": [f"C{i % 10}" for i in range(40)],
                              "nombre": [f"Curso {i % 10}" for i in range(40)], "depto": "DM", "depto_desc": "Matemática",
                              "intentos": 100, "observados": 30, "esperados": 25.0, "varianza": 18.0})
     prerreq = pd.DataFrame({"cod_programa": "P1", "catalogo": "1", "codigo_requisito": ["C0", "C1"], "codigo_asignatura": ["C1", "C2"]})
-    tiempo = pd.DataFrame({"facultad": fac, "cod_programa": np.where(fac == "Facultad A", "P1", "P2"), "programa": "Prog",
-                           "duracion_nominal_sem": 10, "seguimiento_max": 16, "tiempo": rng.integers(8, 15, n), "causa": rng.choice([1, 2], n)})
     doc = VH.construir_documento(t3, t1, (rng.random(n) < 0.2).astype(int), rng.random(n), t5, causas,
-                                 ramos=ramos, esperado=esperado, prerreq=prerreq, tiempo=tiempo)
+                                 ramos=ramos, esperado=esperado, prerreq=prerreq, matricula=matricula)
+    assert doc["eliminados"][VH.UCN]["por_anio"][0]["eliminados"] == 250 and doc["eliminados"][VH.UCN]["por_anio"][0]["matriculados"] == n
     nuevos = ("perfil_ingreso", "primer_semestre", "ramos_reprobados", "ramos_esperado", "cuellos_botella", "semestre_malla",
               "causales_programa", "tiempo_egreso")
     assert all(doc[b] for b in nuevos) and set(nuevos) <= set(MV.BLOQUES)
@@ -209,7 +214,7 @@ def test_document_has_no_person_level_keys():
     texto = json.dumps(doc, default=int).lower()
     for prohibido in ("persona_key", "episodio", "docente", "nrc", "seccion", "sección", "rut"):
         assert prohibido not in texto
-    assert len(VH.resumen(doc).splitlines()) == 9
+    assert len(VH.resumen(doc).splitlines()) == 10
 
 
 def test_semestres_publish_every_cell_even_when_it_is_one_to_nine():
@@ -272,7 +277,7 @@ OBSERVADOS = ("semestres", "ramos_reprobados", "cuellos_botella", "semestre_mall
 DESCRIPTIVOS = ("senales", "esperar_semestre")
 
 
-def _documento_completo(programas=PROGRAMAS, senales=None):
+def _documento_completo(programas=PROGRAMAS, senales=None, oficial=None):
     """Every block, for 3 programs: P1 (149 students), P2 (ONE student) and P3 (150), in two faculties."""
     rng = np.random.default_rng(11)
     cod = np.array(["P1"] * 149 + ["P2"] + ["P3"] * 150)
@@ -280,7 +285,7 @@ def _documento_completo(programas=PROGRAMAS, senales=None):
     fac = np.where(cod == "P3", "Facultad B", "Facultad A")
     y = (rng.random(n) < 0.2).astype(int)
     y[cod == "P2"] = 1
-    t3 = _t3(n).assign(facultad=fac, cod_programa=cod, cohorte_anio=2018)
+    t3 = _t3(n).assign(facultad=fac, cod_programa=cod, cohorte_anio=2018, programa="Prog", duracion_nominal_sem=10)
     t1 = pd.DataFrame({"facultad": fac, "cod_programa": cod, "cohorte_anio": 2022, "via_clase": rng.choice(["regular", "especial"], n),
                        "tipo_colegio": rng.choice(["H1", "T1"], n), "pct_ponderado": rng.uniform(300, 900, n),
                        "reprobados": rng.integers(0, 5, n)})
@@ -296,12 +301,10 @@ def _documento_completo(programas=PROGRAMAS, senales=None):
                              "nombre": [f"Curso {i % 10}" for i in range(40)], "depto": "DM", "depto_desc": "Matemática",
                              "intentos": 100, "observados": 30, "esperados": 25.0, "varianza": 18.0})
     prerreq = pd.DataFrame({"cod_programa": "P1", "catalogo": "1", "codigo_requisito": ["C0", "C1", "C2"], "codigo_asignatura": ["C1", "C2", "C3"]})
-    tiempo = pd.DataFrame({"facultad": fac, "cod_programa": cod, "programa": "Prog", "duracion_nominal_sem": 10, "seguimiento_max": 16,
-                           "tiempo": rng.integers(8, 15, n), "causa": rng.choice([1, 2], n)})
     senales = senales if senales is not None else {"tareas": [{"tarea": "t1", "k": 1, "modelo": "cb_acad", "n_muestra": 100, "senales": []}]}
     esperar = {"comparaciones": [{"tarea": "t1", "k_antes": 1, "k_despues": 2, "de_cada_10_antes": 5.0, "de_cada_10_despues": 6.0}]}
-    return VH.construir_documento(t3, t1, y, rng.random(n), t5, causas, ramos=ramos, esperado=esperado, prerreq=prerreq, tiempo=tiempo,
-                                  senales=senales, esperar_semestre=esperar, programas=programas)
+    return VH.construir_documento(t3, t1, y, rng.random(n), t5, causas, ramos=ramos, esperado=esperado, prerreq=prerreq,
+                                  senales=senales, esperar_semestre=esperar, programas=programas, oficial=oficial)
 
 
 def test_every_block_is_published_per_program():
@@ -366,3 +369,518 @@ def test_program_blocks_have_no_person_level_keys():
     texto = json.dumps(_documento_completo(), default=int, ensure_ascii=False).lower()
     for prohibido in ("persona_key", "episodio", "docente", "nrc", "seccion", "sección", "rut"):
         assert prohibido not in texto, prohibido
+
+
+# ------------------------------------------------------------------------------------------- section 1: trajectory of a generation
+def _ep(causa, tiempo, *, seg=16, coh=2019, cambio=False, elim=False, **extra):
+    return {"cohorte_anio": coh, "seguimiento_max": seg, "causa": causa, "tiempo": tiempo, "cambio_programa": cambio, "eliminado": elim, **extra}
+
+
+def test_cohortes_elegibles_exigen_14_semestres_a_todos_sus_episodios():
+    t3 = pd.DataFrame([_ep(0, 14, seg=14), _ep(1, 8, seg=15), _ep(2, 3, seg=14),                      # 2019: minimum 14
+                       _ep(0, 13, seg=13, coh=2020), _ep(0, 13, seg=14, coh=2020), _ep(0, 13, seg=15, coh=2020),   # 2020: one episode with 13
+                       _ep(1, 5, seg=20, coh=2015), _ep(0, 20, seg=22, coh=2015)])
+    assert VH.HORIZONTE_SEM == 14
+    assert VH.cohortes_elegibles(t3) == [2015, 2019]
+
+
+def test_embudo_suma_n_y_respeta_el_orden_de_clases():
+    d = pd.DataFrame([_ep(1, 14), _ep(1, 15),                                  # egress inside the horizon / at semester 15 (still enrolled)
+                      _ep(2, 5, cambio=True, elim=True),                       # transfer and last state E at once: change of program
+                      _ep(2, 5, elim=True), _ep(2, 6), _ep(2, 14), _ep(2, 15),
+                      _ep(0, 14), _ep(0, 16),                                  # censored at or after the horizon: enrolled
+                      _ep(0, 10)])                                             # censored before the horizon: no information
+    clase = VH.clasificar(d)
+    assert list(clase) == ["egresado", "matriculado", "cambio_programa", "eliminado", "dejo_ucn", "dejo_ucn", "matriculado",
+                           "matriculado", "matriculado", "sin_informacion"]
+    assert set(clase) <= set(VH.CLASES)
+    b = VH.bloque_trayectoria(d.assign(clase=clase))
+    assert b["n"] == 10 and sum(b["embudo"].values()) == b["n"]
+    assert b["embudo"] == {"egresados": 1, "matriculados": 4, "cambio_programa": 1, "dejaron_ucn": 2, "eliminados": 1, "sin_informacion": 1}
+    assert b["horizonte_sem"] == 14 and b["cohortes"] == [2019, 2019]
+
+
+def test_traslado_desde_la_especialidad_cuenta_como_cambio():
+    d = pd.DataFrame([_ep(2, 4, cambio=True), _ep(2, 4)])                      # the first one: transfer recorded on the specialty episode
+    assert list(VH.clasificar(d)) == ["cambio_programa", "dejo_ucn"]
+    assert "episodio_especialidad_id" in VH.Q_T3 and "IN (s.episodio_id, s.episodio_especialidad_id)" in VH.Q_T3
+    assert "neural_mart.programa_traslados" in VH.Q_T3 and "s.k = 0" in VH.Q_T3 and "seguimiento_max >=" not in VH.Q_T3
+
+
+def test_primer_anio_esta_dentro_de_las_salidas():
+    d = pd.DataFrame([_ep(2, 1, cambio=True), _ep(2, 2), _ep(2, 2, elim=True), _ep(2, 3, elim=True), _ep(2, 9), _ep(1, 8), _ep(0, 14)])
+    b = VH.bloque_trayectoria(d.assign(clase=VH.clasificar(d)))
+    p = b["primer_anio"]
+    assert p == {"dejaron": 3, "cambio_programa": 1, "dejaron_ucn": 1, "eliminados": 1}
+    assert p["dejaron"] <= b["embudo"]["cambio_programa"] + b["embudo"]["dejaron_ucn"] + b["embudo"]["eliminados"]
+    assert p["dejaron"] == p["cambio_programa"] + p["dejaron_ucn"] + p["eliminados"]
+
+
+def test_semestres_suman_las_bajas_del_embudo():
+    rng = np.random.default_rng(4)
+    n = 400
+    causa = rng.choice([0, 1, 2], size=n, p=[0.3, 0.2, 0.5])
+    d = pd.DataFrame({"cohorte_anio": 2019, "seguimiento_max": 15, "causa": causa, "tiempo": np.where(causa == 0, 14, rng.integers(1, 16, n)),
+                      "cambio_programa": (causa == 2) & (rng.random(n) < 0.2), "eliminado": (causa == 2) & (rng.random(n) < 0.3)})
+    d["clase"] = VH.clasificar(d)
+    b = VH.bloque_semestres(d)
+    t = VH.bloque_trayectoria(d)
+    assert len(b["filas"]) == 14 and b["n"] == t["n"]
+    assert sum(f["cambio_programa"] + f["dejan_ucn"] + f["eliminados"] for f in b["filas"]) == b["bajas"]
+    assert b["bajas"] == t["embudo"]["cambio_programa"] + t["embudo"]["dejaron_ucn"] + t["embudo"]["eliminados"]
+    assert all(f["dejan"] == f["cambio_programa"] + f["dejan_ucn"] for f in b["filas"])
+    assert b["bajas_primer_anio"] == t["primer_anio"]["dejaron"]
+    assert b["pct_bajas_primer_anio"] == pytest.approx(b["bajas_primer_anio"] / b["bajas"])
+
+
+def test_trayectoria_vacia_es_none():
+    vacio = pd.DataFrame({"cohorte_anio": [], "seguimiento_max": [], "causa": [], "tiempo": [], "cambio_programa": [], "eliminado": [],
+                          "clase": []})
+    assert VH.bloque_trayectoria(vacio) is None and VH.bloque_semestres(vacio) is None
+    assert VH.cohortes_elegibles(vacio) == []
+
+
+def _t3_documento():
+    """Two programs: P1 has cohorts 2019 (eligible) and 2022; P9 only has the 2022 cohort, which has too little follow-up."""
+    filas = []
+    for i in range(30):
+        filas.append(dict(_ep([1, 2, 0][i % 3], [8, 4, 14][i % 3], seg=14 + i % 2, cambio=i % 6 == 1), episodio_id=i, cod_programa="P1",
+                          programa="Uno", facultad="Facultad A", duracion_nominal_sem=10, tiempo_titulacion=np.nan))
+    for i in range(10):
+        filas.append(dict(_ep(0, 4, seg=4, coh=2022), episodio_id=100 + i, cod_programa="P9", programa="Nueve", facultad="Facultad A",
+                          duracion_nominal_sem=8, tiempo_titulacion=np.nan))
+    return pd.DataFrame(filas)
+
+
+def test_documento_trayectoria_usa_solo_cohortes_elegibles_y_los_mismos_episodios():
+    t3 = _t3_documento()
+    prog = pd.DataFrame({"nombre_programa": ["Uno", "Nueve"], "facultad_nombre": "Facultad A"}, index=pd.Index(["P1", "P9"], name="cod_programa"))
+    t1 = pd.DataFrame({"facultad": "Facultad A", "cohorte_anio": 2022, "cod_programa": ["P1", "P9"] * 5})
+    t5 = pd.DataFrame({"facultad": "Facultad A", "cohorte_anio": 2022, "cod_programa": "P1", "resultado": "continua", "p": 0.1}, index=range(4))
+    causas = pd.DataFrame({"facultad": ["Facultad A"], "cod_programa": ["P1"], "cod_causal": ["0B"]})
+    d = VH.construir_documento(t3, t1, np.zeros(10, dtype=int), np.zeros(10), t5, causas, programas=prog)
+    assert d["horizonte_sem"] == 14
+    assert d["cohortes"]["trayectoria"] == d["cohortes"]["semestres"] == d["cohortes"]["tiempo_egreso"] == [2019, 2019]
+    u = d["trayectoria"][VH.UCN]
+    assert u["n"] == 30 and d["semestres"][VH.UCN]["n"] == 30 and d["tiempo_egreso"][VH.UCN]["n"] == 30
+    assert sum(u["embudo"].values()) == 30 and "trayectoria" in VH.BLOQUES_OBSERVADOS
+    assert "P9" not in d["trayectoria"] and "P9" not in d["semestres"] and "P9" not in d["tiempo_egreso"]      # no generation with 7 years: no trajectory
+    assert "P9" in d["siguieron"]                                                                            # the other sections still show the program
+    assert d["trayectoria"]["P1"]["n"] == 30 and d["modelos"]["trayectoria"] is None and d["trayectoria"]["P1"]["modelo"] is None
+    texto = json.dumps(d, default=int).lower()
+    for prohibido in ("persona_key", "episodio", "rut"):
+        assert prohibido not in texto
+
+
+# ---------------------------------------------------------------------------- section 3: eliminated by calendar year and person
+def _causas_anuales():
+    """Eliminations of 3 programs in 2 faculties over 2023-2025 (+ a 202610 row outside the window). Person ``a1`` is eliminated twice
+    in 2023 (two programs of the same faculty) and ``x`` twice in 2023 in two FACULTIES: each counts once, in the last one."""
+    filas = [("a1", "P1", "202310", "0B"), ("a1", "P2", "202320", "0D"),
+             ("x", "P3", "202310", "2B"), ("x", "P1", "202320", "2B"),
+             ("a2", "P1", "202410", "0B"), ("b1", "P3", "202410", "2B"), ("b2", "P3", "202420", "84"),
+             ("c", "P3", "202510", "0A"), ("d", "P1", "202510", "5B"), ("e", "P2", "202520", "5I"),
+             ("z", "P1", "202610", "5B")]
+    fac = {"P1": "Facultad A", "P2": "Facultad A", "P3": "Facultad B"}
+    return pd.DataFrame([{"persona_key": p, "episodio_id": i, "cod_programa": c, "programa": f"Programa {c}", "facultad": fac[c],
+                          "periodo": per, "cod_causal": cau} for i, (p, c, per, cau) in enumerate(filas)])
+
+
+def _matricula_anual():
+    """Banner enrollment at the 1st semester of 2023-2025: ``m1`` is in two programs of two faculties."""
+    filas = []
+    for anio in (2023, 2024, 2025):
+        for p, c in (("m1", "P1"), ("m1", "P3"), ("m2", "P1"), ("m3", "P2"), ("m4", "P3"), ("m5", "P3")):
+            filas.append({"anio": anio, "persona_key": p, "cod_programa": c, "facultad": "Facultad B" if c == "P3" else "Facultad A"})
+    return pd.DataFrame(filas)
+
+
+def _documento_anual(oficial=None, matricula="si"):
+    rng = np.random.default_rng(8)
+    n = 60
+    fac = np.array(["Facultad A", "Facultad B"])[rng.integers(0, 2, n)]
+    cod = np.where(fac == "Facultad A", "P1", "P3")
+    t3 = _t3(n).assign(facultad=fac, cod_programa=cod, cohorte_anio=2018, programa="Prog", duracion_nominal_sem=10)
+    t1 = pd.DataFrame({"facultad": fac, "cod_programa": cod, "cohorte_anio": 2022})
+    t5 = pd.DataFrame({"facultad": fac, "cod_programa": cod, "cohorte_anio": 2022, "resultado": "continua", "p": 0.1})
+    prog = pd.DataFrame({"nombre_programa": ["Uno", "Dos", "Tres"], "facultad_nombre": ["Facultad A", "Facultad A", "Facultad B"]},
+                        index=pd.Index(["P1", "P2", "P3"], name="cod_programa"))
+    return VH.construir_documento(t3, t1, (rng.random(n) < 0.2).astype(int), rng.random(n), t5, _causas_anuales(), programas=prog,
+                                  matricula=_matricula_anual() if matricula == "si" else None, oficial=oficial)
+
+
+def _por_anio(doc, filtro):
+    return {a["anio"]: a for a in doc["eliminados"][filtro]["por_anio"]}
+
+
+def test_persona_eliminada_dos_veces_el_mismo_anio_cuenta_una_vez():
+    from evaluation import vista_egreso as VE
+
+    d = VE.una_por_persona_anio(_causas_anuales())
+    assert len(d) == len(d.drop_duplicates(["persona_key", "anio"])) == 8          # z (202610) is outside the window; a1 and x count once
+    ultima = d.set_index(["persona_key", "anio"])
+    assert ultima.loc[("a1", 2023), "cod_programa"] == "P2" and ultima.loc[("x", 2023), "cod_programa"] == "P1"   # the last one of the year
+    doc = _documento_anual()
+    assert _por_anio(doc, VH.UCN)[2023]["eliminados"] == 2                         # a1 and x, not 4 episodes
+    assert _por_anio(doc, "Facultad A")[2023]["eliminados"] == 2 and _por_anio(doc, "Facultad B")[2023]["eliminados"] == 0
+
+
+def test_causales_del_anio_suman_el_total_del_anio():
+    doc = _documento_anual()
+    for filtro, bloque in doc["eliminados"].items():
+        for a in bloque["por_anio"]:
+            assert sum(c["n"] for c in a["causales"]) == a["eliminados"], (filtro, a["anio"])
+            assert [c["grupo"] for c in a["causales"]] == list(VH.GRUPOS_CAUSAL)
+
+
+def test_filas_de_programa_suman_el_total_de_la_facultad_en_cada_anio():
+    doc = _documento_anual()
+    for anio in (2023, 2024, 2025):
+        a = sum(_por_anio(doc, p).get(anio, {"eliminados": 0})["eliminados"] for p in ("P1", "P2"))
+        assert a == _por_anio(doc, "Facultad A")[anio]["eliminados"]
+        total = sum(_por_anio(doc, f).get(anio, {"eliminados": 0})["eliminados"] for f in ("Facultad A", "Facultad B"))
+        assert total == _por_anio(doc, VH.UCN)[anio]["eliminados"]
+    for filtro, bloque in doc["causales_programa"].items():
+        for anio in bloque["anios"]:
+            assert anio["total"] == sum(f["total"] for f in anio["filas"]) == _por_anio(doc, filtro)[anio["anio"]]["eliminados"]
+            assert all(sum(c["n"] for c in f["causales"]) == f["total"] for f in anio["filas"])
+        assert "filas" in bloque and "desde" in bloque and "hasta" in bloque                  # the inherited fields stay
+
+
+def test_totales_heredados_igualan_por_anio():
+    doc = _documento_anual()
+    for filtro, bloque in doc["eliminados"].items():
+        assert bloque["totales"] == [{"anio": a["anio"], "eliminados": a["eliminados"]} for a in bloque["por_anio"]], filtro
+        assert bloque["clave"] == bloque["totales"][-1]
+    assert doc["eliminados"][VH.UCN]["anio_resumen"] == 2025
+    d = pd.DataFrame({"persona_key": ["a", "a", "b"], "episodio_id": [1, 2, 3], "periodo": ["202010", "202020", "202010"], "cod_causal": "0B"})
+    assert VH.bloque_totales(d) == [{"anio": 2020, "eliminados": 2}]
+
+
+def test_matriculados_son_personas_distintas_del_filtro():
+    doc = _documento_anual()
+    assert _por_anio(doc, VH.UCN)[2025]["matriculados"] == 5                       # m1 is in two programs: one person
+    assert _por_anio(doc, "Facultad A")[2025]["matriculados"] == 3 and _por_anio(doc, "Facultad B")[2025]["matriculados"] == 3
+    assert _por_anio(doc, "P1")[2025]["matriculados"] == 2 and _por_anio(doc, "P3")[2025]["matriculados"] == 3
+    a = _por_anio(doc, VH.UCN)[2025]
+    assert a["fuente_matriculados"] == "banner" and a["pct"] == pytest.approx(a["eliminados"] / 5)
+    sin = _por_anio(_documento_anual(matricula="no"), VH.UCN)[2025]
+    assert sin["matriculados"] is None and sin["pct"] is None and sin["fuente_matriculados"] is None
+
+
+def test_anio_resumen_es_2025_aunque_haya_filas_de_202610():
+    doc = _documento_anual()
+    assert any(r == "202610" for r in _causas_anuales()["periodo"])
+    assert doc["eliminados"][VH.UCN]["anio_resumen"] == 2025 and 2026 not in _por_anio(doc, VH.UCN)
+    assert all(b["anio_resumen"] == max(a["anio"] for a in b["por_anio"]) for b in doc["eliminados"].values())
+
+
+def test_cuadre_de_matricula_solo_en_ucn():
+    oficial = {"indicadores": {"matricula_pregrado": {VH.UCN: {"2025": {"numerador": None, "denominador": 9, "pct": None, "nivel": "ucn"}}}}}
+    doc = _documento_anual(oficial=oficial)
+    c = _por_anio(doc, VH.UCN)[2025]["cuadre"]
+    assert c["indicador"] == "matricula_pregrado" and c["oficial"]["denominador"] == 9 and c["neural"]["denominador"] == 5
+    assert c["diferencia"][0]["concepto"] == "doble_programa" and c["diferencia"][0]["n"] == 6 - 5       # 6 person-program rows, 5 persons
+    assert sum(f["n"] for f in c["diferencia"]) == 9 - 5 and c["diferencia"][-1]["concepto"] == "otra_diferencia"
+    assert _por_anio(doc, VH.UCN)[2024]["cuadre"]["oficial"] is None               # SIES has no figure for 2024 in this example
+    for filtro in ("Facultad A", "Facultad B", "P1", "P3"):
+        assert all(a["cuadre"] is None for a in doc["eliminados"][filtro]["por_anio"]), filtro
+    sin = _por_anio(_documento_anual(), VH.UCN)[2025]["cuadre"]
+    assert sin["oficial"] is None and sin["diferencia"] == []
+
+
+def test_matricula_banner_excluye_la_matricula_en_tramite():
+    assert "de.clase_estado = 'matricula'" in VH.Q_MATRICULA and "de.cod_estado <> 'J'" in VH.Q_MATRICULA
+    assert "p.id_nivel = 1" in VH.Q_MATRICULA and "('IN', 'PE', 'IE')" in VH.Q_MATRICULA and "NOT e.es_correccion_sistema" in VH.Q_MATRICULA
+    assert "substr(e.periodo, 5, 2) = '10'" in VH.Q_MATRICULA                                        # the 1st semester of the year
+
+
+# ----------------------------------------------------------------------------- reconciliation lines and the sum check (task 5)
+def _ofi(indicador, filtro, cifras, nivel="ucn"):
+    """``{"indicadores": ...}`` as ``vista_oficial.cargar_oficial`` returns it; ``cifras`` = ``{periodo: (numerador, denominador)}``."""
+    return {"indicadores": {indicador: {filtro: {str(p): {"numerador": a, "denominador": b, "pct": None, "nivel": nivel}
+                                                 for p, (a, b) in cifras.items()}}}}
+
+
+def _tray(n_extra=0):
+    """10 episodes of cohort 2019: 2 transfers in semester 1, a leave and an elimination in semester 2, a leave in semester 9."""
+    filas = [dict(_ep(2, 1, cambio=True)) for _ in range(2)] + [_ep(2, 2), _ep(2, 2, elim=True), _ep(2, 9)] + [_ep(1, 8), _ep(1, 10)]
+    filas += [_ep(0, 14), _ep(0, 14), _ep(0, 15)]
+    d = pd.DataFrame(filas)
+    return d.assign(clase=VH.clasificar(d), duracion_nominal_sem=10, tiempo_titulacion=[np.nan] * 5 + [8.0, 12.0, np.nan, np.nan, np.nan],
+                    reingreso=[True, False, False, True, False, False, True, False, False, False])
+
+
+def test_retencion_de_trayectoria_cuenta_el_cambio_como_retenido():
+    d = _tray()
+    b = VH.bloque_trayectoria(d)
+    assert b["n"] == 10 and b["primer_anio"] == {"dejaron": 4, "cambio_programa": 2, "dejaron_ucn": 1, "eliminados": 1}
+    c = next(x for x in VH.cuadres_trayectoria(d, b, _ofi("retencion_1er_anio", VH.UCN, {2019: (8, 9)}), VH.UCN) if x["indicador"] == "retencion_1er_anio")
+    assert c["periodo"] == "cohortes 2019 a 2019" and c["nivel_oficial"] == "ucn"
+    assert c["neural"]["denominador"] == 10 and c["neural"]["numerador"] == 10 - (1 + 1)          # the 2 transfers are retained; later exits are not first-year exits
+    assert c["oficial"]["denominador"] == 9 and sum(f["n"] for f in c["diferencia"]) == 9 - 10
+    assert c["fuente"] == "SIES (dai_indicadores.mv_retencion_carrera)"
+
+
+def test_cuadre_de_trayectoria_sin_cifra_oficial_la_nombra_y_no_la_oculta():
+    d = _tray()
+    b = VH.bloque_trayectoria(d)
+    sin = VH.cuadres_trayectoria(d, b, None, "Facultad A")
+    assert [c["indicador"] for c in sin] == ["retencion_1er_anio", "titulacion_oportuna"] and all(c["oficial"] is None for c in sin)
+    assert all(c["diferencia"] == [] and c["nivel_oficial"] is None for c in sin)
+    parcial = VH.cuadres_trayectoria(d, b, _ofi("retencion_1er_anio", "Facultad A", {2018: (1, 2)}), "Facultad A")
+    assert parcial[0]["oficial"] is None                               # SIES lacks cohort 2019 for this filter: no partial figure
+    otro = VH.cuadres_trayectoria(d, b, _ofi("retencion_1er_anio", VH.UCN, {2019: (1, 2)}), "Facultad A")
+    assert otro[0]["oficial"] is None                                   # the UCN figure never stands in for a faculty
+
+
+def test_cuadre_titulacion_cuenta_solo_lo_observable_con_el_plazo_de_hallazgos():
+    d = _tray()
+    d = pd.concat([d, d.iloc[:1].assign(duracion_nominal_sem=14, seguimiento_max=14, tiempo_titulacion=np.nan)], ignore_index=True)   # not observable
+    d["clase"] = VH.clasificar(d)
+    b = VH.bloque_trayectoria(d)
+    c = next(x for x in VH.cuadres_trayectoria(d, b, _ofi("titulacion_oportuna", VH.UCN, {2019: (2, 10)}), VH.UCN) if x["indicador"] == "titulacion_oportuna")
+    assert c["neural"]["denominador"] == 10 and c["neural"]["numerador"] == 2        # 8 <= 12 and 12 <= 12; the 14-semester episode needs 16
+    assert sum(f["n"] for f in c["diferencia"]) == 0 and c["diferencia"][-1]["concepto"] == "otra_diferencia"
+
+
+def test_cuadre_titulacion_sin_plazo_dice_definicion_distinta(monkeypatch):
+    from evaluation import vista_oficial as VO
+
+    monkeypatch.setattr(VO, "PLAZO_TITULACION_SEM", None)
+    d = _tray()
+    b = VH.bloque_trayectoria(d)
+    c = next(x for x in VH.cuadres_trayectoria(d, b, _ofi("titulacion_oportuna", VH.UCN, {2019: (2, 10)}), VH.UCN) if x["indicador"] == "titulacion_oportuna")
+    assert c["neural"]["numerador"] is None and c["neural"]["pct"] is None
+    assert c["diferencia"] == [{"concepto": "definicion_distinta", "etiqueta": "SIES cuenta titulación; Neural mide egreso", "n": 0}]
+
+
+def _doc_con_sin_facultad(oficial=None):
+    rng = np.random.default_rng(21)
+    n = 90
+    fac = np.array(["Facultad A", "Facultad B", "Sin facultad"])[rng.integers(0, 3, n)]
+    cod = np.select([fac == "Facultad A", fac == "Facultad B"], ["P1", "P2"], "P9")
+    t3 = _t3(n).assign(facultad=fac, cod_programa=cod, programa="Prog", duracion_nominal_sem=10, cohorte_anio=np.where(rng.random(n) < 0.5, 2022, 2023))
+    t3["cambio_programa"] = (t3["causa"] == 2) & (rng.random(n) < 0.3)
+    t3["reingreso"] = rng.random(n) < 0.15
+    t1 = pd.DataFrame({"facultad": fac, "cod_programa": cod, "cohorte_anio": np.where(rng.random(n) < 0.5, 2022, 2023),
+                       "reprobados": np.where(rng.random(n) < 0.2, np.nan, rng.integers(0, 4, n)), "reingreso": rng.random(n) < 0.15})
+    t5 = pd.DataFrame({"facultad": fac, "cohorte_anio": 2022, "resultado": "continua", "p": 0.1})
+    causas = pd.DataFrame({"facultad": fac, "cod_causal": "0B"})
+    doc = VH.construir_documento(t3, t1, (rng.random(n) < 0.15).astype(int), rng.random(n) * 0.3, t5, causas, oficial=oficial)
+    return doc, t1, t3
+
+
+def test_por_facultad_mas_sin_facultad_suma_n():
+    doc, t1, _ = _doc_con_sin_facultad()
+    u = doc["siguieron"][VH.UCN]
+    assert u["sin_facultad"] == int((t1["facultad"] == "Sin facultad").sum()) > 0
+    assert sum(f["n"] for f in doc["por_facultad"]) + u["sin_facultad"] == u["n"]
+    assert all(doc["siguieron"][f]["sin_facultad"] == 0 for f in doc["siguieron"] if f != VH.UCN)
+
+
+def test_cuadre_de_siguieron_cuenta_a_quienes_salieron_en_el_primer_semestre():
+    ofi = _ofi("retencion_1er_anio", VH.UCN, {2022: (60, 70), 2023: (70, 80)})
+    doc, t1, t3 = _doc_con_sin_facultad(ofi)
+    c = doc["siguieron"][VH.UCN]["cuadre"]
+    assert len(c) == 1 and c[0]["indicador"] == "retencion_1er_anio" and c[0]["periodo"] == "cohortes 2022 a 2023"
+    # the Neural side is the SIES rule over the T3 entries of the test cohorts (leavers of the 1st semester included)
+    assert c[0]["neural"] == {"numerador": int(t3["matriculado_siguiente"].sum()), "denominador": len(t3),
+                              "pct": pytest.approx(t3["matriculado_siguiente"].mean())}
+    assert "salieron_primer_semestre" not in [f["concepto"] for f in c[0]["diferencia"]]
+    re = int(t3["reingreso"].sum())
+    assert re > 0 and c[0]["diferencia"][0] == {"concepto": "reingreso_otra_carrera", "etiqueta": c[0]["diferencia"][0]["etiqueta"], "n": -re}
+    assert c[0]["diferencia"][-1]["concepto"] == "otra_diferencia"
+    assert c[0]["oficial"]["denominador"] == 150 and sum(f["n"] for f in c[0]["diferencia"]) == 150 - len(t3)
+    salieron = int(((t3["causa"] == 2) & (t3["tiempo"] == 1) & ~t3["cambio_programa"]).sum())
+    pu = doc["siguieron"][VH.UCN]["puente"]                                                       # bridge between the SIES entries and the model frame
+    assert pu == {"entradas": len(t3), "salieron_primer_semestre": salieron, "sin_t1_otro": len(t3) - salieron - doc["siguieron"][VH.UCN]["n"],
+                  "base_modelo": doc["siguieron"][VH.UCN]["n"]}
+    assert pu["entradas"] - pu["salieron_primer_semestre"] - pu["sin_t1_otro"] == pu["base_modelo"]
+    assert doc["siguieron"]["Facultad A"]["cuadre"][0]["oficial"] is None          # SIES here only has the UCN figure
+    assert doc["oficial"] is None or "indicadores" not in doc["oficial"]           # the document keeps only the summary of the official file
+
+
+def test_verificar_conciliacion_detecta_un_embudo_que_no_suma():
+    doc = _documento_completo()
+    assert VH.verificar_conciliacion(doc) == []
+    doc["trayectoria"]["P1"]["embudo"]["egresados"] += 1
+    msgs = VH.verificar_conciliacion(doc)
+    assert len(msgs) == 1 and "embudo" in msgs[0] and "P1" in msgs[0]
+
+
+def test_verificar_conciliacion_revisa_el_puente_de_siguieron():
+    import copy
+
+    doc, _, _ = _doc_con_sin_facultad()
+    assert VH.verificar_conciliacion(doc) == []
+    mal = copy.deepcopy(doc)
+    mal["siguieron"][VH.UCN]["puente"]["sin_t1_otro"] += 1
+    assert any("puente" in m for m in VH.verificar_conciliacion(mal))
+
+
+def test_verificar_conciliacion_detecta_cada_regla():
+    import copy
+
+    base = _documento_completo()
+    cambios = {
+        "semestres": lambda d: d["semestres"]["P1"]["filas"][0].__setitem__("eliminados", d["semestres"]["P1"]["filas"][0]["eliminados"] + 1),
+        "n distinto": lambda d: d["semestres"]["P3"].__setitem__("n", d["semestres"]["P3"]["n"] + 1),
+        "tiempo": lambda d: d["tiempo_egreso"]["P3"]["sin_duracion"].__setitem__("n", 5),
+        "causales del año": lambda d: d["eliminados"]["P1"]["por_anio"][0]["causales"][0].__setitem__("n", 99),
+        "año de causales_programa": lambda d: d["causales_programa"]["P1"]["anios"][0].__setitem__("total", 99),
+        "cuadre": lambda d: d["siguieron"]["P1"].__setitem__("cuadre", [{"oficial": {"denominador": 10}, "neural": {"denominador": 3}, "diferencia": [{"n": 1}]}]),
+        "sin_facultad": lambda d: d["siguieron"][VH.UCN].__setitem__("sin_facultad", 5),
+        "sin_ramos": lambda d: d["primer_semestre"]["P1"].__setitem__("sin_ramos", 5),
+    }
+    for nombre, mutar in cambios.items():
+        doc = copy.deepcopy(base)
+        mutar(doc)
+        assert len(VH.verificar_conciliacion(doc)) >= 1, nombre
+
+
+def test_documento_real_de_ejemplo_concilia():
+    doc = _documento_completo(oficial=_ofi("retencion_1er_anio", VH.UCN, {2018: (300, 330), 2022: (280, 310)}))
+    assert VH.verificar_conciliacion(doc) == []
+    assert doc["trayectoria"][VH.UCN]["cuadre"][0]["oficial"]["denominador"] == 330
+    assert doc["siguieron"][VH.UCN]["cuadre"][0]["oficial"]["denominador"] == 310
+    for f, b in doc["primer_semestre"].items():
+        assert b["n_total"] - b["n"] == b["sin_ramos"], f
+    texto = json.dumps(doc, default=int).lower()
+    for prohibido in ("persona_key", "episodio", "rut"):
+        assert prohibido not in texto
+
+
+def test_exporter_incluye_trayectoria_y_los_campos_nuevos_del_meta():
+    assert "trayectoria" in MV.BLOQUES and "horizonte_sem" in MV.META and "oficial" in MV.META
+    doc = {"version": 1, "horizonte_sem": 14, "oficial": {"plazo_titulacion_sem": 2}, "trayectoria": {"Toda la UCN": {"n": 3}, "A": {"n": 1}}}
+    filas = MV.filas(doc)
+    assert ("trayectoria", "Toda la UCN") in {(b, f) for b, f, _ in filas} and ("trayectoria", "A") in {(b, f) for b, f, _ in filas}
+    meta = json.loads(next(c for b, f, c in filas if b == "meta"))
+    assert meta["horizonte_sem"] == 14 and meta["oficial"] == {"plazo_titulacion_sem": 2}
+
+
+def test_la_migracion_035_amplia_el_check_con_trayectoria():
+    texto = (SQL.parent / "035_vista_historica_trayectoria.sql").read_text(encoding="utf-8")
+    assert len(validate_sql(texto, "035_vista_historica_trayectoria.sql")) >= 2
+    for b in ("trayectoria", *MV.BLOQUES, "meta"):
+        assert f"'{b}'" in texto, b
+    assert "persona_key" not in texto.lower() and "episodio_id" not in texto.lower()
+
+
+def test_cuadre_de_trayectoria_nombra_los_reingresos_y_cierra():
+    d = _tray()
+    b = VH.bloque_trayectoria(d)
+    for ind, cifras in (("retencion_1er_anio", (8, 9)), ("titulacion_oportuna", (2, 10))):
+        c = next(x for x in VH.cuadres_trayectoria(d, b, _ofi(ind, VH.UCN, {2019: cifras}), VH.UCN) if x["indicador"] == ind)
+        conceptos = [f["concepto"] for f in c["diferencia"]]
+        assert conceptos[0] == "reingreso_otra_carrera" and conceptos[-1] == "otra_diferencia", ind
+        assert c["diferencia"][0]["n"] == -(3 if ind == "retencion_1er_anio" else 3)
+        assert sum(f["n"] for f in c["diferencia"]) == c["oficial"]["denominador"] - c["neural"]["denominador"]
+    sin = VH.cuadres_trayectoria(d.drop(columns="reingreso"), b, _ofi("retencion_1er_anio", VH.UCN, {2019: (8, 9)}), VH.UCN)[0]
+    assert [f["concepto"] for f in sin["diferencia"]] == ["otra_diferencia"]               # no column, no invented concept
+
+
+def test_las_consultas_marcan_el_reingreso_con_un_episodio_anterior_de_pregrado():
+    for q, alias in ((VH.Q_T3, "s"), (VH.Q_T1, "s")):
+        assert "AS reingreso" in q and "p2.id_nivel = 1" in q and f"e2.periodo_admision < {alias}.periodo_admision" in q
+        assert "e2.episodio_id <> s.episodio_id" in q
+
+
+def test_facultad_con_una_carrera_sin_cifra_oficial_la_nombra_y_cierra_con_poco():
+    # P_a is attributed to the faculty figure of SIES, P_b has no SIES group of its own: its entries are named, not left in the remainder
+    d = pd.concat([_tray().assign(cod_programa="Pa"), _tray().assign(cod_programa="Pb", reingreso=[False] * 10)], ignore_index=True)
+    b = VH.bloque_trayectoria(d)
+    ofi = _ofi("retencion_1er_anio", "Facultad A", {2019: (7, 9)}, nivel="facultad")
+    ofi["atribucion"] = {"Facultad A": ["Pa"]}
+    c = VH.cuadres_trayectoria(d, b, ofi, "Facultad A")[0]
+    assert [f["concepto"] for f in c["diferencia"]] == ["programas_sin_cifra_oficial", "reingreso_otra_carrera", "otra_diferencia"]
+    assert c["diferencia"][0]["n"] == -10 and c["diferencia"][1]["n"] == -3          # reentries only over the attributed program
+    assert c["diferencia"][2]["n"] == 9 - 20 + 10 + 3 and sum(f["n"] for f in c["diferencia"]) == 9 - 20
+    assert c["diferencia"][0]["etiqueta"].startswith("Ingresos en carreras sin cifra SIES")
+    # a program filter (own figure) and the UCN have every entry attributed: no such row
+    ofi_p = _ofi("retencion_1er_anio", "Pa", {2019: (7, 9)}, nivel="programa")
+    ofi_p["atribucion"] = {"Facultad A": ["Pa"]}
+    cp = VH.cuadres_trayectoria(d[d["cod_programa"] == "Pa"], VH.bloque_trayectoria(d[d["cod_programa"] == "Pa"]), ofi_p, "Pa")[0]
+    assert "programas_sin_cifra_oficial" not in [f["concepto"] for f in cp["diferencia"]]
+    sin = VH.cuadres_trayectoria(d, b, _ofi("retencion_1er_anio", "Otra", {2019: (7, 9)}), "Facultad A")[0]
+    assert sin["oficial"] is None and sin["diferencia"] == []                          # no official figure: no rows
+
+
+def test_siguieron_de_una_facultad_nombra_las_carreras_sin_cifra_oficial():
+    n = 40
+    t1 = pd.DataFrame({"facultad": "Facultad A", "cod_programa": ["Pa"] * 30 + ["Pb"] * 10, "cohorte_anio": 2022,
+                       "reingreso": [True] * 5 + [False] * 35, "reprobados": 1})
+    t3 = _t3(n).assign(facultad="Facultad A", cod_programa=["Pa"] * 30 + ["Pb"] * 10, cohorte_anio=2022, programa="p", duracion_nominal_sem=10)
+    t3["tiempo"], t3["causa"] = 1, 2                                               # everybody left in the 1st semester: 30 attributed, 10 not
+    t3["reingreso"] = [True] * 5 + [False] * 35
+    t3["matriculado_siguiente"] = [True] * 20 + [False] * 20
+    ofi = _ofi("retencion_1er_anio", "Facultad A", {2022: (30, 60)}, nivel="facultad")
+    ofi["atribucion"] = {"Facultad A": ["Pa"]}
+    t5 = pd.DataFrame({"facultad": "Facultad A", "cohorte_anio": 2022, "resultado": "continua", "p": 0.1}, index=range(2))
+    doc = VH.construir_documento(t3, t1, np.zeros(n, dtype=int), np.full(n, 0.1), t5, pd.DataFrame({"facultad": ["Facultad A"], "cod_causal": ["0B"]}), oficial=ofi)
+    c = doc["siguieron"]["Facultad A"]["cuadre"][0]
+    assert [f["concepto"] for f in c["diferencia"]] == ["programas_sin_cifra_oficial", "reingreso_otra_carrera", "otra_diferencia"]
+    assert [f["n"] for f in c["diferencia"][:2]] == [-10, -5]                       # reentries only of the attributed program
+    assert c["neural"] == {"numerador": 20, "denominador": 40, "pct": 0.5} and sum(f["n"] for f in c["diferencia"]) == 60 - n
+
+
+def test_carrera_que_sies_no_incluye_en_el_indicador_se_nombra_en_la_facultad_y_no_cambia_la_ucn():
+    d = pd.concat([_tray().assign(cod_programa="Pa"), _tray().assign(cod_programa="Pb", reingreso=[False] * 10),
+                   _tray().assign(cod_programa="Pc")], ignore_index=True)           # Pa attributed; Pb outside the faculty figure; Pc attributed but excluded by SIES
+    b = VH.bloque_trayectoria(d)
+    ofi = _ofi("retencion_1er_anio", "Facultad A", {2019: (7, 9)}, nivel="facultad")
+    ofi.update({"atribucion": {"Facultad A": ["Pa", "Pc"]}, "excluidos": {"retencion_1er_anio": ["Pc"]}})
+    c = VH.cuadres_trayectoria(d, b, ofi, "Facultad A")[0]
+    assert [f["concepto"] for f in c["diferencia"]] == ["programa_fuera_del_indicador", "programas_sin_cifra_oficial", "reingreso_otra_carrera", "otra_diferencia"]
+    assert [f["n"] for f in c["diferencia"][:3]] == [-10, -10, -3] and sum(f["n"] for f in c["diferencia"]) == 9 - 30
+    ucn = _ofi("retencion_1er_anio", VH.UCN, {2019: (7, 9)})
+    ucn["excluidos"] = {"retencion_1er_anio": ["Pc"]}
+    cu = VH.cuadres_trayectoria(d, b, ucn, VH.UCN)[0]
+    assert [f["concepto"] for f in cu["diferencia"]] == ["reingreso_otra_carrera", "otra_diferencia"]       # the whole UCN keeps the reentries alone
+    assert cu["diferencia"][0]["n"] == -6 and sum(f["n"] for f in cu["diferencia"]) == 9 - 30
+
+
+def test_retencion_de_trayectoria_usa_la_matricula_de_banner_del_ano_siguiente():
+    d = _tray().assign(matriculado_siguiente=[True, True, False, False, False, True, True, True, False, True])    # 6 enrolled one year after entry
+    b = VH.bloque_trayectoria(d)
+    c = VH.cuadres_trayectoria(d, b, _ofi("retencion_1er_anio", VH.UCN, {2019: (8, 9)}), VH.UCN)[0]
+    assert c["neural"] == {"numerador": 6, "denominador": 10, "pct": pytest.approx(0.6)}            # same entry set, SIES rule
+    assert sum(f["n"] for f in c["diferencia"]) == 9 - 10 and c["diferencia"][-1]["concepto"] == "otra_diferencia"
+    sin = VH.cuadres_trayectoria(d.drop(columns="matriculado_siguiente"), b, _ofi("retencion_1er_anio", VH.UCN, {2019: (8, 9)}), VH.UCN)[0]
+    assert sin["neural"]["numerador"] == 8                                                          # without the flag: the old exit-based count
+
+
+def test_q_t3_marca_la_matricula_del_primer_semestre_del_ano_siguiente_con_la_regla_de_matricula():
+    q = VH.Q_T3
+    assert "AS matriculado_siguiente" in q and "s.cohorte_anio + 1" in q and "de.cod_estado <> 'J'" in q
+    assert "substr(e.periodo, 5, 2) = '10'" in q and "p3.id_nivel = 1" in q and "('IN', 'PE', 'IE')" in q and "NOT e.es_correccion_sistema" in q
+
+
+def test_primer_anio_sigue_la_regla_de_banner_y_es_el_complemento_de_la_retencion():
+    flag = [True, True, False, False, False, True, True, True, False, True]
+    d = _tray().assign(matriculado_siguiente=flag)
+    b = VH.bloque_trayectoria(d)
+    p = b["primer_anio"]
+    assert p["no_siguieron"] == 4 and p["dejaron"] == p["no_siguieron"]                      # the legacy key now equals the complement of retention
+    assert p["con_salida_registrada"] == 2 and p["sin_salida_registrada"] == 2               # the two with a T3 exit by semester 2 (index 2 and 3) vs the rest
+    assert p["con_salida_registrada"] + p["sin_salida_registrada"] == p["no_siguieron"]
+    assert (p["cambio_programa"], p["dejaron_ucn"], p["eliminados"]) == (2, 1, 1)             # registered exits by semester 2 (T3), kept as they were
+    c = VH.cuadres_trayectoria(d, b, None, VH.UCN)[0]
+    assert c["neural"]["numerador"] == b["n"] - p["no_siguieron"]
+    s = VH.bloque_semestres(d)
+    assert s["medida"] == "salida_registrada" and s["bajas_primer_anio"] == 4
+
+
+def test_verificar_conciliacion_exige_que_primer_anio_sea_el_complemento_de_la_retencion():
+    import copy
+
+    doc = _documento_completo(oficial=_ofi("retencion_1er_anio", VH.UCN, {2018: (300, 330)}))
+    assert VH.verificar_conciliacion(doc) == []
+    assert "no_siguieron" in doc["trayectoria"]["P1"]["primer_anio"]
+    mal = copy.deepcopy(doc)
+    mal["trayectoria"][VH.UCN]["primer_anio"]["no_siguieron"] += 1
+    assert any("primer año" in m for m in VH.verificar_conciliacion(mal))
+    mal = copy.deepcopy(doc)
+    mal["trayectoria"]["P1"]["primer_anio"]["sin_salida_registrada"] += 1
+    assert any("primer año" in m for m in VH.verificar_conciliacion(mal))

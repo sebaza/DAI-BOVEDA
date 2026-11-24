@@ -511,7 +511,7 @@ export const HISTORICO_TEXTOS = {
   leyenda: "Cada cifra indica de cuántos estudiantes sale; los grupos de menos de 10 llevan la marca «pocos casos».",
   noDisponible: "Aún no hay datos de esta vista. Cuando se carguen, aparecerán aquí.",
   poblacion: {
-    semestres: "Datos: cohortes {cohortes}, con 6 años de seguimiento.",
+    semestres: "Datos: los mismos ingresos del embudo, generaciones {cohortes}, con {anios} años de seguimiento.",
     modelo: "Datos: cohortes {cohortes}, evaluadas por el modelo sin haberlas visto al entrenarse.",
     eliminados: "Datos: años {anios}, todas las cohortes de pregrado.",
     primerSemestre: "Datos: cohortes {cohortes}, seguidas hasta el año siguiente.",
@@ -520,7 +520,11 @@ export const HISTORICO_TEXTOS = {
   semestres: {
     titulo: "¿En qué semestre se pierden más estudiantes?",
     definicion:
-      "Cada barra es un semestre desde el ingreso (el 1.º es el de ingreso). Se mira a quienes ingresaron en las cohortes {cohortes}, que ya tienen 12 semestres cerrados, y se cuenta en qué semestre dejaron la carrera, como porcentaje de su cohorte. «Eliminado» es quien terminó con el estado Eliminado; «deja la UCN» es cualquier otra salida definitiva (renuncia, no continuidad o ausencia prolongada). Quien egresó no se cuenta como baja.",
+      "Cada barra es un semestre desde el ingreso (el 1.º es el de ingreso). Se mira a los ingresos de las generaciones {cohortes}, que ya tienen {sem} semestres cerrados, y se cuenta en qué semestre dejaron la carrera, como porcentaje del total de ingresos. «Se cambia de carrera» es quien siguió en otra carrera o sede de la UCN; «eliminado» es quien terminó con el estado Eliminado; «deja la UCN» es cualquier otra salida definitiva (renuncia, no continuidad o ausencia prolongada). Quien egresó no se cuenta como baja. Las tres salidas suman las bajas del embudo.",
+    medida: "Semestre en que se registró la salida definitiva",
+    medidaNota: "Ese semestre puede ser posterior al último en que la persona estuvo matriculada, así que estas cifras no son la retención del 2.º año.",
+    salidasPrimerAnio: "{a} de {b} salidas registradas ocurren en el primer año (semestres 1 y 2)",
+    sinDesglose: "Este documento no separa el cambio de carrera de las demás salidas: todo aparece como «deja la UCN».",
   },
   siguieron: {
     titulo: "¿Cuántos pasaron al año siguiente?",
@@ -536,7 +540,12 @@ export const HISTORICO_TEXTOS = {
   eliminados: {
     titulo: "¿Cuántos fueron eliminados cada año?",
     definicion:
-      "La línea principal cuenta, por año calendario, a los estudiantes de pregrado de todas las cohortes que tuvieron un estado «Eliminado» (una vez por persona y programa). Las barras reparten esas eliminaciones según la causa del reglamento. El recuadro «Lo que el modelo anticipa» mira solo la eliminación en el 2.º año de la carrera: de quienes terminaron su 2.º semestre, cuántos fueron eliminados en los dos semestres siguientes; el año es el del primer semestre de ese período y el modelo solo se evalúa en los años de prueba ({prueba}).",
+      "La línea cuenta, por año calendario, a las personas de pregrado de todas las cohortes que fueron eliminadas ese año; una persona eliminada dos veces el mismo año cuenta una vez. Las barras reparten las eliminaciones del año del resumen según la causa del reglamento, y suman el total de ese año. No hay un indicador oficial de eliminados: la cifra oficial que se compara es la matrícula de pregrado.",
+    claveAnio: "personas de pregrado eliminadas en {anio}",
+    causalesDesde: "Todas las eliminaciones de pregrado desde {desde}.",
+    tituloRevision: "Lo que el modelo anticipa: eliminación en el 2.º año de la carrera",
+    definicionRevision:
+      "De quienes terminaron su 2.º semestre, cuántos fueron eliminados en los dos semestres siguientes; el año es el del primer semestre de ese período y el modelo solo se evalúa en los años de prueba ({prueba}). Es una revisión del modelo, no una cifra de la generación reciente: usa otras generaciones y no entra en el resumen.",
     avisoRegistro:
       "Desde 2024 el sistema registra menos estados «Eliminado» y la DAI lo está revisando: parte de la baja reciente puede ser de registro y no de lo que pasó con los estudiantes.",
   },
@@ -546,13 +555,6 @@ export const HISTORICO_TEXTOS = {
       "Se ordena a los estudiantes de las cohortes {cohortes} de mayor a menor riesgo según el modelo. La curva muestra qué parte de quienes no continuaron habría quedado dentro del grupo apoyado, según cuántos se apoyen; la línea punteada es elegir al azar.",
     comoUsar:
       "Con un cupo fijo de tutorías, el modelo dice a qué grupo llegar primero. Son cifras de grupos: la lista por estudiante espera la aprobación institucional.",
-  },
-  tema: "Tema",
-  temas: {
-    permanencia: "Permanencia",
-    ramos: "Rendimiento en asignaturas",
-    egreso: "Egreso y eliminación",
-    modelo: "Fundamentos del modelo",
   },
   ventana: "Período: {desde} a {hasta}.",
   soloUcn: "Este bloque se calcula para toda la UCN: no se abre por facultad.",
@@ -569,6 +571,7 @@ export const HISTORICO_TEXTOS = {
       "Sirve para saber a qué grupos conviene acompañar desde la bienvenida. Que un grupo siga menos no significa que su origen sea la causa: puede reflejar otras condiciones que comparte.",
   },
   primerSemestre: {
+    poblacionN: "Estudiantes con ramos registrados: {n} de {total}.",
     titulo: "¿Cuánto pesa el primer semestre?",
     definicion:
       "Estudiantes de las cohortes {cohortes} que terminaron su primer semestre, según cuántos ramos reprobaron en él. Se muestra qué porcentaje seguía matriculado un año después. Muestra asociación, no causa. Cada porcentaje indica de cuántas personas sale; los grupos de menos de 10 llevan la marca «pocos casos».",
@@ -609,6 +612,10 @@ export const HISTORICO_TEXTOS = {
     definicion:
       "Para cada {nivel} se reparten las eliminaciones de pregrado según la causa del reglamento entre {desde} y {hasta}. Cada fila indica cuántas eliminaciones suma, y las de menos de 10 llevan la marca «pocos casos». El motivo personal no existe en los datos: aquí solo aparece la causa que registra el reglamento.",
     nota: "Este período puede ser distinto al de «¿Cuántos fueron eliminados cada año?»: ese mira los años de la línea de arriba; este, el período indicado en este bloque.",
+    definicionAnio:
+      "Para cada {nivel} se reparten las eliminaciones de pregrado de {anio} según la causa del reglamento. Cada persona eliminada cuenta una vez en el año, y las causas de cada fila suman su total. Las filas de menos de 10 llevan la marca «pocos casos». El motivo personal no existe en los datos: aquí solo aparece la causa que registra el reglamento.",
+    poblacionAnio: "Año {anio}, todo el pregrado; cada persona eliminada cuenta una vez.",
+    notaAnio: "Es el mismo año del resumen de esta sección, así que las filas suman su total de eliminados.",
     sinDetalle: "Sin detalle por causa en los datos:",
     noGrafican: "No se grafican por espacio; se listan con su causa principal:",
     comoUsar:
@@ -620,6 +627,13 @@ export const HISTORICO_TEXTOS = {
       "Para cada programa, el porcentaje de estudiantes que egresó dentro de la duración nominal, y el que había egresado con uno y con dos años de atraso (cada barra incluye a la anterior). Solo cohortes con seguimiento suficiente. Cada porcentaje indica de cuántos estudiantes sale; los programas de menos de 10 llevan la marca «pocos casos». El gráfico muestra los 12 programas con más estudiantes y, si hay más, una tabla plegada los lista todos.",
     comoUsar:
       "Un programa con pocos egresos a tiempo pero muchos con un año de atraso necesita apoyo en los últimos semestres. Compare programas con duración nominal parecida.",
+    sinDuracion: "Sin duración registrada: {k}.",
+    fuera: "Fuera del horizonte",
+    poblacion: "Los mismos {n} ingresos del embudo (generaciones {cohortes}), seguidos {anios} años desde el ingreso.",
+    resumen: "{a} de {base} ingresos egresaron dentro de la duración nominal; en total egresaron {e}.",
+    columnas: { ingresos: "Ingresos", egresados: "Egresaron", aTiempo: "A tiempo", mas1: "Hasta 1 año de atraso", mas2: "Hasta 2 años de atraso" },
+    relacionTitulacion: "«A tiempo» es el egreso dentro de la duración nominal. La titulación oportuna del cuadre de la sección usa la duración más un año y cuenta titulación, no egreso; por eso las dos cifras no coinciden.",
+    notaAcumulado: "Cada columna de atraso incluye a las anteriores. Los tramos que no caben en los {anios} años aparecen como «fuera del horizonte».",
   },
   senales: {
     titulo: "¿Qué mira el modelo para decidir?",
@@ -642,15 +656,99 @@ export const HISTORICO_TEXTOS = {
       "Si esperar un semestre mejora poco la cifra, conviene apoyar antes; si la mejora mucho, esperar permite elegir mejor a quién apoyar.",
   },
   comoUsarEtiqueta: "Cómo usarlo",
-  /** Franja «Lo esencial» con que abre la pestaña. */
-  esencial: {
-    titulo: "Lo esencial",
-    sinDatos: "sin datos",
-    ver: "Ver el bloque",
-    comparacionUcn: "UCN: {valor}",
-    continuidad: { titulo: "Siguieron al año siguiente", detalle: "siguieron {siguieron} de {n} estudiantes" },
-    bajas: { titulo: "Bajas en el primer año", detalle: "de {n} bajas, ocurren en el 1.er año (semestres 1 y 2)" },
-    eliminados: { titulo: "Eliminados en {anio}", tituloSinDatos: "Eliminados en el último año completo", detalle: "estudiantes de pregrado eliminados en el último año completo" },
+  /** Las cinco secciones de la pestaña. Cada una abre con su población y su resumen, y todo número se muestra con su numerador y su denominador. */
+  secciones: {
+    etiqueta: "Sección",
+    titulos: {
+      trayectoria: "Trayectoria de una generación",
+      reciente: "Generación reciente y modelo",
+      anio: "Por año calendario",
+      asignaturas: "Rendimiento en asignaturas",
+      modelo: "Cómo funciona el modelo",
+    },
+    /** Línea que reemplaza a un resumen cuando el documento no trae su bloque (documento antiguo, programa sin ese bloque). */
+    sinResumen: "Sin datos para este resumen en esta población.",
+    trayectoria: {
+      poblacion:
+        "Ingresos a una carrera de las generaciones {cohortes}, seguidos {anios} años desde el ingreso: {n} ingresos. Quien se cambió de carrera aparece una vez por cada carrera.",
+      resumen:
+        "De {n} ingresos: {egresados} egresaron, {matriculados} siguen matriculados, {cambio} se cambiaron a otra carrera o sede de la UCN, {dejaron} dejaron la UCN y {eliminados} fueron eliminados.",
+      sinInformacion: "Sin información: {k}.",
+      primerAnio: "En el 1.er año dejaron la carrera {a} de {n} ({pct}).",
+      inicioSegundoAnio: "Al inicio del 2.º año no se matricularon {a} de {n} ({pct}): {con} con salida registrada y {sin} que simplemente no volvieron.",
+      primerAnioDetalle: "De ellos, {cambio} se cambiaron de carrera, {dejaron} dejaron la UCN y {eliminados} fueron eliminados.",
+      sinGeneraciones: "Esta población no tiene generaciones con 7 años de seguimiento.",
+      tablaTitulo: "Dónde quedó cada ingreso al cierre de los {anios} años",
+      tablaColumnas: { parte: "Situación", n: "Ingresos", pct: "Parte de {n}" },
+      tablaTotal: "Total de ingresos",
+      partes: {
+        egresados: "Egresaron",
+        matriculados: "Siguen matriculados",
+        cambio_programa: "Se cambiaron a otra carrera o sede de la UCN",
+        dejaron_ucn: "Dejaron la UCN",
+        eliminados: "Fueron eliminados",
+        sin_informacion: "Sin información",
+      } as Record<string, string>,
+      definicion:
+        "Cada ingreso a una carrera de las generaciones con {anios} años de seguimiento completo cuenta una vez, y se mira dónde quedó al cierre de ese período. El embudo, los semestres en que se pierden y el tiempo de egreso se calculan sobre exactamente los mismos ingresos. Un cambio de carrera es una salida de la carrera de origen, pero no de la UCN.",
+    },
+    reciente: {
+      poblacion: "Estudiantes de las generaciones {cohortes} que terminaron el 1.er semestre: {n}.",
+      resumen:
+        "De {n} que terminaron el 1.er semestre (la población del modelo), {s} siguieron un año después ({pct}); el modelo esperaba {e} ({pctE}). No siguieron: {no}.",
+      puente:
+        "Con la regla SIES (matriculados al inicio del 2.º año) se mira a los {entradas} ingresos; el modelo mira a los {base} que terminaron el 1.er semestre: {salieron} salieron en el 1.er semestre y {otro} por otras diferencias de registro.",
+      revisionT5: "Revisión del modelo de eliminación: estudiantes en su 2.º año (generación + 1), años {anios}. No entra en el resumen.",
+      sinRamos: "Sin ramos registrados: {k}.",
+      sinFacultad: "Sin facultad registrada: {k}.",
+    },
+    anio: {
+      poblacion: "Estudiantes de pregrado de la población elegida, por año calendario. Cada persona eliminada cuenta una vez en el año en que ocurrió.",
+      resumen: "En {anio} fueron eliminados {x}, de {m} matriculados en pregrado ese año ({pct}).",
+      resumenSinMatricula: "En {anio} fueron eliminados {x}. Este documento no trae la matrícula del año, así que no hay porcentaje.",
+      fuenteBanner: "Matriculados según Banner al 1.er semestre del año.",
+      fuenteOtra: "Fuente de los matriculados: {fuente}.",
+      causalesTitulo: "Causas de las eliminaciones de {anio}",
+      causalesSuman: "Las causas suman {suma}, igual al total de eliminados de {anio}.",
+      causalesTotal: "Total de {anio}",
+      totalesTitulo: "Personas eliminadas por año",
+    },
+    asignaturas: {
+      poblacion: "Inscripciones en asignaturas de pregrado entre {desde} y {hasta}. La unidad es la inscripción, no la persona.",
+    },
+    /** Cuadre con la cifra oficial: la línea de SIES, la de Neural y la diferencia con cada causa y su signo. */
+    cuadre: {
+      titulo: "Cuadre con la cifra oficial",
+      oficial: "{fuente}: {indicador}, {periodo}: {num} de {den} ({pct}).",
+      oficialConteo: "{fuente}: {indicador}, {periodo}: {den} {unidad}.",
+      aqui: "Aquí: {num} de {den} ({pct}).",
+      aquiConteo: "Aquí: {den} {unidad}.",
+      unidadConteo: "matriculados",
+      diferencia: "Diferencia de {d} (SIES {sies} menos aquí {aqui}): {detalle}. {signo}",
+      coinciden: "Las dos poblaciones tienen el mismo tamaño: {den}.",
+      sinCausas: "sin causas registradas",
+      signo: "Un número negativo indica que aquí se cuentan más que en SIES; uno positivo, que SIES cuenta más.",
+      soloUcn: "La cifra oficial existe solo para toda la UCN.",
+      matriculaSoloUcn: "El cuadre de la matrícula con SIES se muestra solo para toda la UCN.",
+      sinOficial: "Sin cifra oficial para este período.",
+      notaTitulacion: "SIES cuenta la titulación por año; aquí se cuenta por semestre de titulación.",
+      indicadores: {
+        retencion_1er_anio: "retención de 1.er año",
+        matricula_1er_anio: "matrícula de 1.er año",
+        titulacion_oportuna: "titulación oportuna",
+        matricula_pregrado: "matrícula de pregrado",
+      } as Record<string, string>,
+      /** Solo si la diferencia no trae su propia etiqueta. */
+      conceptos: {
+        salieron_primer_semestre: "estudiantes que salieron en el 1.er semestre",
+        doble_programa: "personas matriculadas en dos programas",
+        definicion_distinta: "SIES cuenta titulación; aquí se mide egreso",
+        reingreso_otra_carrera: "ingresos de personas que ya habían ingresado a otra carrera de la UCN",
+        programas_sin_cifra_oficial: "ingresos en carreras sin cifra SIES propia",
+        programa_fuera_del_indicador: "ingresos en carreras que SIES no incluye en este indicador",
+        otra_diferencia: "otras diferencias de registro",
+      } as Record<string, string>,
+    },
   },
   /** Listas de las que el gráfico muestra solo los mayores: el aviso y la tabla plegada con todas. */
   recorte: {
