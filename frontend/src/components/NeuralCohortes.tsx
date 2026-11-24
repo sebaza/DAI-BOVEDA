@@ -5,14 +5,14 @@ import { useMemo, useState } from "react";
 
 import { neuralApi, type CohorteResultado, type CohortesPrograma, type EstadisticaComparacion, type FacultadFiltro, type ProgramaResumen } from "../lib/neural";
 import { opcionBanda, type PuntoBanda } from "../lib/neuralGraficos";
+import { agruparPorAnio, hayEnCurso, opcionResultadosGeneracion } from "../lib/neuralGraficosCohortes";
 import { COHORTES_TEXTOS as TX, GENERACION_TEXTOS as GT, llenar } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
 import { NeuralResumenGeneracion, TODAS, listaGeneraciones, periodoDeCurva } from "./NeuralResumenGeneracion";
 import { NeuralSelectorPoblacion, UCN, resolverFiltro, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
-import { TrasladosDelPrograma } from "./NeuralTraslados";
 import {
   CARD, Carga, ErrorCarga, Esqueleto, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, Notas, POCOS_CASOS, PocosCasos, SELECT, TD, TH, TablaScroll, Titulo, Vacio,
-  entero, num, pct, useCarga, type DatosGrafico, type EstadoCarga,
+  entero, num, pct, useAncho, useCarga, type DatosGrafico, type EstadoCarga,
 } from "./NeuralUI";
 
 /**
@@ -113,32 +113,58 @@ function Programa({ cod, onVerTraslados }: { cod: string; onVerTraslados?: () =>
   return (
     <div className="space-y-5">
       <NeuralResumenGeneracion hist={hist} proy={proy} opciones={opciones} valor={valor} onValor={setElegida} />
-      <Resultados estado={estado} cod={cod} cohorte={curva.periodo ?? ""} sinPeriodo={valor !== TODAS && curva.periodo === null} anioVarios={valor !== TODAS && curva.varios ? valor : null} onVerTraslados={onVerTraslados} />
+      <Resultados estado={estado} cohorte={curva.periodo ?? ""} sinPeriodo={valor !== TODAS && curva.periodo === null} anioVarios={valor !== TODAS && curva.varios ? valor : null} onVerTraslados={onVerTraslados} />
     </div>
   );
 }
 
-function Resultados({ estado, cod, cohorte, sinPeriodo, anioVarios, onVerTraslados }: {
-  estado: EstadoCarga<CohortesPrograma>; cod: string; cohorte: string; sinPeriodo: boolean; anioVarios: string | null; onVerTraslados?: () => void;
+function Resultados({ estado, cohorte, sinPeriodo, anioVarios, onVerTraslados }: {
+  estado: EstadoCarga<CohortesPrograma>; cohorte: string; sinPeriodo: boolean; anioVarios: string | null; onVerTraslados?: () => void;
 }) {
   return (
     <Carga estado={estado} filas={6} alto="h-8">
       {(d) => (
         <div className="space-y-5">
           <section className={CARD} aria-label="Resultados por cohorte">
-            <Titulo sub="Cada fila es una generación: las personas que ingresaron al programa en el mismo período. Se cuenta a quienes siguen tras el primer año y a quienes se titulan dentro de la duración del plan o con uno o dos años más.">
+            <Titulo sub={TX.grafico.sub}>
               Resultados por generación · {d.nombre_programa ?? d.cod_programa}
             </Titulo>
-            <TablaResultados filas={d.resultados} />
+            <GraficoResultados filas={d.resultados} />
+            <details className="mt-2">
+              <summary className="min-h-11 cursor-pointer list-item py-3 text-sm font-medium text-[var(--portal-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">{TX.verDatos}</summary>
+              <TablaResultados filas={d.resultados} />
+            </details>
           </section>
           <section className={CARD} aria-label="Curva por semestre">
             <Curva d={d} cohorte={cohorte} sinPeriodo={sinPeriodo} anioVarios={anioVarios} />
           </section>
-          <TrasladosDelPrograma cod={cod} onVerTodo={onVerTraslados} />
+          {onVerTraslados ? (
+            <button type="button" onClick={onVerTraslados} className="min-h-11 text-left text-sm font-semibold text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline">
+              {TX.verTraslados}
+            </button>
+          ) : null}
           <Notas notas={d.notas} />
         </div>
       )}
     </Carga>
+  );
+}
+
+/** Barras agrupadas por año de ingreso (desde 2015). El ancho medido decide dónde caben las cifras sobre las barras. */
+function GraficoResultados({ filas }: { filas: CohorteResultado[] }) {
+  const [ref, ancho] = useAncho<HTMLDivElement>();
+  const anios = useMemo(() => agruparPorAnio(filas), [filas]);
+  const g = useMemo(() => opcionResultadosGeneracion(anios, ancho), [anios, ancho]);
+  return (
+    <div ref={ref} className="min-w-0">
+      {anios.length === 0 ? null : (
+        <MarcoGrafico descripcion={TX.grafico.descripcion} tablaExterna={TX.verDatos}>
+          <EChartsChart option={g.option} height={g.alto} ariaLabel={TX.grafico.aria} />
+        </MarcoGrafico>
+      )}
+      {anios.some((a) => a.pocos) ? <div className="mt-2"><LeyendaPocosCasos grafico /></div> : null}
+      {hayEnCurso(anios) ? <p className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">{TX.grafico.notaEnCurso}</p> : null}
+    </div>
   );
 }
 

@@ -37,7 +37,8 @@ export function LineaPoblacion({ texto }: { texto: string }) {
 export function Cuadres({ cuadres, esUcn }: { cuadres: readonly HistCuadre[] | null | undefined; esUcn: boolean }) {
   if (!cuadres || cuadres.length === 0) return null;
   return (
-    <div className="max-w-3xl pt-1">
+    <details className="max-w-3xl pt-1">
+      <summary className="min-h-11 cursor-pointer py-3 text-sm font-medium text-[var(--portal-muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">{S.cuadre.resumen}</summary>
       <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{S.cuadre.titulo}</p>
       <ul className="mt-1 space-y-3 text-xs leading-5 text-[var(--portal-muted)]">
         {cuadres.map((c, i) => (
@@ -46,7 +47,7 @@ export function Cuadres({ cuadres, esUcn }: { cuadres: readonly HistCuadre[] | n
           </li>
         ))}
       </ul>
-    </div>
+    </details>
   );
 }
 

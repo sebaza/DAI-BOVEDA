@@ -174,7 +174,7 @@ function TarjetaRetencion({ d, esUcn, onIr }: { d: HistoricoVista; esUcn: boolea
   const tasas = (c: HistCuadre) => llenar(TX.secciones.cuadre.puente.tasas, { oficial: pct(c.oficial?.pct ?? null), neural: pct(c.neural.pct ?? null) });
   return (
     <Tarjeta
-      id="neural-portada-retencion" pregunta={t.pregunta} enlace={llenar(t.enlace, { anios: rangoCohortes(cabeza) })} onIr={onIr} destino="reciente"
+      id="neural-portada-retencion" pregunta={t.pregunta} enlace={t.enlace} onIr={onIr} destino="reciente"
       cifra={llenar(t.cifra, { neural: pct(cabeza.neural.pct ?? null) })}
       apoyo={(
         <>

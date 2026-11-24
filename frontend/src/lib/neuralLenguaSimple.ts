@@ -475,6 +475,20 @@ export const COHORTES_TEXTOS = {
   sinDatosFacultad: "{facultad} no tiene programas con cohortes en esta pestaña. Tu elección de facultad se conserva para las otras pestañas.",
   sinDatosPrograma: "{programa} no tiene cohortes en esta pestaña. Tu elección de programa se conserva para las otras pestañas.",
   otrosProgramas: "Otros programas",
+  verTraslados: "Ver los traslados de este programa →",
+  verDatos: "Ver los datos",
+  grafico: {
+    desde: 2015,
+    sub: "Cada grupo de barras es el año de ingreso (desde 2015; las anteriores están en la tabla). Se cuenta a quienes siguen tras el primer año y a quienes se titulan dentro de la duración del plan o con uno o dos años más.",
+    series: ["Ingresaron", "Siguen tras el 1.er año", "Titulados en la duración del plan", "… con 1 año más", "… con 2 años más"],
+    ejeY: "Personas",
+    enCurso: "en curso",
+    sinDato: "sin dato",
+    notaEnCurso: "Las barras que faltan están «en curso»: aún no pasa el tiempo para saberlo.",
+    descripcion: "Personas por año de ingreso: ingresaron, siguen tras el primer año y titulados en la duración del plan, con un año más y con dos años más.",
+    aria: "Barras agrupadas por año de ingreso; el detalle de cada año muestra cuántas personas hay y qué porcentaje de las que ingresaron.",
+    delTotal: "de {n} ingresaron",
+  },
 } as const;
 
 export const FACULTAD_TEXTOS = {
@@ -727,8 +741,8 @@ export const HISTORICO_TEXTOS = {
         pregunta: "¿Cuántos estudiantes siguen después del primer año?",
         cifra: "{neural}",
         nota: "La cifra oficial de SIES es {oficial}. Generaciones {cohortes}.",
-        enlace: "Ver el cuadre con SIES de {anios}",
-        enlaceSinAnios: "Ver el cuadre con SIES",
+        enlace: "Ver la generación reciente",
+        enlaceSinAnios: "Ver la generación reciente",
       },
       embudo: {
         pregunta: "De cada 100 que ingresan, ¿dónde quedan?",
@@ -755,8 +769,8 @@ export const HISTORICO_TEXTOS = {
         columnaCantidad: "Alcanzadas de las bajas",
       },
       sinDatos: "Aún no hay datos para esta tarjeta.",
-      sinCalculo: "2020–2021 sin cálculo",
-      sinCalculoCorto: "sin cálculo",
+      sinCalculo: "2020–2021: generaciones de pandemia, sin cálculo",
+      sinCalculoCorto: "pandemia",
       sinOficial: "Sin cifra oficial",
       soloUcn: "La cifra oficial existe solo para toda la UCN.",
       reglamento: "reglamento nuevo",
@@ -765,6 +779,8 @@ export const HISTORICO_TEXTOS = {
     /** Cuadre con la cifra oficial: la línea de SIES, la de Neural y la diferencia con cada causa y su signo. */
     cuadre: {
       titulo: "Cuadre con la cifra oficial",
+      /** Resumen del bloque plegado: el cuadre es el camino del auditor, no la lectura principal. */
+      resumen: "Ver el cuadre con la cifra oficial (SIES)",
       /** Puente de SIES a Neural: `{n}` y `{etiqueta}` en los tramos; `{oficial}` y `{neural}` en las tasas. */
       puente: {
         neuralMas: "Neural cuenta {n} más: {etiqueta}",

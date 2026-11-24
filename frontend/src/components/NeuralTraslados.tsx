@@ -512,9 +512,9 @@ function TiposLista({ titulo, filas }: { titulo: string; filas: { tipo: TipoTras
       <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">{titulo}</p>
       <ul className="space-y-1 text-sm">
         {filas.map((f) => (
-          <li key={f.tipo} className="flex items-center justify-between gap-3">
-            <span className="min-w-0 truncate"><Punto tipo={f.tipo} />{f.etiqueta}</span>
-            <span className={`shrink-0 font-medium ${f.pocos_casos ? "opacity-60" : ""}`}><Celda v={f.n} pocos={f.pocos_casos} /></span>
+          <li key={f.tipo} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5">
+            <span className="min-w-0 max-w-full [overflow-wrap:anywhere]"><Punto tipo={f.tipo} />{f.etiqueta}</span>
+            <span className={`ml-auto max-w-full font-medium ${f.pocos_casos ? "opacity-60" : ""}`}><Celda v={f.n} pocos={f.pocos_casos} /></span>
           </li>
         ))}
       </ul>
@@ -534,9 +534,9 @@ function Contrapartes({ titulo, filas, vacio }: { titulo: string; filas: { cod_p
         <>
           <ul className="space-y-1 text-sm">
             {mostradas.map((f) => (
-              <li key={f.cod_programa} className="flex items-center justify-between gap-3">
-                <span className="min-w-0 truncate" title={f.nombre_programa ?? f.cod_programa}>{recortar(f.nombre_programa ?? f.cod_programa, 44)}</span>
-                <span className={`shrink-0 font-medium ${f.pocos_casos ? "opacity-60" : ""}`}><Celda v={f.n} pocos={f.pocos_casos} /></span>
+              <li key={f.cod_programa} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5">
+                <span className="min-w-0 max-w-full [overflow-wrap:anywhere]" title={f.nombre_programa ?? f.cod_programa}>{recortar(f.nombre_programa ?? f.cod_programa, 44)}</span>
+                <span className={`ml-auto max-w-full font-medium ${f.pocos_casos ? "opacity-60" : ""}`}><Celda v={f.n} pocos={f.pocos_casos} /></span>
               </li>
             ))}
           </ul>
@@ -548,20 +548,5 @@ function Contrapartes({ titulo, filas, vacio }: { titulo: string; filas: { cod_p
         </>
       )}
     </div>
-  );
-}
-
-/** Sección para la vista de cohortes: balance de traslados del programa elegido, con enlace a la vista completa. */
-export function TrasladosDelPrograma({ cod, onVerTodo }: { cod: string; onVerTodo?: () => void }) {
-  const params: ParamsTraslados = useMemo(() => ({}), []);
-  return (
-    <section className={CARD} aria-label="Traslados del programa">
-      <DetallePrograma cod={cod} params={params} compacto />
-      {onVerTodo ? (
-        <button type="button" onClick={onVerTodo} className="mt-3 text-sm font-semibold text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline">
-          Ver todos los traslados entre programas →
-        </button>
-      ) : null}
-    </section>
   );
 }
