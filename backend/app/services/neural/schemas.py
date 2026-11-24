@@ -582,6 +582,21 @@ class HistDiferencia(BaseModel):
     n: int
 
 
+class HistNumDen(BaseModel):
+    """A count over a base, for one cohort."""
+
+    numerador: int
+    denominador: int
+
+
+class HistCuadreCohorte(BaseModel):
+    """One cohort of a reconciliation line: the official figure (empty when the source has none for it) and Neural's."""
+
+    cohorte: int
+    oficial: HistNumDen | None = None
+    neural: HistNumDen
+
+
 class HistCuadre(BaseModel):
     """The official (SIES) figure next to Neural's, with the named pieces of the difference. ``oficial`` is empty when the
     official source has no figure for this filter or period; ``nivel_oficial`` says how fine that source is."""
@@ -593,6 +608,7 @@ class HistCuadre(BaseModel):
     oficial: HistCifraCuadre | None = None
     neural: HistCifraCuadre
     diferencia: list[HistDiferencia] = []
+    por_cohorte: list[HistCuadreCohorte] = []
 
 
 class HistEmbudo(BaseModel):
@@ -890,6 +906,7 @@ class HistTiempoFila(ConPocosCasos):
     programa: str
     n: int
     duracion_nominal_sem: int
+    sede: str | None = None
     egresados: int | None = None
     a_tiempo: int | None = None
     mas_1: int | None = None

@@ -377,7 +377,13 @@ export interface HistDiferencia { concepto: string; etiqueta: string; n: number 
 export interface HistCuadre {
   indicador: string; fuente: string; periodo: string; nivel_oficial?: string | null;
   oficial?: HistCifraCuadre | null; neural: HistCifraCuadre; diferencia?: HistDiferencia[];
+  /** Solo en la retención de 1.er año: la cifra de cada cohorte, de la más antigua a la más nueva. */
+  por_cohorte?: HistCuadreCohorte[];
 }
+/** Un numerador y su denominador. */
+export interface HistNumDen { numerador: number; denominador: number }
+/** La retención de una cohorte: la oficial (vacía si SIES no la publica) y la de Neural (puede ser 0 de 0). */
+export interface HistCuadreCohorte { cohorte: number; oficial?: HistNumDen | null; neural: HistNumDen }
 /** Dónde queda cada ingreso al cierre del horizonte; las seis partes suman `HistTrayectoria.n`. */
 export interface HistEmbudo { egresados: number; matriculados: number; cambio_programa: number; dejaron_ucn: number; eliminados: number; sin_informacion: number }
 /** `dejaron` = `no_siguieron` (los ingresos menos los retenidos). `cambio_programa`, `dejaron_ucn` y `eliminados` son solo salidas registradas y NO suman `dejaron`. */
@@ -452,6 +458,8 @@ export type TramoTiempo = "a_tiempo" | "mas_1" | "mas_2";
 export interface HistTiempoFila {
   cod_programa: string; programa: string; n: number; pocos_casos: boolean; duracion_nominal_sem: number;
   pct_a_tiempo: number | null; pct_mas_1: number | null; pct_mas_2: number | null;
+  /** Sede del programa («Antofagasta», «Coquimbo»); vacío si no se informa. */
+  sede?: string | null;
   egresados?: number | null; a_tiempo?: number | null; mas_1?: number | null; mas_2?: number | null; despues?: number | null; fuera_horizonte?: string[];
 }
 export interface HistTiempo extends ConModelo {

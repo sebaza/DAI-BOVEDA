@@ -1,4 +1,5 @@
 """View "Lo que pasó": aggregation rules, causal grouping, exact counts for every group size, migration guard and exporter rows."""
+import copy
 import json
 from pathlib import Path
 
@@ -611,6 +612,87 @@ def _tray(n_extra=0):
                     reingreso=[True, False, False, True, False, False, True, False, False, False])
 
 
+def _tray_cohortes():
+    """20 episodes in two cohorts: 2015 (12, 10 enrolled the year after) and 2016 (8, 6 enrolled), with the columns of ``_tray``."""
+    filas = [_ep(0, 14, coh=2015) for _ in range(12)] + [_ep(0, 14, coh=2016) for _ in range(8)]
+    d = pd.DataFrame(filas)
+    return d.assign(clase=VH.clasificar(d), duracion_nominal_sem=10, tiempo_titulacion=np.nan, reingreso=False,
+                    matriculado_siguiente=[True] * 10 + [False] * 2 + [True] * 6 + [False] * 2)
+
+
+def test_por_cohorte_suma_exacto_al_cuadre():
+    filas = VH.retencion_por_cohorte(_tray_cohortes(), _ofi("retencion_1er_anio", VH.UCN, {2015: (9, 11), 2016: (7, 9)}), VH.UCN, True)
+    assert [f["cohorte"] for f in filas] == [2015, 2016]
+    assert filas[0]["neural"] == {"numerador": 10, "denominador": 12}
+    assert filas[1]["oficial"] == {"numerador": 7, "denominador": 9}
+    assert sum(f["neural"]["denominador"] for f in filas) == 20
+
+
+def test_por_cohorte_sin_cifra_oficial_lleva_oficial_nulo():
+    filas = VH.retencion_por_cohorte(_tray_cohortes(), None, VH.UCN, False)
+    assert all(f["oficial"] is None for f in filas) and len(filas) == 2
+
+
+def test_por_cohorte_sin_columna_es_vacio():
+    assert VH.retencion_por_cohorte(_tray_cohortes().drop(columns="matriculado_siguiente"), None, VH.UCN, False) == []
+
+
+def test_cuadre_de_retencion_trae_por_cohorte_y_titulacion_no():
+    d = _tray_cohortes()
+    b = VH.bloque_trayectoria(d)
+    cuadres = {c["indicador"]: c for c in VH.cuadres_trayectoria(d, b, _ofi("retencion_1er_anio", VH.UCN, {2015: (9, 11), 2016: (7, 9)}), VH.UCN)}
+    ret = cuadres["retencion_1er_anio"]
+    assert [f["cohorte"] for f in ret["por_cohorte"]] == [2015, 2016]
+    assert ret["por_cohorte"][0]["oficial"] == {"numerador": 9, "denominador": 11}
+    assert sum(f["neural"]["numerador"] for f in ret["por_cohorte"]) == ret["neural"]["numerador"] == 16
+    assert "por_cohorte" not in cuadres["titulacion_oportuna"]
+    sin = VH.cuadres_trayectoria(d, b, None, VH.UCN)[0]
+    assert len(sin["por_cohorte"]) == 2 and all(f["oficial"] is None for f in sin["por_cohorte"])      # no official figure: Neural rows alone
+
+
+def test_por_cohorte_cubre_la_cohorte_oficial_sin_entradas_neural_y_el_documento_concilia():
+    d = _tray_cohortes().assign(cohorte_anio=lambda x: x["cohorte_anio"].replace(2016, 2017))      # Neural has 2015 and 2017, no entry of 2016
+    ofi = _ofi("retencion_1er_anio", VH.UCN, {2015: (9, 11), 2016: (7, 9), 2017: (6, 8)})          # SIES has the three cohorts
+    b = VH.bloque_trayectoria(d)
+    assert b["cohortes"] == [2015, 2017]
+    c = VH.cuadres_trayectoria(d, b, ofi, VH.UCN)[0]
+    filas = c["por_cohorte"]
+    assert [f["cohorte"] for f in filas] == [2015, 2016, 2017]
+    assert filas[1] == {"cohorte": 2016, "oficial": {"numerador": 7, "denominador": 9}, "neural": {"numerador": 0, "denominador": 0}}
+    assert sum(f["oficial"]["denominador"] for f in filas) == c["oficial"]["denominador"] == 28
+    assert sum(f["neural"]["denominador"] for f in filas) == c["neural"]["denominador"] == 20
+    doc = {"trayectoria": {VH.UCN: {"n": b["n"], "embudo": b["embudo"], "primer_anio": b["primer_anio"], "cuadre": [c]}}}
+    assert not any("cohortes" in m for m in VH.verificar_conciliacion(doc))
+    assert [f["cohorte"] for f in VH.retencion_por_cohorte(d, None, VH.UCN, False, [2015, 2016, 2017])] == [2015, 2017]   # no figure: entries only
+    assert [f["cohorte"] for f in VH.retencion_por_cohorte(d, ofi, VH.UCN, True, [2015, 2016])] == [2015, 2016, 2017]   # entries outside the range keep their row
+
+
+def test_la_regla_por_cohorte_revisa_tambien_el_lado_oficial():
+    base = _documento_completo(oficial=_ofi("retencion_1er_anio", VH.UCN, {2018: (300, 330), 2022: (280, 310)}))
+    assert VH.verificar_conciliacion(base) == []
+    for nombre, mutar in {
+        "oficial no suma": lambda c: c["por_cohorte"][0]["oficial"].__setitem__("denominador", c["por_cohorte"][0]["oficial"]["denominador"] + 1),
+        "oficial nulo": lambda c: c["por_cohorte"][0].__setitem__("oficial", None),
+    }.items():
+        for bloque in ("trayectoria", "siguieron"):
+            doc = copy.deepcopy(base)
+            c = doc[bloque][VH.UCN]["cuadre"][0]
+            assert c["oficial"] and c["por_cohorte"], (nombre, bloque)
+            mutar(c)
+            assert any("cohortes" in m and bloque in m for m in VH.verificar_conciliacion(doc)), (nombre, bloque)
+
+
+def test_bloque_tiempo_lleva_la_sede():
+    from evaluation import vista_egreso as VE
+
+    d = pd.DataFrame({"cod_programa": ["A"] * 3 + ["B"] * 3, "programa": ["Uno"] * 3 + ["Dos"] * 3, "duracion_nominal_sem": 10,
+                      "seguimiento_max": 16, "cohorte_anio": 2019, "cambio_programa": False, "eliminado": False,
+                      "tiempo": 12, "causa": 1, "sede": [1] * 3 + [2] * 3})
+    assert {f["cod_programa"]: f["sede"] for f in VE.bloque_tiempo(d)["filas"]} == {"A": "Antofagasta", "B": "Coquimbo"}
+    assert all(f["sede"] is None for f in VE.bloque_tiempo(d.drop(columns="sede"))["filas"])
+    assert all(f["sede"] is None for f in VE.bloque_tiempo(d.assign(sede=None))["filas"])
+
+
 def test_retencion_de_trayectoria_cuenta_el_cambio_como_retenido():
     d = _tray()
     b = VH.bloque_trayectoria(d)
@@ -669,6 +751,17 @@ def _doc_con_sin_facultad(oficial=None):
     causas = pd.DataFrame({"facultad": fac, "cod_causal": "0B"})
     doc = VH.construir_documento(t3, t1, (rng.random(n) < 0.15).astype(int), rng.random(n) * 0.3, t5, causas, oficial=oficial)
     return doc, t1, t3
+
+
+def test_siguieron_trae_por_cohorte_que_suma_el_cuadre_y_la_regla_lo_detecta():
+    doc, _, _ = _doc_con_sin_facultad()
+    c = doc["siguieron"][VH.UCN]["cuadre"][0]
+    assert [f["cohorte"] for f in c["por_cohorte"]] == [2022, 2023]
+    assert sum(f["neural"]["denominador"] for f in c["por_cohorte"]) == c["neural"]["denominador"]
+    assert sum(f["neural"]["numerador"] for f in c["por_cohorte"]) == c["neural"]["numerador"]
+    assert VH.verificar_conciliacion(doc) == []
+    c["por_cohorte"][0]["neural"]["numerador"] += 1
+    assert any("siguieron" in m for m in VH.verificar_conciliacion(doc))
 
 
 def test_por_facultad_mas_sin_facultad_suma_n():
@@ -732,6 +825,8 @@ def test_verificar_conciliacion_detecta_cada_regla():
         "cuadre": lambda d: d["siguieron"]["P1"].__setitem__("cuadre", [{"oficial": {"denominador": 10}, "neural": {"denominador": 3}, "diferencia": [{"n": 1}]}]),
         "sin_facultad": lambda d: d["siguieron"][VH.UCN].__setitem__("sin_facultad", 5),
         "sin_ramos": lambda d: d["primer_semestre"]["P1"].__setitem__("sin_ramos", 5),
+        "por_cohorte": lambda d: d["trayectoria"][VH.UCN]["cuadre"][0]["por_cohorte"][0]["neural"].__setitem__(
+            "denominador", d["trayectoria"][VH.UCN]["cuadre"][0]["por_cohorte"][0]["neural"]["denominador"] + 1),
     }
     for nombre, mutar in cambios.items():
         doc = copy.deepcopy(base)

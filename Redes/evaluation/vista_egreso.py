@@ -20,6 +20,7 @@ from evaluation.vista_historica import (GRUPOS_CAUSAL, HORIZONTE_SEM, PERIODO_CA
 REGLA_DURACION = ("Duración nominal = mayor semestre de la malla de cada generación; se cuentan los egresos dentro de los 7 años desde "
                   "el ingreso. «A tiempo» = egreso dentro de la duración; «+1» y «+2» = hasta 2 y 4 semestres más; los tramos que no caben "
                   "dentro de los 7 años quedan fuera del horizonte.")
+SEDES = {1: "Antofagasta", 2: "Coquimbo"}                       # neural_core.programa.sede
 TRAMOS = (("a_tiempo", 0), ("mas_1", 2), ("mas_2", 4))        # band name and semesters added to the nominal duration (cumulative limit)
 
 
@@ -102,7 +103,8 @@ def bloque_tiempo(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
         dur, t = g["duracion_nominal_sem"], g["tiempo"]
         e = g["clase"] == "egresado"
         fila: Dict[str, Any] = {"cod_programa": str(k), "programa": str(g["programa"].iloc[0]), "n": n,
-                                "duracion_nominal_sem": int(dur.mode().min()), "egresados": int(e.sum())}
+                                "duracion_nominal_sem": int(dur.mode().min()), "egresados": int(e.sum()),
+                                "sede": SEDES.get(int(g["sede"].iloc[0])) if "sede" in g and pd.notna(g["sede"].iloc[0]) else None}
         mostrados, fuera, acumulado, previo = 0, [], 0, dur * 0
         for nombre, extra in TRAMOS:
             limite = dur + extra

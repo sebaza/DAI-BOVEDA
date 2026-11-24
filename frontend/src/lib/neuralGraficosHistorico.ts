@@ -1,11 +1,14 @@
 // Opciones de ECharts de la vista «Lo que pasó» (funciones puras: datos -> opción). Sin dependencias del DOM.
 // Los datos ya vienen agregados y completos (los grupos de menos de 10 personas traen la marca pocos casos); aquí no se recalcula nada.
 import type {
-  HistAlcance, HistAnio, HistCausal, HistCuelloFila, HistEsperadoCifras, HistPerfilDimension, HistPrimerSemestreFila, HistProgramaCausales,
+  HistAlcance, HistAnio, HistCausal, HistCuelloFila, HistEliminadoAnio, HistEsperadoCifras, HistPerfilDimension, HistPrimerSemestreFila, HistProgramaCausales,
   HistPuntoFacultad, HistRamoFila, HistSemestre, HistSemestreMallaFila, HistSenal, HistTiempoFila,
 } from "./neural";
 import { OPACIDAD_POCOS, datoPocos, esc, marcaPocos } from "./neuralGraficos";
+import { type TramoCohortes } from "./neuralHistoricoResumen";
+import { HISTORICO_TEXTOS } from "./neuralLenguaSimple";
 import { PALETA } from "./paleta";
+import { COLOR_NEURAL, COLOR_SIES, COLORES_SEMESTRES, TRAMOS_TIEMPO } from "./paletaHistorico";
 
 const coma = (v: number, dec = 1) => v.toLocaleString("es-CL", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const pc = (v: number | null | undefined, dec = 1) => (v == null ? "—" : `${coma(v * 100, dec)} %`);
@@ -14,7 +17,6 @@ const EJE_PCT = (dec = 0) => ({ formatter: (v: number) => `${coma(v * 100, dec)}
 
 export const COLOR_DEJAN = PALETA.azul;
 export const COLOR_ELIMINADOS = PALETA.adverso;
-export const COLOR_CAMBIO = PALETA.serie3;
 export const COLOR_SIGUIERON = PALETA.favorable;
 const SIN_DATO = "sin dato";
 
@@ -48,9 +50,9 @@ export function opcionSemestres(filas: readonly HistSemestre[], pocos = false, n
     xAxis: { type: "category", data: cats, name: etiquetaEje, nameLocation: "middle", nameGap: 26 },
     yAxis: { type: "value", axisLabel: EJE_PCT(0), name: "% de la cohorte", nameLocation: "end", nameGap: 8 },
     series: [
-      ...(separado ? [{ name: "Se cambia de carrera", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos(f.pct_cambio_programa ?? 0, pocos)), itemStyle: { color: COLOR_CAMBIO }, barMaxWidth: 26 }] : []),
-      { name: "Deja la UCN", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos((separado ? f.pct_dejan_ucn : f.pct_dejan) ?? 0, pocos)), itemStyle: { color: COLOR_DEJAN }, barMaxWidth: 26 },
-      { name: "Eliminado", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos(f.pct_eliminados ?? 0, pocos)), itemStyle: { color: COLOR_ELIMINADOS }, barMaxWidth: 26 },
+      ...(separado ? [{ name: "Se cambia de carrera", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos(f.pct_cambio_programa ?? 0, pocos)), itemStyle: { color: COLORES_SEMESTRES.cambio, borderColor: PALETA.panel, borderWidth: 1 }, barMaxWidth: 26 }] : []),
+      { name: "Deja la UCN", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos((separado ? f.pct_dejan_ucn : f.pct_dejan) ?? 0, pocos)), itemStyle: { color: COLORES_SEMESTRES.dejaUcn, borderColor: PALETA.panel, borderWidth: 1 }, barMaxWidth: 26 },
+      { name: "Eliminado", type: "bar", stack: "bajas", data: filas.map((f) => datoPocos(f.pct_eliminados ?? 0, pocos)), itemStyle: { color: COLORES_SEMESTRES.eliminado, borderColor: PALETA.panel, borderWidth: 1 }, barMaxWidth: 26 },
     ],
   };
   return { option, alto: 270 };
@@ -127,38 +129,6 @@ export function opcionPuntosFacultad(
 // ---------------------------------------------------------------------------
 // 3. Eliminados por año (ocurrido y esperado) y por causal
 // ---------------------------------------------------------------------------
-/** Línea de totales de eliminados por año calendario, con la marca del reglamento (desde el 2.º semestre de ese año). */
-export function opcionTotales(totales: readonly { anio: number; eliminados: number }[], anioReglamento: number): { option: Record<string, unknown>; alto: number } {
-  const idx = totales.findIndex((a) => a.anio >= anioReglamento);
-  const serie: Record<string, unknown> = {
-    name: "Eliminados", type: "line", data: totales.map((a) => a.eliminados), symbol: "circle", symbolSize: 7, smooth: false,
-    lineStyle: { width: 3, color: COLOR_ELIMINADOS }, itemStyle: { color: COLOR_ELIMINADOS },
-    label: { show: true, position: "top", color: PALETA.muted, fontSize: 10, formatter: (p: { value: number }) => ent(p.value) },
-  };
-  if (idx >= 0) {
-    serie.markLine = {
-      silent: true, symbol: "none", lineStyle: { color: PALETA.tierra, type: "dotted", width: 1.5 },
-      label: { formatter: `reglamento ${anioReglamento} (desde 202520)`, color: PALETA.tierraClara, position: "insideStartTop", fontSize: 11 },
-      data: [{ xAxis: idx }],
-    };
-  }
-  const option = {
-    animation: false,
-    grid: { left: 8, right: 22, top: 30, bottom: 28, containLabel: true },
-    tooltip: {
-      trigger: "axis",
-      formatter: (params: unknown) => {
-        const a = totales[(params as { dataIndex: number }[])[0]?.dataIndex ?? -1];
-        return a ? `<strong>${a.anio}</strong><br/>${ent(a.eliminados)} estudiantes eliminados` : "";
-      },
-    },
-    xAxis: { type: "category", data: totales.map((a) => String(a.anio)), boundaryGap: false },
-    yAxis: { type: "value", min: 0, name: "estudiantes eliminados", nameLocation: "end", nameGap: 8, axisLabel: { formatter: (v: number) => ent(v) } },
-    series: [serie],
-  };
-  return { option, alto: 270 };
-}
-
 export function opcionAnios(anios: readonly HistAnio[], anioReglamento: number): { option: Record<string, unknown>; alto: number } {
   const cats = anios.map((a) => String(a.anio));
   const idxReglamento = anios.findIndex((a) => a.anio >= anioReglamento);
@@ -508,31 +478,104 @@ export function opcionCausalesPrograma(filas: readonly HistProgramaCausales[], a
   return { option, alto: Math.max(190, filas.length * 30 + 80) };
 }
 
-/** Egreso por programa: porcentaje acumulado dentro de la duración nominal, con 1 y con 2 años de atraso. */
-export function opcionTiempo(filas: readonly HistTiempoFila[], ancho: number): Opcion {
+/** El nombre de un programa acortado a `max` letras sin perder la sede (« · Antofagasta»): solo se acorta la parte del programa; el nombre completo va en el tooltip. */
+function recortarConSede(nombre: string, max: number): string {
+  const i = nombre.lastIndexOf(" · ");
+  if (i < 0) return recortar(nombre, max);
+  const sede = nombre.slice(i);
+  return nombre.length <= max ? nombre : `${recortar(nombre.slice(0, i), Math.max(6, max - sede.length))}${sede}`;
+}
+
+/** Una entrada de la leyenda del tiempo de egreso, en el orden de las series: la misma lista arma las series del gráfico y la leyenda HTML que lo acompaña cuando es angosto. */
+export type EntradaLeyendaTiempo = { clave: "a_tiempo" | "mas_1" | "mas_2" | "despues" | "fuera" | "no_egreso"; nombre: string; color: string; textura: boolean };
+type CampoTiempo = "a_tiempo" | "mas_1" | "mas_2" | "despues";
+const esCampoTiempo = (c: EntradaLeyendaTiempo["clave"]): c is CampoTiempo => c !== "fuera" && c !== "no_egreso";
+const fueraDeTiempo = (f: HistTiempoFila) => (f.fuera_horizonte ?? []).length > 0;
+const TEXTURA_TIEMPO = { symbol: "rect", dashArrayX: [1, 0], dashArrayY: [2, 3], rotation: Math.PI / 4, color: "rgba(18,19,20,0.45)" };
+/** La textura de «después o fuera del horizonte» en CSS (rayas de 2 px cada 5 px a 45°), para el cuadro de la leyenda HTML: se pinta sobre el color de la serie. */
+export const TEXTURA_TIEMPO_CSS = `repeating-linear-gradient(45deg, ${TEXTURA_TIEMPO.color} 0 2px, transparent 2px 5px)`;
+
+/** Las series del tiempo de egreso, en orden: los cuatro tramos, «después o fuera del horizonte» (con textura, solo si algún programa la tiene) y «no egresó en los N años». */
+export function seriesLeyendaTiempo(filas: readonly HistTiempoFila[], anios = "7"): EntradaLeyendaTiempo[] {
+  const T = HISTORICO_TEXTOS.tiempo.grafico;
+  return [
+    { clave: "a_tiempo", nombre: T.aTiempo, color: TRAMOS_TIEMPO[0], textura: false },
+    { clave: "mas_1", nombre: T.mas1, color: TRAMOS_TIEMPO[1], textura: false },
+    { clave: "mas_2", nombre: T.mas2, color: TRAMOS_TIEMPO[2], textura: false },
+    { clave: "despues", nombre: T.despues, color: TRAMOS_TIEMPO[3], textura: false },
+    ...(filas.some(fueraDeTiempo) ? [{ clave: "fuera" as const, nombre: T.despuesFuera, color: PALETA.neutro, textura: true }] : []),
+    { clave: "no_egreso", nombre: T.noEgreso.replace("{anios}", anios), color: PALETA.neutro, textura: false },
+  ];
+}
+
+/** Egreso por programa: una barra apilada por programa con TODOS sus ingresos repartidos en tramos exclusivos (a tiempo, con 1 año de atraso, con 2 años, después y «no egresó en los
+ *  N años»), que suman el 100 % de los ingresos. Los programas se ordenan de más a menos egreso a tiempo, el primer tramo que se ve. Un tramo fuera del horizonte de seguimiento no se
+ *  dibuja como 0: sus egresados están dentro de «después» (el documento no los separa), así que ese «después» se dibuja con textura y su propia leyenda. `nombres` da el nombre de cada
+ *  programa por su código (con la sede cuando el nombre se repite). Sin conteos (documento antiguo) la barra falta y el tooltip dice «sin dato». En un gráfico angosto la leyenda de
+ *  ECharts se oculta y se devuelve `leyenda` (las mismas series, mismo orden y color) para dibujarla en HTML sobre el gráfico, donde se envuelve sin tapar nada. */
+export function opcionTiempo(filas: readonly HistTiempoFila[], ancho: number, nombres: ReadonlyMap<string, string>, anios = "7"): Opcion & { leyenda?: EntradaLeyendaTiempo[] } {
+  const T = HISTORICO_TEXTOS.tiempo.grafico;
   const angosto = ancho > 0 && ancho < 460;
-  const nombres = ["A tiempo", "Con 1 año de atraso", "Con 2 años de atraso"];
-  const campos = ["pct_a_tiempo", "pct_mas_1", "pct_mas_2"] as const;
-  const colores = [COLOR_SIGUIERON, PALETA.serie3, COLOR_ELIMINADOS];
+  const orden = filas.slice().sort((x, y) => (y.pct_a_tiempo ?? -1) - (x.pct_a_tiempo ?? -1));
+  const nombre = (f: HistTiempoFila) => nombres.get(f.cod_programa) ?? f.programa;
+  const fueraDe = fueraDeTiempo;
+  const hayFuera = orden.some(fueraDe);
+  const leyenda = seriesLeyendaTiempo(filas, anios);
+  const nombreNoEgreso = leyenda[leyenda.length - 1].nombre;
+  const parte = (f: HistTiempoFila, n: number | null | undefined): number | null => (n != null && f.egresados != null && f.n > 0 ? n / f.n : null);
+  type Tramo = { nombre: string; campo: CampoTiempo };
+  const tramos: Tramo[] = leyenda.flatMap((e) => (esCampoTiempo(e.clave) ? [{ nombre: e.nombre, campo: e.clave }] : []));
+  const dato = (f: HistTiempoFila, v: number | null) => (v == null ? null : datoPocos(v, f.pocos_casos));
+  // Un tramo fuera del horizonte no se dibuja (es «sin dato», no 0); su «después» pasa a la serie con textura.
+  const enFuera = (f: HistTiempoFila, campo: CampoTiempo) => campo !== "despues" && (f.fuera_horizonte ?? []).includes(campo);
+  const valor = (f: HistTiempoFila, e: EntradaLeyendaTiempo): number | null => {
+    if (e.clave === "fuera") return fueraDe(f) ? parte(f, f.despues) : null;
+    if (e.clave === "no_egreso") return f.egresados == null ? null : parte(f, f.n - f.egresados);
+    return enFuera(f, e.clave) || (e.clave === "despues" && fueraDe(f)) ? null : parte(f, f[e.clave]);
+  };
+  const series = leyenda.map((e) => ({
+    name: e.nombre, type: "bar", stack: "tiempo", barMaxWidth: 16, itemStyle: { color: e.color, ...(e.textura ? { decal: TEXTURA_TIEMPO } : {}) },
+    data: orden.map((f) => dato(f, valor(f, e))),
+  }));
+  const linea = (f: HistTiempoFila, etiqueta: string, cuenta: number | null | undefined): string =>
+    `${etiqueta}: ${cuenta == null || f.egresados == null || f.n <= 0 ? SIN_DATO : `${ent(cuenta)} de ${ent(f.n)} ingresos (${pc(cuenta / f.n)})`}`;
+  const celda = (f: HistTiempoFila, t: Tramo): string => {
+    if (enFuera(f, t.campo)) return `${t.nombre}: ${T.fuera}`;
+    return linea(f, t.campo === "despues" && fueraDe(f) ? T.despuesFuera : t.nombre, f[t.campo]);
+  };
+  const fuente = angosto ? 10 : 11;
+  // En angosto la leyenda va en HTML fuera del lienzo, así que la cuadrícula empieza casi arriba; en ancho, debajo de la leyenda de ECharts.
+  const arriba = angosto ? 12 : hayFuera ? 78 : 56;
+  // Rótulo del eje: en ancho amplio, una línea con la sede entera; en angosto, dos líneas (programa acortado y, debajo, la sede) para que ningún nombre se vuelva ilegible.
+  const rotulo = (f: HistTiempoFila): string => {
+    const completo = nombre(f);
+    if (!angosto) return recortarConSede(completo, Math.max(24, Math.floor((ancho * 0.4) / (fuente * 0.6))));
+    const i = completo.lastIndexOf(" · ");
+    return i < 0 ? recortar(completo, 22) : `${recortar(completo.slice(0, i), 22)}\n${completo.slice(i + 3)}`;
+  };
   const option = {
     animation: false,
-    grid: { left: 8, right: 16, top: 34, bottom: 30, containLabel: true },
-    legend: { top: 0, data: nombres },
+    grid: { left: 8, right: 16, top: arriba, bottom: 34, containLabel: true },
+    legend: angosto ? { show: false } : { top: 0, data: series.map((x) => x.name) },
     tooltip: {
       trigger: "axis", axisPointer: { type: "shadow" },
       formatter: (params: unknown) => {
-        const f = filas[(params as { dataIndex: number }[])[0]?.dataIndex ?? -1];
+        const f = orden[(params as { dataIndex: number }[])[0]?.dataIndex ?? -1];
         if (!f) return "";
-        return [`<strong>${esc(f.programa)}</strong>`, `Estudiantes: ${ent(f.n)}${marcaPocos(f.pocos_casos)}`, `Duración nominal: ${f.duracion_nominal_sem} semestres`,
-          ...campos.map((c, i) => `${nombres[i]}: ${f[c] == null ? SIN_DATO : `${pc(f[c], 0)} de ${ent(f.n)}`}`)].join("<br/>");
+        const cierre = f.egresados == null ? `${nombreNoEgreso}: ${SIN_DATO}` : linea(f, nombreNoEgreso, f.n - f.egresados);
+        return [`<strong>${esc(nombre(f))}</strong>`, `Ingresos: ${ent(f.n)}${marcaPocos(f.pocos_casos)}`, `Duración nominal: ${f.duracion_nominal_sem} semestres`,
+          ...tramos.map((t) => celda(f, t)), cierre].join("<br/>");
       },
     },
-    xAxis: { type: "value", min: 0, max: 1, axisLabel: EJE_PCT(0), name: "% que egresa (acumulado)", nameLocation: "middle", nameGap: 24, splitLine: REJILLA },
-    yAxis: { type: "category", data: filas.map((f) => recortar(f.programa, angosto ? 26 : 38)), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
-    series: campos.map((c, i) => ({ name: nombres[i], type: "bar", barMaxWidth: 10, data: filas.map((f) => datoPocos(f[c], f.pocos_casos)), itemStyle: { color: colores[i] } })),
+    xAxis: { type: "value", min: 0, max: 1, axisLabel: EJE_PCT(0), name: T.eje, nameLocation: "middle", nameGap: 24, splitLine: REJILLA, ...(angosto ? { splitNumber: 2 } : {}) },
+    yAxis: {
+      type: "category", data: orden.map((_, i) => String(i)), inverse: true, axisTick: { show: false },
+      axisLabel: { fontSize: fuente, overflow: "none", lineHeight: 12, formatter: (v: string) => rotulo(orden[Number(v)]) },
+    },
+    series,
   };
-  return { option, alto: Math.max(200, filas.length * 48 + 70) };
+  const alto = Math.max(angosto ? 160 : 230, orden.length * (angosto ? 46 : 34) + (angosto ? 64 : hayFuera ? 130 : 108));
+  return angosto ? { option, alto, leyenda } : { option, alto };
 }
 
 /** Señales que más pesan en un modelo: porcentaje del peso total (sin signos ni causas). */
@@ -557,4 +600,114 @@ export function opcionSenales(senales: readonly HistSenal[], ancho: number): Opc
     }],
   };
   return { option, alto: Math.max(150, senales.length * 34 + 16) };
+}
+
+// ---------------------------------------------------------------------------
+// Portada del Histórico: retención por cohorte y tasa de eliminación por año
+// ---------------------------------------------------------------------------
+/** Mismo umbral que `POCOS_CASOS` de la interfaz: un grupo de menos de 10 se dibuja, pero con la marca «pocos casos». */
+const MIN_CASOS = 10;
+const TEXTO_PORTADA = HISTORICO_TEXTOS.secciones.portada;
+
+/** Retención de 1.er año por cohorte: Neural (sólida) y, si hay cifra oficial, SIES (punteada), en un solo eje de categorías. Entre dos tramos va una categoría vacía («sin cálculo»)
+ *  y ambas series valen `null` ahí, de modo que la línea no cruza el hueco. Una cohorte con denominador 0 es «sin dato»: sin punto y fuera del rango del eje. `ancho` es el ancho medido
+ *  del gráfico: en uno angosto las generaciones se escriben con dos cifras para que las etiquetas no se toquen. Sin rótulos de cifra: el tooltip trae el año con sus valores. */
+export function opcionRetencionCohortes(tramos: TramoCohortes[], conOficial: boolean, ancho = 0): Opcion {
+  type Punto = TramoCohortes["puntos"][number];
+  const angosto = ancho > 0 && ancho < 460;
+  const puntos: (Punto | null)[] = [];
+  const cats: string[] = [];
+  tramos.forEach((t, i) => {
+    if (i > 0) { puntos.push(null); cats.push(TEXTO_PORTADA.sinCalculoCorto); }
+    for (const p of t.puntos) { puntos.push(p); cats.push(angosto ? `’${String(p.cohorte).slice(-2)}` : String(p.cohorte)); }
+  });
+  const valor = (c: { numerador: number; denominador: number } | null | undefined): number | null => (c && c.denominador > 0 ? c.numerador / c.denominador : null);
+  const pocosDe = (p: Punto | null) => p != null && p.neural.denominador > 0 && p.neural.denominador < MIN_CASOS;
+  const dato = (p: Punto | null, v: number | null, pocos: boolean) => (p && v != null ? datoPocos(v, pocos) : null);
+  const series: Record<string, unknown>[] = [{
+    name: "Neural", type: "line", data: puntos.map((p) => dato(p, valor(p?.neural), pocosDe(p))), symbol: "circle", symbolSize: 6, smooth: false, connectNulls: false,
+    lineStyle: { width: 2, color: COLOR_NEURAL }, itemStyle: { color: COLOR_NEURAL }, z: 3,
+  }];
+  if (conOficial) {
+    series.push({
+      name: "SIES", type: "line", data: puntos.map((p) => dato(p, valor(p?.oficial), pocosDe(p))), symbol: "diamond", symbolSize: 6, smooth: false, connectNulls: false,
+      lineStyle: { width: 2, type: "dashed", color: COLOR_SIES }, itemStyle: { color: COLOR_SIES }, z: 2,
+    });
+  }
+  const todos = series.flatMap((s) => (s.data as ({ value: number } | null)[]).flatMap((d) => (d ? [d.value] : [])));
+  const minimo = Math.max(0, Math.floor((Math.min(0.9, ...todos) - 0.03) * 20) / 20);
+  const maximo = Math.min(1, Math.ceil((Math.max(0.1, ...todos) + 0.04) * 20) / 20);
+  const fila = (nombre: string, c: { numerador: number; denominador: number } | null | undefined, pocos: boolean) => {
+    const v = valor(c);
+    return c && v != null ? `${nombre}: ${pc(v)} (${ent(c.numerador)} de ${ent(c.denominador)})${marcaPocos(pocos, c.denominador)}` : `${nombre}: ${SIN_DATO}`;
+  };
+  const option = {
+    animation: false,
+    grid: { left: 8, right: 18, top: conOficial ? 34 : 14, bottom: 8, containLabel: true },
+    ...(conOficial ? { legend: { top: 0, data: ["Neural", "SIES"] } } : {}),
+    tooltip: {
+      trigger: "axis",
+      formatter: (params: unknown) => {
+        const i = (params as { dataIndex: number }[])[0]?.dataIndex ?? -1;
+        if (i < 0) return "";
+        const p = puntos[i];
+        if (!p) return `<strong>${esc(TEXTO_PORTADA.sinCalculo)}</strong>`;
+        return [`<strong>Generación ${p.cohorte}</strong>`, fila("Neural", p.neural, pocosDe(p)), ...(conOficial ? [fila("SIES", p.oficial, false)] : [])].join("<br/>");
+      },
+    },
+    xAxis: {
+      type: "category", data: cats, boundaryGap: true,
+      axisLabel: { interval: 0, fontSize: 11, lineHeight: 13, formatter: (v: string) => (v === TEXTO_PORTADA.sinCalculoCorto ? v.replace(" ", "\n") : v) },
+    },
+    yAxis: { type: "value", min: minimo, max: maximo, axisLabel: EJE_PCT(1), splitLine: REJILLA },
+    series,
+  };
+  return { option, alto: 230 };
+}
+
+/** Tasa de eliminación por año calendario (eliminados ÷ matriculados): una línea; los años sin porcentaje se omiten. La marca del reglamento va solo si ese año está dibujado,
+ *  con su rótulo en el extremo de arriba para no tapar la línea. La única cifra rotulada es la del año del resumen (`anioResumen`, el de la cifra principal). `completo` agrega
+ *  el nombre del eje; sin él, es el tamaño de la tarjeta. */
+export function opcionTasaEliminacion(filas: readonly HistEliminadoAnio[], anioReglamento: number | null, completo: boolean, anioResumen: number | null = null): Opcion {
+  const validas = filas.filter((f) => f.pct != null);
+  const cats = validas.map((f) => String(f.anio));
+  const idxReglamento = anioReglamento == null ? -1 : validas.findIndex((f) => f.anio === anioReglamento);
+  const data = validas.map((f) => {
+    const base: Record<string, unknown> = { ...datoPocos(f.pct, f.pocos_casos) };
+    if (anioResumen != null && f.anio === anioResumen) {
+      base.symbolSize = 9;
+      base.label = { show: true, position: "top", color: PALETA.neutro, fontSize: 12, fontWeight: 600, formatter: (p: { value: number | null }) => pc(p.value) };
+    }
+    return base;
+  });
+  const serie: Record<string, unknown> = {
+    name: "Tasa de eliminación", type: "line", data, symbol: "circle", symbolSize: 6, smooth: false,
+    lineStyle: { width: 2, color: COLOR_NEURAL }, itemStyle: { color: COLOR_NEURAL },
+  };
+  if (idxReglamento >= 0) {
+    serie.markLine = {
+      silent: true, symbol: "none", lineStyle: { color: PALETA.tierra, type: "dotted", width: 1.5 },
+      label: { formatter: TEXTO_PORTADA.reglamento, color: PALETA.muted, position: "end", align: "right", fontSize: 11 },
+      data: [{ xAxis: idxReglamento }],
+    };
+  }
+  const option = {
+    animation: false,
+    grid: { left: 8, right: 22, top: completo ? 40 : 30, bottom: 8, containLabel: true },
+    tooltip: {
+      trigger: "axis",
+      formatter: (params: unknown) => {
+        const f = validas[(params as { dataIndex: number }[])[0]?.dataIndex ?? -1];
+        if (!f) return "";
+        const filasTip = [`<strong>${f.anio}</strong>`, `${pc(f.pct)}${marcaPocos(f.pocos_casos, f.eliminados)}`];
+        filasTip.push(f.matriculados == null ? `${ent(f.eliminados)} eliminados` : `${ent(f.eliminados)} eliminados de ${ent(f.matriculados)} matriculados`);
+        return filasTip.join("<br/>");
+      },
+    },
+    xAxis: { type: "category", data: cats, boundaryGap: false },
+    yAxis: { type: "value", min: 0, max: (v: { max: number }) => Math.max(0.02, v.max * 1.35), axisLabel: EJE_PCT(1), splitLine: REJILLA,
+      ...(completo ? { name: "% eliminado de los matriculados", nameLocation: "end", nameGap: 10, nameTextStyle: { align: "left" } } : {}) },
+    series: [serie],
+  };
+  return { option, alto: completo ? 270 : 230 };
 }

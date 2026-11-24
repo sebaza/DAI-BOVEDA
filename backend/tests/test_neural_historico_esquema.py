@@ -102,6 +102,26 @@ def test_campos_nuevos_pasan_y_los_desconocidos_no():
     assert j["trayectoria"]["embudo"]["egresados"] == 4753
     assert "rut" not in j["trayectoria"]["embudo"]
     assert "rut" not in j["trayectoria"]["cuadre"][0] and "rut" not in j["trayectoria"]["cuadre"][0]["diferencia"][0]
+    doc["trayectoria"]["cuadre"][0]["por_cohorte"] = [
+        {"cohorte": 2015, "oficial": {"numerador": 5, "denominador": 6}, "neural": {"numerador": 7, "denominador": 8, "rut": "1-9"}, "rut": "1-9"}]
+    fila = schemas.HistoricoVista.model_validate(doc).model_dump()["trayectoria"]["cuadre"][0]["por_cohorte"][0]
+    assert "rut" not in fila and "rut" not in fila["neural"]
+
+
+def test_por_cohorte_y_sede_pasan():
+    doc = _documento_antiguo()
+    doc["trayectoria"] = {"horizonte_sem": 14, "cohortes": [2015, 2019], "n": 100, "embudo": EMBUDO,
+                          "primer_anio": {"dejaron": 1, "cambio_programa": 0, "dejaron_ucn": 1, "eliminados": 0},
+                          "cuadre": [{**CUADRE, "por_cohorte": [
+                              {"cohorte": 2015, "oficial": {"numerador": 5, "denominador": 6}, "neural": {"numerador": 7, "denominador": 8}},
+                              {"cohorte": 2016, "oficial": None, "neural": {"numerador": 0, "denominador": 0}}]}]}
+    doc["tiempo_egreso"]["filas"][0]["sede"] = "Coquimbo"
+    j = schemas.HistoricoVista.model_validate(doc).model_dump()
+    pc = j["trayectoria"]["cuadre"][0]["por_cohorte"]
+    assert pc[0] == {"cohorte": 2015, "oficial": {"numerador": 5, "denominador": 6}, "neural": {"numerador": 7, "denominador": 8}}
+    assert pc[1]["oficial"] is None and pc[1]["neural"] == {"numerador": 0, "denominador": 0}
+    assert j["tiempo_egreso"]["filas"][0]["sede"] == "Coquimbo"
+    assert schemas.HistoricoVista.model_validate(_documento_antiguo()).tiempo_egreso.filas[0].sede is None
 
 
 def test_pocos_casos_en_trayectoria_y_en_anio():

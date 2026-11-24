@@ -624,16 +624,20 @@ export const HISTORICO_TEXTOS = {
   tiempo: {
     titulo: "¿Cuánto tardan en egresar?",
     definicion:
-      "Para cada programa, el porcentaje de estudiantes que egresó dentro de la duración nominal, y el que había egresado con uno y con dos años de atraso (cada barra incluye a la anterior). Solo cohortes con seguimiento suficiente. Cada porcentaje indica de cuántos estudiantes sale; los programas de menos de 10 llevan la marca «pocos casos». El gráfico muestra los 12 programas con más estudiantes y, si hay más, una tabla plegada los lista todos.",
+      "Para cada programa, cómo se reparten sus ingresos: los que egresaron dentro de la duración nominal, con un año de atraso, con dos años de atraso o después, y los que no egresaron en el período seguido. Cada ingreso cuenta en un solo tramo, así que las barras suman el 100 % de los ingresos del programa. Solo cohortes con seguimiento suficiente. Cada porcentaje indica de cuántos ingresos sale; los programas de menos de 10 llevan la marca «pocos casos». El gráfico muestra los 12 programas con más estudiantes y, si hay más, una tabla plegada los lista todos.",
     comoUsar:
       "Un programa con pocos egresos a tiempo pero muchos con un año de atraso necesita apoyo en los últimos semestres. Compare programas con duración nominal parecida.",
     sinDuracion: "Sin duración registrada: {k}.",
     fuera: "Fuera del horizonte",
+    grafico: {
+      aTiempo: "A tiempo", mas1: "Con 1 año de atraso", mas2: "Con 2 años de atraso", despues: "Después", despuesFuera: "Después o fuera del horizonte", noEgreso: "No egresó en los {anios} años",
+      fuera: "fuera del horizonte", eje: "% de los ingresos", incluyeFuera: "incluye tramos fuera del horizonte", sinDato: "sin dato",
+    },
     poblacion: "Los mismos {n} ingresos del embudo (generaciones {cohortes}), seguidos {anios} años desde el ingreso.",
     resumen: "{a} de {base} ingresos egresaron dentro de la duración nominal; en total egresaron {e}.",
-    columnas: { ingresos: "Ingresos", egresados: "Egresaron", aTiempo: "A tiempo", mas1: "Hasta 1 año de atraso", mas2: "Hasta 2 años de atraso" },
+    columnas: { ingresos: "Ingresos", aTiempo: "A tiempo", mas1: "Con 1 año de atraso", mas2: "Con 2 años de atraso", despues: "Después", noEgreso: "No egresó en los {anios} años" },
     relacionTitulacion: "«A tiempo» es el egreso dentro de la duración nominal. La titulación oportuna del cuadre de la sección usa la duración más un año y cuenta titulación, no egreso; por eso las dos cifras no coinciden.",
-    notaAcumulado: "Cada columna de atraso incluye a las anteriores. Los tramos que no caben en los {anios} años aparecen como «fuera del horizonte».",
+    notaAcumulado: "Cada ingreso cuenta en un solo tramo, y los tramos suman el 100 % de los ingresos de cada programa. Los tramos que no caben en los {anios} años aparecen como «fuera del horizonte»; sus egresados quedan en «Después».",
   },
   senales: {
     titulo: "¿Qué mira el modelo para decidir?",
@@ -696,8 +700,7 @@ export const HISTORICO_TEXTOS = {
       poblacion: "Estudiantes de las generaciones {cohortes} que terminaron el 1.er semestre: {n}.",
       resumen:
         "De {n} que terminaron el 1.er semestre (la población del modelo), {s} siguieron un año después ({pct}); el modelo esperaba {e} ({pctE}). No siguieron: {no}.",
-      puente:
-        "Con la regla SIES (matriculados al inicio del 2.º año) se mira a los {entradas} ingresos; el modelo mira a los {base} que terminaron el 1.er semestre: {salieron} salieron en el 1.er semestre y {otro} por otras diferencias de registro.",
+      puenteTitulo: "De los ingresos que mira SIES a la población del modelo",
       revisionT5: "Revisión del modelo de eliminación: estudiantes en su 2.º año (generación + 1), años {anios}. No entra en el resumen.",
       sinRamos: "Sin ramos registrados: {k}.",
       sinFacultad: "Sin facultad registrada: {k}.",
@@ -716,9 +719,73 @@ export const HISTORICO_TEXTOS = {
     asignaturas: {
       poblacion: "Inscripciones en asignaturas de pregrado entre {desde} y {hasta}. La unidad es la inscripción, no la persona.",
     },
+    /** Portada: cuatro tarjetas. Marcadores que llenan las tarjetas (con `llenar`): retencion `{neural}` `{oficial}` `{cohortes}`; embudo `{n}` (de cada 100) `{total}`;
+     *  eliminados `{pct}` `{anio}` `{eliminados}` `{matriculados}`; modelo `{pct}` `{apoyo}` `{puntos}`. */
+    portada: {
+      titulo: "Lo que muestra el histórico",
+      retencion: {
+        pregunta: "¿Cuántos estudiantes siguen después del primer año?",
+        cifra: "{neural}",
+        nota: "La cifra oficial de SIES es {oficial}. Generaciones {cohortes}.",
+        enlace: "Ver el cuadre con SIES de {anios}",
+        enlaceSinAnios: "Ver el cuadre con SIES",
+      },
+      embudo: {
+        pregunta: "De cada 100 que ingresan, ¿dónde quedan?",
+        cifra: "{n} de cada 100 egresaron",
+        nota: "Sobre {total} ingresos seguidos durante todo el período.",
+        enlace: "Ver el recorrido completo",
+      },
+      eliminados: {
+        pregunta: "¿Cuántos matriculados son eliminados cada año?",
+        cifra: "{pct} de los matriculados",
+        nota: "En {anio}, {eliminados} de {matriculados} matriculados fueron eliminados.",
+        notaSinMatricula: "En {anio}, {eliminados} fueron eliminados.",
+        enlace: "Ver las eliminaciones por año",
+      },
+      modelo: {
+        pregunta: "¿El modelo acierta y sirve para elegir a quién apoyar?",
+        cifra: "{pct} de quienes no continuaron",
+        contexto: "Se alcanzan apoyando al {apoyo} de mayor riesgo.",
+        nota: "El modelo erró el total por {puntos} puntos.",
+        enlace: "Ver cómo se compara el modelo",
+        conModelo: "Con el modelo",
+        alAzar: "Al azar",
+        columnaBajas: "Bajas alcanzadas",
+        columnaCantidad: "Alcanzadas de las bajas",
+      },
+      sinDatos: "Aún no hay datos para esta tarjeta.",
+      sinCalculo: "2020–2021 sin cálculo",
+      sinCalculoCorto: "sin cálculo",
+      sinOficial: "Sin cifra oficial",
+      soloUcn: "La cifra oficial existe solo para toda la UCN.",
+      reglamento: "reglamento nuevo",
+      registro: "Desde 2024 el sistema registra menos eliminaciones; la DAI lo está revisando.",
+    },
     /** Cuadre con la cifra oficial: la línea de SIES, la de Neural y la diferencia con cada causa y su signo. */
     cuadre: {
       titulo: "Cuadre con la cifra oficial",
+      /** Puente de SIES a Neural: `{n}` y `{etiqueta}` en los tramos; `{oficial}` y `{neural}` en las tasas. */
+      puente: {
+        neuralMas: "Neural cuenta {n} más: {etiqueta}",
+        siesMas: "SIES cuenta {n} más: {etiqueta}",
+        inicio: "SIES (oficial)",
+        fin: "Neural",
+        tasas: "SIES {oficial} · Neural {neural}",
+        detalle: "Cómo se calcula",
+        unidadIngresos: "ingresos",
+        unidadMatriculados: "matriculados",
+        columnas: { paso: "Paso", cantidad: "Cantidad" },
+        /** Nombre accesible del gráfico. */
+        descripcion: "{titulo}: de {de} a {a} {unidad}, desde «{inicio}» hasta «{fin}».",
+        /** Puente de la retención que mira el modelo: del total que mira SIES a quienes terminaron el 1.er semestre. */
+        modelo: {
+          entradas: "Ingresos que mira SIES",
+          salieronPrimerSemestre: "salieron en el 1.er semestre",
+          otro: "sin 1.er semestre completo por otra causa",
+          base: "Base del modelo",
+        },
+      },
       oficial: "{fuente}: {indicador}, {periodo}: {num} de {den} ({pct}).",
       oficialConteo: "{fuente}: {indicador}, {periodo}: {den} {unidad}.",
       aqui: "Aquí: {num} de {den} ({pct}).",

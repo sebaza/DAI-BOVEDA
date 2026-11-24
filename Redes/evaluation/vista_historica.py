@@ -555,6 +555,34 @@ def _reingresos(d: pd.DataFrame) -> List[Dict[str, Any]]:
     return [{"concepto": "reingreso_otra_carrera", "n": -int(d["reingreso"].fillna(False).astype(bool).sum())}]
 
 
+def retencion_por_cohorte(d: pd.DataFrame, oficial: Optional[Mapping[str, Any]], filtro: str, con_oficial: bool,
+                          anios: Optional[Iterable[int]] = None) -> List[Dict[str, Any]]:
+    """The first-year retention of ``d`` split by entry cohort: ``[{cohorte, oficial, neural}]`` ordered by cohort, so the chart can draw
+    every cohort and the rows add up exactly to the cuadre. ``oficial`` is the SIES figure of that cohort (``None`` when the cuadre has
+    no official figure). ``anios`` is the cohort range of the cuadre: with an official figure, every cohort of the range that SIES has
+    gets a row even when ``d`` has no entry of it (``neural`` 0/0), so the official rows add up to the figure; a cohort with neither
+    entries nor a figure gets no row. Empty without ``matriculado_siguiente`` (the Neural count would be another definition)."""
+    if "matriculado_siguiente" not in d:
+        return []
+    try:
+        cifras = oficial["indicadores"]["retencion_1er_anio"][filtro]
+    except (KeyError, TypeError):
+        cifras = {}
+    grupos = {int(c): g for c, g in d.groupby("cohorte_anio", sort=True)}
+    cohortes = set(grupos)
+    if con_oficial:
+        cohortes |= {int(a) for a in (anios if anios is not None else []) if str(int(a)) in cifras}
+    filas = []
+    for c in sorted(cohortes):
+        o = cifras.get(str(c)) if con_oficial else None
+        g = grupos.get(c)
+        filas.append({"cohorte": c,
+                      "oficial": {"numerador": o["numerador"], "denominador": o["denominador"]} if o else None,
+                      "neural": {"numerador": int(g["matriculado_siguiente"].sum()), "denominador": int(len(g))} if g is not None
+                      else {"numerador": 0, "denominador": 0}})
+    return filas
+
+
 def cuadres_trayectoria(d: pd.DataFrame, b: Mapping[str, Any], oficial: Optional[Mapping[str, Any]], filtro: str) -> List[Dict[str, Any]]:
     """The reconciliation lines of the funnel of one filter (``d`` its episodes, ``b`` its ``bloque_trayectoria``): first-year
     retention and on-time graduation, each against SIES over the same cohorts. (The first-year enrollment is not reconciled: the SIES
@@ -577,6 +605,7 @@ def cuadres_trayectoria(d: pd.DataFrame, b: Mapping[str, Any], oficial: Optional
     retenidos = int(d["matriculado_siguiente"].sum()) if "matriculado_siguiente" in d else n - (pa["dejaron_ucn"] + pa["eliminados"])
     out = [VO.cuadre("retencion_1er_anio", periodo, ofi, {"numerador": retenidos, "denominador": n},
                      sin_cifra + _reingresos(dentro) if ofi else [], niv or _nivel_sin_cifra("retencion_1er_anio"))]
+    out[0]["por_cohorte"] = retencion_por_cohorte(d, oficial, filtro, out[0]["oficial"] is not None, anios)
     if {"duracion_nominal_sem", "tiempo_titulacion", "seguimiento_max"} <= set(d.columns):
         ofi, niv = _oficial_periodos(oficial, "titulacion_oportuna", filtro, anios)
         con = d.loc[d["duracion_nominal_sem"].notna()]
@@ -616,6 +645,7 @@ def _siguieron(t1: pd.DataFrame, t3: pd.DataFrame, oficial: Optional[Mapping[str
         neural = {"numerador": retenidos, "denominador": int(len(e))} if "matriculado_siguiente" in e else {"numerador": b["siguieron"], "denominador": b["n"]}
         b["cuadre"] = [VO.cuadre("retencion_1er_anio", periodo, ofi, neural, sin_cifra + _reingresos(dentro) if ofi else [],
                                  niv or _nivel_sin_cifra("retencion_1er_anio"))]
+        b["cuadre"][0]["por_cohorte"] = retencion_por_cohorte(e, oficial, filtro, b["cuadre"][0]["oficial"] is not None, _anios_de(rango))
         salieron = int(((e["causa"] == 2) & (e["tiempo"] == 1) & ~_col_bool(e, "cambio_programa")).sum()) if len(e) else 0
         b["puente"] = {"entradas": int(len(e)), "salieron_primer_semestre": salieron, "sin_t1_otro": int(len(e)) - salieron - b["n"],
                        "base_modelo": b["n"]}
@@ -641,6 +671,23 @@ def _cuadre_roto(c: Any) -> bool:
     return o is not None and ne is not None and sum(f.get("n", 0) for f in dif) != o - ne
 
 
+def _por_cohorte_roto(c: Any) -> bool:
+    """The per-cohort rows of a retention cuadre must add up exactly to its figures (Neural always, SIES when the cuadre has one)."""
+    filas = c.get("por_cohorte") if isinstance(c, Mapping) else None
+    if not filas:
+        return False
+    for lado in ("neural", "oficial"):
+        if lado == "oficial" and not c.get("oficial"):
+            continue
+        partes = [f.get(lado) for f in filas]
+        if any(p is None for p in partes):
+            return True
+        for k in ("numerador", "denominador"):
+            if sum(p[k] or 0 for p in partes) != c[lado][k]:
+                return True
+    return False
+
+
 def verificar_conciliacion(doc: Mapping[str, Any]) -> List[str]:
     """One message (without values) for every rule that fails in some filter; empty when everything on screen adds up:
     the funnel adds up to ``n``; the semesters add up to ``bajas``; ``trayectoria``, ``semestres`` and ``tiempo_egreso`` share one
@@ -662,6 +709,8 @@ def verificar_conciliacion(doc: Mapping[str, Any]) -> List[str]:
         for c in t.get("cuadre") or []:
             if _cuadre_roto(c):
                 falla("el cuadre no cierra", "trayectoria", f)
+            if _por_cohorte_roto(c):
+                falla("las cohortes no suman el cuadre", "trayectoria", f)
         pa = t["primer_anio"]
         if "no_siguieron" in pa:
             ret = next((c for c in t.get("cuadre") or [] if c.get("indicador") == "retencion_1er_anio"), None)
@@ -684,6 +733,8 @@ def verificar_conciliacion(doc: Mapping[str, Any]) -> List[str]:
         for c in s.get("cuadre") or []:
             if _cuadre_roto(c):
                 falla("el cuadre no cierra", "siguieron", f)
+            if _por_cohorte_roto(c):
+                falla("las cohortes no suman el cuadre", "siguieron", f)
     for f, s in (doc.get("siguieron") or {}).items():
         pu = s.get("puente")
         if pu is not None and (pu["entradas"] - pu["salieron_primer_semestre"] - pu["sin_t1_otro"] != pu["base_modelo"] or pu["base_modelo"] != s["n"]):
@@ -793,7 +844,7 @@ def _rango(s: pd.Series) -> Optional[List[int]]:
 Q_T3 = """
 WITH ult AS (SELECT DISTINCT ON (episodio_id) episodio_id, cod_estado FROM neural_core.evento_estado
              WHERE episodio_id IS NOT NULL AND NOT es_correccion_sistema ORDER BY episodio_id, orden_canonico DESC)
-SELECT s.episodio_id, s.cod_programa, p.nombre_programa AS programa, s.cohorte_anio, s.tiempo, s.causa, s.seguimiento_max,
+SELECT s.episodio_id, s.cod_programa, p.nombre_programa AS programa, p.sede AS sede, s.cohorte_anio, s.tiempo, s.causa, s.seguimiento_max,
        s.duracion_nominal AS duracion_nominal_sem, s.tiempo_titulacion, COALESCE(u.cod_estado = 'E', false) AS eliminado,
        EXISTS (SELECT 1 FROM neural_mart.programa_traslados t
                WHERE t.origen_episodio_id IN (s.episodio_id, s.episodio_especialidad_id)) AS cambio_programa,

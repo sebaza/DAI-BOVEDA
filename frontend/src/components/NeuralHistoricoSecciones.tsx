@@ -6,11 +6,12 @@
 import type { ReactNode } from "react";
 
 import type { HistCuadre, HistEliminados, HistSiguieron, HistTrayectoria } from "../lib/neural";
-import { COLOR_CAMBIO, COLOR_DEJAN, COLOR_ELIMINADOS, COLOR_SIGUIERON } from "../lib/neuralGraficosHistorico";
-import { lineasCuadre, partesEmbudo, resumenAnio, SECCIONES, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
+import { pasosPuenteModelo, resumenAnio, SECCIONES, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
 import { HISTORICO_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
+import { BarraEmbudo } from "./NeuralHistoricoPortada";
 import { ChipPoblacion } from "./NeuralModeloEtiqueta";
-import { Aviso, CARD, FILA, PocosCasos, TD, TH, TablaScroll, entero, pct } from "./NeuralUI";
+import { Puente, PuenteCuadre } from "./NeuralPuente";
+import { Aviso, CARD, PocosCasos, entero, pct } from "./NeuralUI";
 
 const S = TX.secciones;
 
@@ -19,7 +20,7 @@ export function TarjetaSeccion({ id, titulo, children, siempreUcn = false }: { i
   return (
     <section className={CARD} aria-labelledby={id}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h2 id={id} className="min-w-0 text-lg font-semibold leading-7 text-[var(--portal-fg)]">{titulo}</h2>
+        <h2 id={id} tabIndex={-1} className="min-w-0 text-lg focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)] font-semibold leading-7 text-[var(--portal-fg)]">{titulo}</h2>
         <ChipPoblacion soloUcn={siempreUcn} />
       </div>
       <div className="mt-2 space-y-2">{children}</div>
@@ -41,17 +42,13 @@ export function Cuadres({ cuadres, esUcn }: { cuadres: readonly HistCuadre[] | n
       <ul className="mt-1 space-y-3 text-xs leading-5 text-[var(--portal-muted)]">
         {cuadres.map((c, i) => (
           <li key={`${c.indicador}-${i}`} className="min-w-0 space-y-0.5 [overflow-wrap:anywhere]">
-            {lineasCuadre(c, esUcn).map((linea, j) => <p key={j}>{linea}</p>)}
+            <PuenteCuadre c={c} esUcn={esUcn} />
           </li>
         ))}
       </ul>
     </div>
   );
 }
-
-const COLOR_PARTE: Record<string, string> = {
-  egresados: COLOR_SIGUIERON, matriculados: "#9DBAD6", cambio_programa: COLOR_CAMBIO, dejaron_ucn: COLOR_DEJAN, eliminados: COLOR_ELIMINADOS, sin_informacion: "#8C9097",
-};
 
 /** «2015 a 2019», «2022 y 2023», «2019». */
 function rangoAnios(r: readonly number[] | null | undefined): string {
@@ -77,7 +74,6 @@ export function ResumenTrayectoria({ t, esUcn, documentoNuevo }: { t: HistTrayec
 function ContenidoTrayectoria({ t, esUcn }: { t: HistTrayectoria; esUcn: boolean }) {
   const x = S.trayectoria;
   const anios = String(t.horizonte_sem / 2);
-  const partes = partesEmbudo(t);
   const e = t.embudo;
   const primerAnio = t.primer_anio;
   return (
@@ -109,35 +105,7 @@ function ContenidoTrayectoria({ t, esUcn }: { t: HistTrayectoria; esUcn: boolean
           </>
         ) : null}
       </p>
-      <TablaScroll etiqueta={llenar(x.tablaTitulo, { anios })}>
-        <table className="w-full text-left">
-          <caption className="sr-only">{llenar(x.tablaTitulo, { anios })}</caption>
-          <thead>
-            <tr>
-              <th className={`${TH} whitespace-normal`}>{x.tablaColumnas.parte}</th>
-              <th className={`${TH} text-right`}>{x.tablaColumnas.n}</th>
-              <th className={`${TH} whitespace-normal text-right`}>{llenar(x.tablaColumnas.pct, { n: entero(t.n) })}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {partes.map((p) => (
-              <tr key={p.clave} className={FILA}>
-                <td className={TD}>
-                  {x.partes[p.clave] ?? p.clave}
-                  <span aria-hidden className="mt-1 block h-1.5 max-w-full rounded-sm" style={{ width: `${Math.max(1, p.pct * 100)}%`, background: COLOR_PARTE[p.clave] ?? "#8C9097" }} />
-                </td>
-                <td className={`${TD} text-right tabular-nums`}>{entero(p.n)}</td>
-                <td className={`${TD} text-right tabular-nums`}>{pct(p.pct, 1)}</td>
-              </tr>
-            ))}
-            <tr className={FILA}>
-              <th scope="row" className={`${TD} font-semibold`}>{x.tablaTotal}</th>
-              <td className={`${TD} text-right font-semibold tabular-nums`}>{entero(partes.reduce((s, p) => s + p.n, 0))}</td>
-              <td className={`${TD} text-right font-semibold tabular-nums`}>{pct(1, 1)}</td>
-            </tr>
-          </tbody>
-        </table>
-      </TablaScroll>
+      <BarraEmbudo t={t} />
       <details className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">
         <summary className="min-h-11 cursor-pointer py-3 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">Qué se está mirando</summary>
         <p>{llenar(x.definicion, { anios })}</p>
@@ -165,9 +133,9 @@ export function ResumenReciente({ s, cohortes, esUcn }: { s: HistSiguieron | nul
             })}
           </p>
           {s.puente ? (
-            <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">
-              {llenar(x.puente, { entradas: entero(s.puente.entradas), base: entero(s.puente.base_modelo), salieron: entero(s.puente.salieron_primer_semestre), otro: entero(s.puente.sin_t1_otro) })}
-            </p>
+            <div className="max-w-3xl">
+              <Puente pasos={pasosPuenteModelo(s.puente)} titulo={x.puenteTitulo} unidad={S.cuadre.puente.unidadIngresos} />
+            </div>
           ) : null}
           <Cuadres cuadres={s.cuadre} esUcn={esUcn} />
         </>

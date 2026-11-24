@@ -9,12 +9,14 @@ import { useEffect, useState } from "react";
 
 import { neuralApi, type FacultadFiltro, type HistAlcance, type HistCausal, type HistEliminados, type HistoricoVista, type HistSemestres, type HistSiguieron } from "../lib/neural";
 import {
-  COLOR_CAMBIO, COLOR_DEJAN, COLOR_ELIMINADOS, opcionAnillo, opcionAnios, opcionCausales, opcionCurva, opcionPuntosFacultad,
-  opcionSemestres, opcionTotales, ordenarCausales,
+  COLOR_DEJAN, COLOR_ELIMINADOS, opcionAnillo, opcionAnios, opcionCausales, opcionCurva, opcionPuntosFacultad,
+  opcionSemestres, opcionTasaEliminacion, ordenarCausales,
 } from "../lib/neuralGraficosHistorico";
+import { COLORES_SEMESTRES } from "../lib/paletaHistorico";
 import { resumenAnio, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
 import { HISTORICO_TEXTOS as TX, llenar, periodoLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
+import { PortadaHistorico } from "./NeuralHistoricoPortada";
 import { LineaPoblacion, ResumenAnio, ResumenReciente, ResumenTrayectoria, SelectorSeccion, TarjetaSeccion } from "./NeuralHistoricoSecciones";
 import {
   BloqueCausalesPrograma, BloqueCuellos, BloqueEsperado, BloqueEsperar, BloquePerfil, BloquePrimerSemestre, BloqueRamos, BloqueSemestreMalla,
@@ -38,6 +40,15 @@ export function NeuralLoQuePaso({ seleccion, onSeleccion }: { seleccion: Selecci
   const [jerarquia, setJerarquia] = useState<FacultadFiltro[] | null>(null);
   const [seccion, setSeccion] = useState<SeccionHistorico>("trayectoria");
   const r = resolverFiltro(seleccion, jerarquia);
+  // Una tarjeta de la portada lleva a su sección: la elige y, cuando ya está dibujada, lleva el scroll y el foco a su título.
+  const irASeccion = (s: SeccionHistorico) => {
+    setSeccion(s);
+    requestAnimationFrame(() => {
+      const h = document.getElementById(`neural-hist-sec-${s}`);
+      h?.scrollIntoView({ block: "start" });
+      h?.focus({ preventScroll: true });
+    });
+  };
   const estado = useCarga((s) => neuralApi.historico(r.filtro, s), [r.filtro.facultad, r.filtro.programa]);
   useEffect(() => {
     if (estado.fase === "ok") setJerarquia(estado.datos.jerarquia ?? []);
@@ -49,6 +60,9 @@ export function NeuralLoQuePaso({ seleccion, onSeleccion }: { seleccion: Selecci
           <p className="min-w-0 basis-full text-xs leading-5 text-[var(--portal-muted)]">{TX.leyenda}</p>
         ) : null}
       </NeuralSelectorPoblacion>
+      {!r.esperandoLista && estado.fase === "ok" && estado.datos.disponible ? (
+        <PortadaHistorico d={estado.datos} esUcn={estado.datos.filtro === UCN && !estado.datos.programa} onIr={irASeccion} />
+      ) : null}
       <SelectorSeccion valor={seccion} onCambio={setSeccion} />
       <Carga estado={r.esperandoLista ? { fase: "cargando" } : estado} filas={6} alto="h-10">
         {(d) => (d.disponible ? <Bloques d={d} seccion={seccion} /> : <Vacio titulo="Aún no hay datos">{TX.noDisponible}</Vacio>)}
@@ -179,7 +193,7 @@ function ContenidoSemestres({ b }: { b: HistSemestres }) {
         >
           {b.pocos_casos || (b.bajas != null && b.bajas < POCOS_CASOS) ? <div className="mt-1"><PocosCasos /></div> : null}
           <p className="mt-2 text-xs text-[var(--portal-muted)]">
-            {separado ? <Cuadro color={COLOR_CAMBIO}>se cambia de carrera</Cuadro> : null}<Cuadro color={COLOR_DEJAN}>deja la UCN</Cuadro><Cuadro color={COLOR_ELIMINADOS}>eliminado</Cuadro>
+            {separado ? <Cuadro color={COLORES_SEMESTRES.cambio}>se cambia de carrera</Cuadro> : null}<Cuadro color={COLORES_SEMESTRES.dejaUcn}>deja la UCN</Cuadro><Cuadro color={COLORES_SEMESTRES.eliminado}>eliminado</Cuadro>
           </p>
           {b.bajas != null ? (
             <p className="mt-2 text-xs leading-5 text-[var(--portal-muted)]">
@@ -264,8 +278,8 @@ function ContenidoEliminadosAnio({ b, causalesDesde }: { b: HistEliminados; caus
   const t = TX.eliminados;
   const fila = resumenAnio(b);
   const porAnio = b.por_anio && b.por_anio.length > 0 ? b.por_anio : null;
-  const serie = porAnio ?? b.totales;
-  const totales = serie.length ? opcionTotales(serie, b.anio_reglamento) : null;
+  // El gráfico principal es la tasa (eliminados ÷ matriculados); los conteos van en el tooltip y en «Ver los datos». Sin años con porcentaje (documento antiguo) no hay gráfico.
+  const tasa = porAnio && porAnio.some((a) => a.pct != null) ? opcionTasaEliminacion(porAnio, b.anio_reglamento, true, b.anio_resumen ?? null) : null;
   // Las causas del año del resumen suman su total de eliminados; sin ellas (documento antiguo) se muestran las de todo el período, como antes.
   const delAnio: HistCausal[] | null = fila?.causales && fila.causales.length > 0
     ? fila.causales.map((c) => ({ grupo: c.grupo, etiqueta: c.etiqueta, n: c.n, pct: fila.eliminados > 0 ? c.n / fila.eliminados : null }))
@@ -274,7 +288,12 @@ function ContenidoEliminadosAnio({ b, causalesDesde }: { b: HistEliminados; caus
   const barras = causales ? opcionCausales(causales, ancho) : null;
   const desde = causalesDesde ? causalesDesde.slice(0, 4) : "2016";
   const sumaCausas = delAnio ? delAnio.reduce((s, c) => s + (c.n ?? 0), 0) : 0;
-  const datosTotales: DatosGrafico = { columnas: ["Año", "Personas eliminadas"], filas: serie.map((a) => [String(a.anio), a.eliminados]) };
+  const datosTasa: DatosGrafico | undefined = porAnio
+    ? {
+      columnas: ["Año", "Tasa de eliminación", "Personas eliminadas", "Matriculados"],
+      filas: porAnio.map((a) => [String(a.anio), a.pct == null ? "sin dato" : pct(a.pct, 1), a.eliminados, a.matriculados ?? null]),
+    }
+    : undefined;
   const datosCausales: DatosGrafico | undefined = causales
     ? {
       columnas: ["Causa", "Eliminaciones", "Porcentaje"],
@@ -292,9 +311,9 @@ function ContenidoEliminadosAnio({ b, causalesDesde }: { b: HistEliminados; caus
           {clave ? (
             <Clave valor={entero(clave.eliminados)} texto={fila ? llenar(t.claveAnio, { anio: String(fila.anio) }) : <>estudiantes de pregrado eliminados en <b>{clave.anio}</b>, el último año completo</>} />
           ) : null}
-          {totales ? (
-            <MarcoGrafico datos={datosTotales} descripcion="Personas de pregrado eliminadas por año calendario, cada una una vez.">
-              <EChartsChart option={totales.option} height={totales.alto} ariaLabel="Línea por año: total de personas de pregrado eliminadas." />
+          {tasa ? (
+            <MarcoGrafico datos={datosTasa} descripcion="Porcentaje de los matriculados que fue eliminado, por año calendario; la cantidad de personas está en la tabla.">
+              <EChartsChart option={tasa.option} height={tasa.alto} ariaLabel="Línea por año: tasa de eliminación de los matriculados." />
             </MarcoGrafico>
           ) : <Vacio>{TX.sinDatos}</Vacio>}
         </div>

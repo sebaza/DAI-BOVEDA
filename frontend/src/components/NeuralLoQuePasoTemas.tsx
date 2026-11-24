@@ -11,8 +11,9 @@ import {
 } from "../lib/neural";
 import {
   COLOR_DEJAN, etiquetaReprobaciones, opcionCausalesPrograma, opcionCuellos, opcionEsperado, opcionPerfil, opcionPrimerSemestre, opcionRamos, opcionSemestreMalla,
-  opcionSenales, opcionTiempo, type FilaEsperado,
+  opcionSenales, opcionTiempo, TEXTURA_TIEMPO_CSS, type EntradaLeyendaTiempo, type FilaEsperado,
 } from "../lib/neuralGraficosHistorico";
+import { nombresConSede } from "../lib/neuralHistoricoResumen";
 import { FICHA_SIMPLE, HISTORICO_TEXTOS as TX, llenar, momentoSimple, periodoLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
 import { ChipPoblacion, NeuralModeloEtiqueta } from "./NeuralModeloEtiqueta";
@@ -73,10 +74,11 @@ export function ComoUsarlo({ children }: { children: ReactNode }) {
 
 export const DISPOSICION = "grid items-center gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]";
 
-export function Cuadro({ color, children }: { color: string; children: ReactNode }) {
+/** Cuadro de color de una leyenda; `textura` (una imagen CSS) se pinta encima del color, como la textura de la serie en el gráfico. */
+export function Cuadro({ color, textura, children }: { color: string; textura?: string; children: ReactNode }) {
   return (
     <span className="mr-3 inline-flex items-center gap-1.5">
-      <span aria-hidden className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: color }} />{children}
+      <span aria-hidden className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm" style={{ background: textura ? `${textura}, ${color}` : color }} />{children}
     </span>
   );
 }
@@ -98,7 +100,8 @@ export function BloqueSinDatos({ soloUcn = false }: { soloUcn?: boolean }) {
 
 /** Gráfico que se redibuja según el ancho disponible (para que en el celular no haya desborde horizontal). */
 function Grafico({ construir, aria, descripcion, datos, tablaExterna }: {
-  construir: (ancho: number) => { option: Record<string, unknown>; alto: number }; aria: string; descripcion: string;
+  /** Si devuelve `leyenda`, el gráfico oculta la suya y la leyenda se dibuja en HTML sobre el lienzo (se envuelve sin tapar el gráfico). */
+  construir: (ancho: number) => { option: Record<string, unknown>; alto: number; leyenda?: readonly EntradaLeyendaTiempo[] }; aria: string; descripcion: string;
   /** Los mismos datos del gráfico en una tabla plegada «Ver los datos». */
   datos?: DatosGrafico;
   /** Si el gráfico está recortado, el título de la tabla «Ver los M …» que trae todos (la que dibuja `Recorte`). */
@@ -108,7 +111,14 @@ function Grafico({ construir, aria, descripcion, datos, tablaExterna }: {
   const g = construir(ancho);
   return (
     <div ref={ref} className="min-w-0">
-      <MarcoGrafico datos={datos} tablaExterna={tablaExterna} descripcion={descripcion}><EChartsChart option={g.option} height={g.alto} ariaLabel={aria} /></MarcoGrafico>
+      <MarcoGrafico datos={datos} tablaExterna={tablaExterna} descripcion={descripcion}>
+        {g.leyenda ? (
+          <div className="mb-1 flex flex-wrap gap-y-1 px-1 text-xs leading-5 text-[var(--portal-fg)]">
+            {g.leyenda.map((e) => <Cuadro key={e.clave} color={e.color} textura={e.textura ? TEXTURA_TIEMPO_CSS : undefined}>{e.nombre}</Cuadro>)}
+          </div>
+        ) : null}
+        <EChartsChart option={g.option} height={g.alto} ariaLabel={aria} />
+      </MarcoGrafico>
     </div>
   );
 }
@@ -562,14 +572,19 @@ export function BloqueCausalesPrograma({ n, b, anio }: { n: number; b: HistCausa
 // ---------------------------------------------------------------------------
 // Egreso y causas: cuánto tardan en egresar
 // ---------------------------------------------------------------------------
-/** Celdas de la tabla de una fila: egresados y cada tramo con su conteo acumulado y su porcentaje de los ingresos; «fuera del horizonte» si el tramo no cabe. */
+/** Celdas de la tabla de una fila (las mismas cifras que las barras): ingresos y, por tramo exclusivo, cuántos ingresos y qué porcentaje de ellos; «fuera del horizonte» si el tramo no
+ *  cabe (sus egresados quedan en «Después», que lo dice) y «sin dato» si el documento no trae conteos. */
 function celdasTiempo(f: HistTiempoFila): string[] {
-  if (f.a_tiempo == null || f.egresados == null) return [entero(f.n), pct(f.pct_a_tiempo, 0), pct(f.pct_mas_1, 0), pct(f.pct_mas_2, 0)];
+  const g = TX.tiempo.grafico;
   const fuera = new Set(f.fuera_horizonte ?? []);
-  const c1 = f.a_tiempo + (f.mas_1 ?? 0);
-  const c2 = c1 + (f.mas_2 ?? 0);
-  const celda = (tramo: string, cuenta: number, p: number | null) => (fuera.has(tramo) ? TX.tiempo.fuera : `${entero(cuenta)} (${pct(p, 0)})`);
-  return [entero(f.n), entero(f.egresados), celda("a_tiempo", f.a_tiempo, f.pct_a_tiempo), celda("mas_1", c1, f.pct_mas_1), celda("mas_2", c2, f.pct_mas_2)];
+  const celda = (cuenta: number | null | undefined, extra = "") =>
+    (cuenta == null || f.n <= 0 ? g.sinDato : `${entero(cuenta)} (${pct(cuenta / f.n, 1)})${extra}`);
+  if (f.a_tiempo == null || f.egresados == null) return [entero(f.n), g.sinDato, g.sinDato, g.sinDato, g.sinDato, g.sinDato];
+  const tramo = (clave: string, cuenta: number | null | undefined) => (fuera.has(clave) ? g.fuera : celda(cuenta));
+  return [
+    entero(f.n), tramo("a_tiempo", f.a_tiempo), tramo("mas_1", f.mas_1), tramo("mas_2", f.mas_2),
+    celda(f.despues, fuera.size > 0 ? ` · ${g.incluyeFuera}` : ""), celda(f.n - f.egresados),
+  ];
 }
 
 export function BloqueTiempo({ n, b, cohortes }: { n: number; b: HistTiempo | null | undefined; cohortes: string }) {
@@ -585,19 +600,22 @@ export function BloqueTiempo({ n, b, cohortes }: { n: number; b: HistTiempo | nu
   const aTiempo = todas.reduce((s, f) => s + (f.a_tiempo ?? 0), 0);
   const sinDuracion = b?.sin_duracion?.n ?? 0;
   const anios = b?.horizonte_sem != null ? String(b.horizonte_sem / 2) : "7";
-  const columnas = conConteo
-    ? [TX.recorte.col.programa, t.columnas.ingresos, t.columnas.egresados, t.columnas.aTiempo, t.columnas.mas1, t.columnas.mas2]
-    : [TX.recorte.col.programa, TX.recorte.col.estudiantes, TX.recorte.col.aTiempo, TX.recorte.col.mas1, TX.recorte.col.mas2];
+  // Un solo nombre por programa (con la sede cuando se repite entre TODAS las filas): el mismo en el gráfico, en «Ver los datos» y en la tabla de recortados.
+  const nombres = nombresConSede(todas);
+  const nombrePrograma = (f: HistTiempoFila) => nombres.get(f.cod_programa) ?? f.programa;
+  const columnas = [
+    TX.recorte.col.programa, t.columnas.ingresos, t.columnas.aTiempo, t.columnas.mas1, t.columnas.mas2, t.columnas.despues, llenar(t.columnas.noEgreso, { anios }),
+  ];
   const poblacion = b?.n != null
     ? llenar(t.poblacion, { n: entero(b.n), cohortes, anios })
     : cohortes === "—" ? "Cohortes con seguimiento suficiente." : `Datos: cohortes ${cohortes}, con seguimiento suficiente.`;
   return (
     <Bloque modelo={b} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={poblacion}>
-      {b == null || filas.length === 0 ? <BloqueSinDatos /> : (
+      {b == null || filas.length === 0 || (!conConteo && promedio == null) ? <BloqueSinDatos /> : (
         <div className="space-y-3">
           {conConteo && base > 0 ? (
             <Clave
-              valor={pctDe(aTiempo / base, base, 0)}
+              valor={pctDe(aTiempo / base, base, 1)}
               texto={<>{llenar(t.resumen, { a: entero(aTiempo), base: entero(base), e: entero(b.egresados) })}{base < POCOS_CASOS ? <> <PocosCasos /></> : null}</>}
             />
           ) : promedio != null ? (
@@ -605,15 +623,15 @@ export function BloqueTiempo({ n, b, cohortes }: { n: number; b: HistTiempo | nu
           ) : null}
           {sinDuracion > 0 ? <p className="text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.sinDuracion, { k: entero(sinDuracion) })}</p> : null}
           <Grafico
-            construir={(ancho) => opcionTiempo(filas, ancho)}
+            construir={(ancho) => opcionTiempo(filas, ancho, nombres, anios)}
             tablaExterna={verRecorte(filas.length, ordenadas.length, TX.recorte.programas)}
             datos={ordenadas.length > filas.length ? undefined : {
               columnas,
-              filas: filas.map((f) => [f.programa, ...celdasTiempo(f)]),
+              filas: filas.map((f) => [nombrePrograma(f), ...celdasTiempo(f)]),
               columnaN: 1,
             }}
-            descripcion="Porcentaje acumulado de egreso por programa: a tiempo, con un año y con dos años de atraso."
-            aria="Barras: egreso a tiempo y con atraso por programa."
+            descripcion="Cómo se reparten los ingresos de cada programa: egresaron a tiempo, con un año de atraso, con dos años de atraso, después, o no egresaron en el período seguido."
+            aria="Barras apiladas: tramos de egreso por programa."
           />
           <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{b.regla_duracion}</p>
           {conConteo ? <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.notaAcumulado, { anios })}</p> : null}
@@ -622,7 +640,7 @@ export function BloqueTiempo({ n, b, cohortes }: { n: number; b: HistTiempo | nu
           <Recorte
             mostrados={filas.length} total={ordenadas.length} que={TX.recorte.programas}
             encabezados={columnas}
-            filas={ordenadas.map((f) => ({ nombre: f.programa, pocos: f.pocos_casos, celdas: celdasTiempo(f) }))}
+            filas={ordenadas.map((f) => ({ nombre: nombrePrograma(f), pocos: f.pocos_casos, celdas: celdasTiempo(f) }))}
           />
         </div>
       )}
