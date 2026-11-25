@@ -4,6 +4,7 @@ import Link from "next/link";
 
 import { BovedaCabecera } from "./BovedaCabecera";
 import { BovedaEmblema } from "./BovedaEmblema";
+import { ModuloIcono } from "./ModuloIcono";
 import { etiquetaRol } from "../lib/roles";
 import type { AuthUser, ModuloAcceso } from "../lib/session";
 
@@ -25,35 +26,12 @@ const CATALOGO: Record<string, ModuloInfo> = {
   },
 };
 
-function Esquinas() {
-  return (
-    <>
-      <span className="boveda-esquina left-0 top-0 rounded-br-md" aria-hidden="true" />
-      <span className="boveda-esquina right-0 top-0 rounded-bl-md" aria-hidden="true" />
-      <span className="boveda-esquina bottom-0 left-0 rounded-tr-md" aria-hidden="true" />
-      <span className="boveda-esquina bottom-0 right-0 rounded-tl-md" aria-hidden="true" />
-    </>
-  );
-}
-
-/** Frente del baúl: dos fajas de hierro con remaches, esquineros y placa de latón con cerradura. */
-function FrenteBaul() {
-  return (
-    <>
-      <span className="boveda-faja left-[11%]" aria-hidden="true" />
-      <span className="boveda-faja right-[11%]" aria-hidden="true" />
-      <Esquinas />
-      <BovedaEmblema size={54} className="boveda-placa" />
-    </>
-  );
-}
-
 function Compartimento({ modulo, mostrarRol }: { modulo: ModuloAcceso; mostrarRol: boolean }) {
   const info = CATALOGO[modulo.id];
   const contenido = (
     <>
-      <FrenteBaul />
       <div className="boveda-baul-interno">
+        <ModuloIcono id={modulo.id} />
         <div className="min-w-0 text-center">
           <p className="boveda-kicker">Compartimento</p>
           <h2 className="portal-title mt-1 text-xl font-bold text-[var(--portal-fg)]">{modulo.nombre}</h2>
@@ -108,7 +86,6 @@ export function Recibidor({ usuario, modulos: modulosSinSesion = [], onCerrarSes
 
         {modulos.length === 0 ? (
           <div className="boveda-madera boveda-baul mx-auto mt-10 max-w-lg text-center">
-            <FrenteBaul />
             <div className="boveda-baul-interno">
               <h2 className="portal-title text-lg font-bold text-[var(--portal-fg)]">
                 Aún no tienes compartimentos asignados
