@@ -8,7 +8,7 @@ vigente de la declaración de confidencialidad (403 ``aceptacion_requerida``).
   POST /aceptacion                      registra la aceptación de la versión vigente (409 si es otra versión)
   GET  /programas                       programas con episodios
   GET  /programa/{cod}/cohortes         resultados y series por cohorte
-  GET  /traslados/resumen               traslados entre programas: tipos, flujos y balance (todos los flujos, con su cifra)
+  GET  /traslados/resumen               traslados entre programas, o de una facultad (salen de ella o llegan a ella): tipos, flujos y balance
   GET  /traslados/programa/{cod}        balance de un programa: ganados, perdidos y neto, con y sin elección
   GET  /modelos/malla-ejemplo           ramos y prerrequisitos de una malla real (sin datos de personas)
   GET  /modelos/resumen                 métricas agregadas de los benchmarks y tamaños de las arquitecturas
@@ -140,16 +140,33 @@ _NOTAS_TRASLADOS = [
 ]
 
 
-def _filtros_traslado(anio_desde, anio_hasta, tipo, solo_abandono) -> dict:
+def _filtros_traslado(anio_desde, anio_hasta, tipo, solo_abandono, programas: list[str] | None = None,
+                      facultad: str | None = None) -> dict:
     if tipo is not None and tipo not in rules.TIPOS_TRASLADO:
         raise HTTPException(422, "Tipo de traslado desconocido.")
     if anio_desde is not None and anio_hasta is not None and anio_desde > anio_hasta:
         raise HTTPException(422, "El año inicial no puede ser posterior al final.")
-    return {"desde": anio_desde, "hasta": anio_hasta, "tipo": tipo, "solo_abandono": solo_abandono}
+    return {"desde": anio_desde, "hasta": anio_hasta, "tipo": tipo, "solo_abandono": solo_abandono, "progs": programas,
+            "facultad": facultad}
 
 
 def _eco_filtros(f: dict) -> dict:
-    return {"anio_desde": f["desde"], "anio_hasta": f["hasta"], "tipo": f["tipo"], "solo_abandono": f["solo_abandono"]}
+    return {"anio_desde": f["desde"], "anio_hasta": f["hasta"], "tipo": f["tipo"], "solo_abandono": f["solo_abandono"],
+            "facultad": f.get("facultad")}
+
+
+def _programas_de_facultad(conn: Connection, facultad: str) -> list[str]:
+    """Codes of the programs of a faculty, from the same list the historic view filters by (its ``meta`` document).
+    422 when the faculty is not in that list (the whole UCN is no faculty: it is the absence of the filter)."""
+    meta = repo.historico_meta(conn) or {}
+    if facultad == _UCN or facultad not in (meta.get("filtros") or []):
+        raise HTTPException(422, "Esa facultad no está en la lista de facultades.")
+    return [p["codigo"] for p in meta.get("programas") or [] if isinstance(p, dict) and p.get("facultad") == facultad]
+
+
+def _args_sql(f: dict) -> dict:
+    """The filters as the repository takes them (the faculty name is for the echo only)."""
+    return {k: v for k, v in f.items() if k != "facultad"}
 
 
 def _balance(fila: dict) -> dict:
@@ -163,20 +180,41 @@ def resumen_traslados(
     anio_hasta: int | None = _anio(),
     tipo: str | None = Query(default=None, max_length=30),
     solo_abandono: bool = Query(default=False, description="Solo los traslados que cuentan como abandono del origen"),
+    facultad: str | None = Query(default=None, max_length=120,
+                                 description="Facultad: los traslados que salen de ella o llegan a ella; sin valor, toda la UCN"),
     conn: Connection = Depends(get_neural_conn),
 ):
-    f = _filtros_traslado(anio_desde, anio_hasta, tipo, solo_abandono)
+    programas = _programas_de_facultad(conn, facultad) if facultad is not None else None
+    filtros = _filtros_traslado(anio_desde, anio_hasta, tipo, solo_abandono, programas, facultad)
+    f = _args_sql(filtros)
     por_tipo_bruto = {r["tipo"]: r["n"] for r in repo.traslados_por_tipo(conn, **f)}
     por_tipo = [{"tipo": clave, "etiqueta": meta["etiqueta"], "descripcion": meta["descripcion"],
                  "cuenta_abandono": meta["cuenta_abandono"], "n": por_tipo_bruto.get(clave, 0)}
                 for clave, meta in rules.TIPOS_TRASLADO.items()]
     flujos = sorted(repo.traslados_flujos(conn, **f), key=lambda r: (-r["n"], r["cod_origen"], r["cod_destino"]))
-    balance = [_balance(r) for r in sorted(repo.traslados_balance(conn, **f), key=lambda r: r["ganados"] + r["perdidos"], reverse=True)]
+    filas_balance = repo.traslados_balance(conn, **f)
+    propios = set(programas) if programas is not None else None
+    if propios is not None:
+        filas_balance = [r for r in filas_balance if r["cod_programa"] in propios]   # the counterparts of other faculties stay out
+    balance = [_balance(r) for r in sorted(filas_balance, key=lambda r: r["ganados"] + r["perdidos"], reverse=True)]
+    notas = _NOTAS_TRASLADOS + ["Se muestran todos los flujos; los de menos de 10 personas llevan la marca «pocos casos»."]
+    balance_facultad = None
+    if propios is not None:
+        c = repo.traslados_facultad(conn, **f)
+        balance_facultad = {
+            "facultad": facultad,
+            **rules.balance_programa(c["ganados"], c["ganados_eleccion"], c["perdidos"], c["perdidos_eleccion"]),
+            "internos": {"n": c["internos"], "flujos": [r for r in flujos if r["cod_origen"] in propios and r["cod_destino"] in propios]},
+        }
+        notas = ["Con una facultad elegida se cuentan los traslados que salen de la facultad o llegan a ella; los que ocurren "
+                 "entre dos programas de la misma facultad se cuentan una sola vez y se listan aparte.",
+                 "Ganados son los que llegan desde otras facultades y perdidos los que se van a otras facultades; "
+                 "los traslados dentro de la facultad no entran en esas cifras."] + notas
     return {
-        "filtros": _eco_filtros(f), "anios_disponibles": repo.traslados_rango(conn), "total": sum(por_tipo_bruto.values()),
+        "facultad": facultad, "balance_facultad": balance_facultad,
+        "filtros": _eco_filtros(filtros), "anios_disponibles": repo.traslados_rango(conn), "total": sum(por_tipo_bruto.values()),
         "ambiguos_excluidos": repo.traslados_ambiguos(conn, **f), "por_tipo": por_tipo,
-        "por_anio": repo.traslados_por_anio(conn, **f), "flujos": flujos, "balance": balance,
-        "notas": _NOTAS_TRASLADOS + ["Se muestran todos los flujos; los de menos de 10 personas llevan la marca «pocos casos»."],
+        "por_anio": repo.traslados_por_anio(conn, **f), "flujos": flujos, "balance": balance, "notas": notas,
     }
 
 
@@ -189,7 +227,8 @@ def traslados_programa(
     solo_abandono: bool = Query(default=False),
     conn: Connection = Depends(get_neural_conn),
 ):
-    f = _filtros_traslado(anio_desde, anio_hasta, tipo, solo_abandono)
+    filtros = _filtros_traslado(anio_desde, anio_hasta, tipo, solo_abandono)
+    f = _args_sql(filtros)
     prog = repo.programa_basico(conn, cod_programa)
     fila = next((r for r in repo.traslados_balance(conn, **f) if r["cod_programa"] == cod_programa),
                 {"cod_programa": cod_programa, "nombre_programa": prog["nombre_programa"], "ganados": 0,
@@ -203,7 +242,7 @@ def traslados_programa(
     anios = [{"anio": r["anio"], "ganados": r["ganados"], "perdidos": r["perdidos"], "neto": r["ganados"] - r["perdidos"]}
              for r in repo.traslados_programa_anios(conn, cod_programa, **f)]
     return {
-        "cod_programa": prog["cod_programa"], "nombre_programa": prog["nombre_programa"], "filtros": _eco_filtros(f),
+        "cod_programa": prog["cod_programa"], "nombre_programa": prog["nombre_programa"], "filtros": _eco_filtros(filtros),
         "balance": balance, "entradas_por_tipo": por_tipo("entrada"), "salidas_por_tipo": por_tipo("salida"),
         "origenes": repo.traslados_programa_contrapartes(conn, cod_programa, "origenes", **f),
         "destinos": repo.traslados_programa_contrapartes(conn, cod_programa, "destinos", **f), "por_anio": anios,

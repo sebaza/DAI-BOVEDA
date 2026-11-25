@@ -25,6 +25,12 @@ def _one(conn: Connection, sql: str, **params) -> dict | None:
     return dict(row) if row else None
 
 
+def _con_sede(alias: str) -> str:
+    """SQL for a program name followed by its campus («DERECHO · Coquimbo»): several programs share a name in different campuses.
+    ``alias`` is a ``programa`` row (``neural_core.programa``: ``nombre_programa``, ``sede``)."""
+    return (f"({alias}.nombre_programa || CASE {alias}.sede WHEN 1 THEN ' · Antofagasta' WHEN 2 THEN ' · Coquimbo' ELSE '' END)")
+
+
 _STATS = """n_episodios, n_activos, n_promedio, creditos_p25, creditos_p50, creditos_p75, promedio_p25, promedio_p50, promedio_p75"""
 
 
@@ -32,16 +38,17 @@ _STATS = """n_episodios, n_activos, n_promedio, creditos_p25, creditos_p50, cred
 # Programs and cohorts
 # --------------------------------------------------------------------------- #
 def programas(conn: Connection) -> list[dict]:
-    return _rows(conn, """
-        SELECT cod_programa, max(nombre_programa) AS nombre_programa, count(*)::int AS n_episodios,
-               min(periodo_admision) AS primera_cohorte, max(periodo_admision) AS ultima_cohorte
-        FROM ficha_episodio GROUP BY cod_programa ORDER BY max(nombre_programa) NULLS LAST, cod_programa
+    return _rows(conn, f"""
+        SELECT f.cod_programa, max(coalesce({_con_sede('p')}, f.nombre_programa)) AS nombre_programa, count(*)::int AS n_episodios,
+               min(f.periodo_admision) AS primera_cohorte, max(f.periodo_admision) AS ultima_cohorte
+        FROM ficha_episodio f LEFT JOIN programa p ON p.cod_programa = f.cod_programa
+        GROUP BY f.cod_programa ORDER BY max(coalesce({_con_sede('p')}, f.nombre_programa)) NULLS LAST, f.cod_programa
     """)
 
 
 def programa(conn: Connection, cod: str) -> dict:
-    fila = _one(conn, "SELECT cod_programa, max(nombre_programa) AS nombre_programa FROM ficha_episodio "
-                      "WHERE cod_programa = :p GROUP BY cod_programa", p=cod)
+    fila = _one(conn, f"SELECT f.cod_programa, max(coalesce({_con_sede('p')}, f.nombre_programa)) AS nombre_programa FROM ficha_episodio f "
+                      "LEFT JOIN programa p ON p.cod_programa = f.cod_programa WHERE f.cod_programa = :p GROUP BY f.cod_programa", p=cod)
     if fila is None:
         raise NoEncontrado("Programa no encontrado.")
     return fila
@@ -93,11 +100,14 @@ def construccion_marts(conn: Connection) -> list[dict]:
 # Transfers between programs (P61). Ambiguous transitions (a third program starts in the same window) are left out.
 # --------------------------------------------------------------------------- #
 def _filtro_traslado(alias: str = "") -> str:
-    """WHERE fragment of the shared filters; ``alias`` is the table alias with its dot (or empty)."""
+    """WHERE fragment of the shared filters; ``alias`` is the table alias with its dot (or empty). ``:progs`` is the list of
+    program codes of a faculty (a transfer counts when its origin or its destination is one of them) or NULL for no restriction."""
     a = alias
     return (f"NOT {a}ambiguo AND {a}anio_traslado >= coalesce(:desde, 0) AND {a}anio_traslado <= coalesce(:hasta, 9999) "
             f"AND (CAST(:tipo AS text) IS NULL OR {a}tipo = CAST(:tipo AS text)) "
-            f"AND (NOT :solo_abandono OR {a}cuenta_abandono)")
+            f"AND (NOT :solo_abandono OR {a}cuenta_abandono) "
+            f"AND (CAST(:progs AS text[]) IS NULL OR {a}cod_programa_origen = ANY(CAST(:progs AS text[])) "
+            f"OR {a}cod_programa_destino = ANY(CAST(:progs AS text[])))")
 
 
 def traslados_rango(conn: Connection) -> dict:
@@ -123,8 +133,8 @@ def traslados_por_anio(conn: Connection, **filtro) -> list[dict]:
 
 def traslados_flujos(conn: Connection, **filtro) -> list[dict]:
     return _rows(conn, f"""
-        SELECT t.cod_programa_origen AS cod_origen, po.nombre_programa AS nombre_origen,
-               t.cod_programa_destino AS cod_destino, pd.nombre_programa AS nombre_destino,
+        SELECT t.cod_programa_origen AS cod_origen, {_con_sede('po')} AS nombre_origen,
+               t.cod_programa_destino AS cod_destino, {_con_sede('pd')} AS nombre_destino,
                count(*)::int AS n, mode() WITHIN GROUP (ORDER BY t.tipo) AS tipo_principal
         FROM programa_traslados t
         LEFT JOIN programa po ON po.cod_programa = t.cod_programa_origen
@@ -145,12 +155,35 @@ def traslados_balance(conn: Connection, **filtro) -> list[dict]:
                    count(*) FILTER (WHERE tipo = 'eleccion_especialidad')::int AS e
             FROM programa_traslados WHERE {_filtro_traslado()} GROUP BY 1
         )
-        SELECT coalesce(g.cod, p.cod) AS cod_programa, pr.nombre_programa,
+        SELECT coalesce(g.cod, p.cod) AS cod_programa, {_con_sede('pr')} AS nombre_programa,
                coalesce(g.n, 0) AS ganados, coalesce(g.e, 0) AS ganados_eleccion,
                coalesce(p.n, 0) AS perdidos, coalesce(p.e, 0) AS perdidos_eleccion
         FROM g FULL JOIN p ON p.cod = g.cod
         LEFT JOIN programa pr ON pr.cod_programa = coalesce(g.cod, p.cod)
     """, **filtro)
+
+
+def traslados_facultad(conn: Connection, **filtro) -> dict:
+    """Counts of the transfers that touch the programs in ``progs``: gained (from outside them), lost (to outside them) and
+    moves between them, each with its specialty elections. A transfer is counted once."""
+    fila = _one(conn, f"""
+        SELECT count(*) FILTER (WHERE d AND NOT o)::int AS ganados,
+               count(*) FILTER (WHERE d AND NOT o AND eleccion)::int AS ganados_eleccion,
+               count(*) FILTER (WHERE o AND NOT d)::int AS perdidos,
+               count(*) FILTER (WHERE o AND NOT d AND eleccion)::int AS perdidos_eleccion,
+               count(*) FILTER (WHERE o AND d)::int AS internos
+        FROM (SELECT coalesce(cod_programa_origen = ANY(CAST(:progs AS text[])), false) AS o,
+                     coalesce(cod_programa_destino = ANY(CAST(:progs AS text[])), false) AS d,
+                     tipo = 'eleccion_especialidad' AS eleccion
+              FROM programa_traslados WHERE {_filtro_traslado()}) x
+    """, **filtro)
+    return fila or {"ganados": 0, "ganados_eleccion": 0, "perdidos": 0, "perdidos_eleccion": 0, "internos": 0}
+
+
+def historico_meta(conn: Connection) -> dict | None:
+    """The ``meta`` document of the historic view (faculties and programs with their faculty), or None when not exported."""
+    fila = _one(conn, "SELECT contenido FROM vista_historica WHERE bloque = 'meta' AND facultad = :ucn", ucn=UCN)
+    return fila["contenido"] if fila and isinstance(fila["contenido"], dict) else None
 
 
 def traslados_programa_tipos(conn: Connection, cod: str, lado: str, **filtro) -> list[dict]:
@@ -163,7 +196,7 @@ def traslados_programa_contrapartes(conn: Connection, cod: str, lado: str, **fil
     propio, otro = {"destinos": ("cod_programa_origen", "cod_programa_destino"),
                     "origenes": ("cod_programa_destino", "cod_programa_origen")}[lado]
     return _rows(conn, f"""
-        SELECT t.{otro} AS cod_programa, pr.nombre_programa, count(*)::int AS n
+        SELECT t.{otro} AS cod_programa, {_con_sede('pr')} AS nombre_programa, count(*)::int AS n
         FROM programa_traslados t LEFT JOIN programa pr ON pr.cod_programa = t.{otro}
         WHERE t.{propio} = :cod AND {_filtro_traslado('t.')}
         GROUP BY 1, 2 ORDER BY n DESC, 1
@@ -181,7 +214,7 @@ def traslados_programa_anios(conn: Connection, cod: str, **filtro) -> list[dict]
 
 
 def programa_basico(conn: Connection, cod: str) -> dict:
-    fila = _one(conn, "SELECT cod_programa, nombre_programa FROM programa WHERE cod_programa = :c", c=cod)
+    fila = _one(conn, f"SELECT p.cod_programa, {_con_sede('p')} AS nombre_programa FROM programa p WHERE p.cod_programa = :c", c=cod)
     if fila is None:
         raise NoEncontrado("Programa no encontrado.")
     return fila
@@ -245,7 +278,7 @@ def malla_ejemplo(conn: Connection, cod: str | None, semestre_max: int) -> dict:
     if fila is None:
         return {"cod_programa": cod, "nombre_programa": None, "catalogo": None, "semestre_max": semestre_max,
                 "nodos": [], "aristas": []}
-    prog = _one(conn, "SELECT nombre_programa FROM programa WHERE cod_programa = :p", p=fila["cod_programa"])
+    prog = _one(conn, f"SELECT {_con_sede('p')} AS nombre_programa FROM programa p WHERE p.cod_programa = :p", p=fila["cod_programa"])
     nodos = _rows(conn, """
         SELECT codigo_asignatura AS codigo, nombre_asignatura AS nombre, semestre, creditos::float8 AS creditos
         FROM asignatura_malla WHERE cod_programa = :p AND catalogo = :c AND semestre IS NOT NULL AND semestre <= :s

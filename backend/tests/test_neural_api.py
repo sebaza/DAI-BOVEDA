@@ -9,6 +9,7 @@ Access goes through the in-memory adapter, exactly as ``test_auth_gates.py`` doe
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import json
@@ -443,7 +444,13 @@ def _seed_temas():
         {"cod_programa": "P1", "programa": "Programa Uno", "n": 100, "duracion_nominal_sem": 10, "pct_a_tiempo": 0.3,
          "pct_mas_1": 0.96, "pct_mas_2": 0.5},
         {"cod_programa": "P3", "programa": "Programa Tres", "n": 6, "duracion_nominal_sem": 10, "pct_a_tiempo": 0.5,
-         "pct_mas_1": 0.5, "pct_mas_2": 0.5}]}
+         "pct_mas_1": 0.5, "pct_mas_2": 0.5}],
+              "atraso": {"regla": "Años de atraso.", "plazo_oportuna_sem": 2, "n": 106, "sin_duracion": 0, "cohortes": [2015, 2026], "filas": [
+                  {"anios": 0, "observados": 100, "egresados": 30, "hasta_aqui": 30, "pct": 0.3, "pct_acumulado": 0.3, "sin_seguimiento": 6,
+                   "cohortes": [2015, 2025]},
+                  {"anios": 1, "observados": 8, "egresados": 5, "hasta_aqui": 7, "pct": 0.625, "pct_acumulado": 0.875, "sin_seguimiento": 98,
+                   "cohortes": [2015, 2015]}],
+                  "oportuna": {"plazo_sem": 2, "observados": 8, "egresados": 7, "pct": 0.875}}}
     senales = {"tareas": [
         {"tarea": "t1", "k": 1, "modelo": "cb_acad", "n_muestra": 5000,
          "senales": [{"familia": "notas", "etiqueta": "Notas del semestre", "peso_pct": 40.5, "caida_ap": 0.05}]},
@@ -503,7 +510,7 @@ def _cargar_proyeccion(cur):
               "ya_pasado_nominal_mas_2": 40, "horizonte_truncado": 0, "por_cohorte": [
                   {"cohorte": 2025, "k": 4, "modelo": MODELO_PROY_EGRESO, "corte": "202610", "horizonte": "203220", "n": 3000,
                    "nominal": hito, "nominal_mas_2": None}]}
-    umbral = {"n": 4000, "en_umbral": 300, "a_1": 200, "a_2": 7, "lejos": 3493, "nota_p58": True}
+    umbral = {"n": 4000, "en_umbral": 300, "a_1": 200, "a_2": 7, "lejos": 3493, "nota_p58": True, "dispersion": 120, "dispersion_sin_duracion": 3}
     chica = {"n": 8, "esperados": 7.0, "lo": 6.0, "hi": 8.0,
              "por_cohorte": [_entrada(2026, 8, 7.0, 6.0, 8.0, sin_historial_beneficios=2)]}
     docs = [("meta", "Toda la UCN", META_PROYECCION), ("continuidad", "Toda la UCN", continuidad),
@@ -706,6 +713,75 @@ def test_transfer_filters_are_validated(api):
     assert get(api, "/traslados/resumen", anio_desde="abc").status_code == 422
 
 
+@contextlib.contextmanager
+def _facultades_de_traslados(mundo):
+    """Maps the transfer programs to faculties through the same list «Lo que pasó» uses (the meta document of vista_historica)."""
+    extra = [{"codigo": "T100", "nombre": "Programa Origen", "facultad": "Facultad T1"},
+             {"codigo": "T300", "nombre": "Programa Chico", "facultad": "Facultad T1"},
+             {"codigo": "T200", "nombre": "Programa Destino", "facultad": "Facultad T2"},
+             {"codigo": "8643", "nombre": "Ingeniería Civil Plan Común", "facultad": "Facultad Ing"},
+             {"codigo": "8553", "nombre": "Ingeniería Civil Industrial", "facultad": "Facultad Ing"}]
+    meta = {**META_HISTORICO, "programas": PROGRAMAS + extra,
+            "filtros": META_HISTORICO["filtros"] + ["Facultad T1", "Facultad T2", "Facultad Ing"]}
+    mundo.execute(f"UPDATE {T}.vista_historica SET contenido = %s::jsonb WHERE bloque = 'meta'", (json.dumps(meta),))
+    try:
+        yield
+    finally:
+        mundo.execute(f"UPDATE {T}.vista_historica SET contenido = %s::jsonb WHERE bloque = 'meta'", (json.dumps(META_HISTORICO),))
+
+
+def test_transfers_of_a_faculty_count_flows_leaving_or_arriving_once(api, mundo):
+    with _facultades_de_traslados(mundo):
+        j = get(api, "/traslados/resumen", facultad="Facultad T1").json()
+        assert j["filtros"]["facultad"] == "Facultad T1" and j["facultad"] == "Facultad T1"
+        assert j["total"] == 15                                           # 12 leave the faculty, 3 stay inside it (once)
+        tipos = {t["tipo"]: t["n"] for t in j["por_tipo"]}
+        assert tipos["cambio_carrera"] == 12 and tipos["traslado_otro"] == 3 and tipos["eleccion_especialidad"] == 0
+        assert {(f["cod_origen"], f["cod_destino"], f["n"]) for f in j["flujos"]} == {("T100", "T200", 12), ("T100", "T300", 3)}
+        assert {(a["anio"], a["tipo"], a["n"]) for a in j["por_anio"]} == {(2020, "cambio_carrera", 12), (2020, "traslado_otro", 3)}
+        assert {b["cod_programa"] for b in j["balance"]} == {"T100", "T300"}        # balance rows of the faculty's programs only
+        b = j["balance_facultad"]
+        assert b["facultad"] == "Facultad T1"
+        assert (b["ganados_total"], b["perdidos_total"], b["neto_total"]) == (0, 12, -12)
+        assert b["internos"]["n"] == 3 and b["internos"]["pocos_casos"] is True
+        assert [(f["cod_origen"], f["cod_destino"], f["n"]) for f in b["internos"]["flujos"]] == [("T100", "T300", 3)]
+        assert any("salen de la facultad o llegan a ella" in n for n in j["notas"])
+
+
+def test_transfers_of_a_faculty_that_gains_and_one_with_only_internal_moves(api, mundo):
+    with _facultades_de_traslados(mundo):
+        g = get(api, "/traslados/resumen", facultad="Facultad T2").json()
+        assert g["total"] == 12 and {b["cod_programa"] for b in g["balance"]} == {"T200"}
+        assert (g["balance_facultad"]["ganados_total"], g["balance_facultad"]["perdidos_total"],
+                g["balance_facultad"]["neto_total"]) == (12, 0, 12)
+        assert g["balance_facultad"]["internos"] == {"n": 0, "pocos_casos": True, "flujos": []}
+        i = get(api, "/traslados/resumen", facultad="Facultad Ing").json()
+        assert i["total"] == 10 and i["balance_facultad"]["internos"]["n"] == 10 and i["balance_facultad"]["internos"]["pocos_casos"] is False
+        assert (i["balance_facultad"]["ganados_total"], i["balance_facultad"]["perdidos_total"]) == (0, 0)
+        assert (i["balance_facultad"]["ganados_sin_eleccion"], i["balance_facultad"]["neto_sin_eleccion"]) == (0, 0)
+
+
+def test_transfers_of_a_faculty_combine_with_the_other_filters(api, mundo):
+    with _facultades_de_traslados(mundo):
+        j = get(api, "/traslados/resumen", facultad="Facultad T1", tipo="cambio_carrera").json()
+        assert j["total"] == 12 and j["balance_facultad"]["internos"]["n"] == 0 and j["balance_facultad"]["perdidos_total"] == 12
+        j = get(api, "/traslados/resumen", facultad="Facultad T1", anio_desde=2021).json()
+        assert j["total"] == 0 and j["flujos"] == [] and j["balance"] == [] and j["balance_facultad"]["neto_total"] == 0
+
+
+def test_transfers_without_faculty_keep_the_ucn_view(api):
+    j = get(api, "/traslados/resumen").json()
+    assert j["total"] == 25 and j["facultad"] is None and j["balance_facultad"] is None and j["filtros"]["facultad"] is None
+
+
+def test_transfers_faculty_is_validated_against_the_known_list(api, mundo):
+    with _facultades_de_traslados(mundo):
+        assert get(api, "/traslados/resumen", facultad="Facultad Inventada").status_code == 422
+        assert get(api, "/traslados/resumen", facultad="Toda la UCN").status_code == 422      # the whole UCN is no param value
+        assert get(api, "/traslados/resumen", facultad="x" * 200).status_code == 422
+    assert get(api, "/traslados/resumen", facultad="Facultad T1").status_code == 422          # not in the list outside the context
+
+
 def test_transfers_of_one_program(api):
     j = get(api, "/traslados/programa/T100").json()
     assert j["nombre_programa"] == "Programa Origen" and "n_min" not in j
@@ -754,7 +830,7 @@ def test_models_summary_has_no_prediction_or_person_fields(api):
     for prohibido in ("persona_key", "episodio_id", "prediccion", "probabilidad", "y_pred", "rut"):
         assert prohibido not in text.replace("predicciones individuales", "")
     assert set(r.json()) == {"disponible", "generado_en", "aviso", "modelos", "comparaciones", "arquitectura",
-                             "titulares", "notas"}
+                             "titulares", "notas", "comparacion_reentrenamiento"}
 
 
 def test_example_malla_has_courses_and_prerequisites_only(api):
@@ -1070,6 +1146,10 @@ def test_historico_serves_the_new_blocks(api):
     assert [f["codigo"] for f in j["cuellos_botella"]["filas"]] == ["CALC1", "X9"] and j["cuellos_botella"]["filas"][0]["impacto"] == 2400
     assert [f["semestre"] for f in j["semestre_malla"]["filas"]] == [1, 2, 3, 4]
     assert j["tiempo_egreso"]["filas"][0]["pct_a_tiempo"] == pytest.approx(0.3)
+    at = j["tiempo_egreso"]["atraso"]                       # the full distribution of the delay, right-censored, with its small-group mark
+    assert [f["anios"] for f in at["filas"]] == [0, 1] and at["filas"][1]["sin_seguimiento"] == 98 and at["cohortes"] == [2015, 2026]
+    assert at["filas"][0]["pocos_casos"] is False and at["filas"][1]["pocos_casos"] is True
+    assert at["oportuna"]["plazo_sem"] == 2 and at["oportuna"]["pct"] == pytest.approx(0.875) and at["oportuna"]["pocos_casos"] is True
     assert [f["cod_programa"] for f in j["tiempo_egreso"]["filas"]] == ["P1", "P3"]
     assert j["senales"]["tareas"][0]["senales"][0]["peso_pct"] == 40.5 and len(j["senales"]["tareas"]) == 2
     assert j["esperar_semestre"]["comparaciones"][0]["de_cada_10_despues"] == 6.1
@@ -1129,6 +1209,7 @@ def test_proyeccion_serves_four_blocks_with_ranges_and_cut(api):
     assert g["nominal"]["lo"] < g["nominal"]["esperados"] < g["nominal"]["hi"] and g["nominal_mas_2"] is None
     assert g["por_cohorte"][0]["nominal"]["desde"] == "202620"
     assert j["umbral"]["nota_p58"] is True and j["umbral"]["lejos"] == 3493
+    assert j["umbral"]["dispersion"] == 120 and j["umbral"]["dispersion_sin_duracion"] == 3 and j["umbral"]["en_umbral"] == 300
     assert "Art. 46" in " ".join(j["notas"]) and "subregistro" in " ".join(j["notas"])
     assert "predicciones individuales no están habilitadas" in j["aviso"]
 

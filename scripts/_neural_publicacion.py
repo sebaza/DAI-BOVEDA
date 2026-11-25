@@ -120,6 +120,11 @@ def combinaciones(get: Callable[[str], dict]) -> list[str]:
     resumen = get("/neural/traslados/resumen")
     consultas = _consultas_traslados((resumen.get("anios_disponibles") or {}).get("hasta"))
     urls.extend(_con_query("/neural/traslados/resumen", q) for q in consultas)
+    # One summary per faculty (transfers leaving it or arriving at it), crossed with the same variants. The faculties are the
+    # ones of the historic view's hierarchy: the list the API validates ``facultad`` against.
+    facultades = [f["facultad"] for f in get("/neural/historico").get("jerarquia") or [] if f.get("facultad") != _UCN]
+    for fac in facultades:
+        urls.extend(_con_query("/neural/traslados/resumen", [("facultad", _enc(fac)), *q]) for q in consultas)
     con_balance = _sin_repetir([*programas, *(b["cod_programa"] for b in resumen.get("balance") or [])])
     for c in con_balance:
         urls.extend(_con_query(f"/neural/traslados/programa/{_enc(c)}", q) for q in consultas)

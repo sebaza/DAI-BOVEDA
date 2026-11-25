@@ -171,6 +171,7 @@ class FiltrosTraslado(BaseModel):
     anio_hasta: int | None = None
     tipo: str | None = None
     solo_abandono: bool = False
+    facultad: str | None = None
 
 
 class RangoAnios(BaseModel):
@@ -178,7 +179,27 @@ class RangoAnios(BaseModel):
     hasta: int | None = None
 
 
+class InternosFacultad(ConPocosCasos):
+    """Moves between two programs of the same faculty: they are in the summary once and listed apart here."""
+    n: int
+    flujos: list[FlujoTraslado]
+
+
+class BalanceFacultad(BaseModel):
+    """What the faculty gained from other faculties, lost to them, and the net; moves inside it are not in these figures."""
+    facultad: str
+    ganados_total: int
+    perdidos_total: int
+    neto_total: int
+    ganados_sin_eleccion: int
+    perdidos_sin_eleccion: int
+    neto_sin_eleccion: int
+    internos: InternosFacultad
+
+
 class ResumenTraslados(BaseModel):
+    facultad: str | None = None
+    balance_facultad: BalanceFacultad | None = None
     filtros: FiltrosTraslado
     anios_disponibles: RangoAnios
     total: int
@@ -271,6 +292,20 @@ class TitularModelos(BaseModel):
     texto: str
 
 
+class ComparacionReentrenamiento(BaseModel):
+    """One metric of a task before and after a retraining, with its 95 % interval; aggregates only."""
+
+    tarea: str
+    k: int | None = None
+    modelo_antes: str
+    modelo_despues: str
+    metrica: str
+    antes: float | None = None
+    despues: float | None = None
+    ic_lo: float | None = None
+    ic_hi: float | None = None
+
+
 class ResumenModelos(BaseModel):
     disponible: bool
     generado_en: datetime | None = None
@@ -280,6 +315,7 @@ class ResumenModelos(BaseModel):
     arquitectura: list[ParametroModelo]
     titulares: list[TitularModelos]
     notas: list[str]
+    comparacion_reentrenamiento: list[ComparacionReentrenamiento] | None = None     # optional: absent until a retraining is adopted
 
 
 class NodoMallaEjemplo(BaseModel):
@@ -662,6 +698,56 @@ class HistReprobacionPrimerAnio(BaseModel):
     reprobados: int
     evaluados: int
     semestres_contados: int | None = None
+    hasta: str | None = None                   # last period counted («202610»); names the observed period of an incomplete first year
+
+
+class HistFamiliaBasica(BaseModel):
+    """Course failure of one basic-science family in the first year of a cohort: ATTEMPTS (course enrolments), not students."""
+
+    reprobados: int
+    evaluados: int
+
+
+class HistRamosBasicosPrimerAnio(BaseModel):
+    """The first-year failure split by family (mathematics, physics, chemistry); a family without evaluated attempts is ``None``."""
+
+    mat: HistFamiliaBasica | None = None
+    fis: HistFamiliaBasica | None = None
+    qui: HistFamiliaBasica | None = None
+
+
+class HistDepartamentoPrimerAnio(BaseModel):
+    """Course failure of one teaching department (or the folded «Otros departamentos» line, ``cod_depto`` ``None``) within a course type
+    in the first year of a cohort: ATTEMPTS (course enrolments), not students."""
+
+    grupo: str                                 # «profesional», «basicas», «general» or «otras»
+    cod_depto: str | None = None
+    nombre: str
+    reprobados: int
+    evaluados: int
+
+
+class HistRamosPorTipoPrimerAnio(BaseModel):
+    """The first-year failure split by course type relative to the program; a type without evaluated attempts is ``None``.
+    ``departamentos`` lists the departments of each type (aggregates only)."""
+
+    profesional: HistFamiliaBasica | None = None
+    basicas: HistFamiliaBasica | None = None
+    general: HistFamiliaBasica | None = None
+    otras: HistFamiliaBasica | None = None
+    departamentos: list[HistDepartamentoPrimerAnio] = []
+
+
+class HistHabitualALaFecha(BaseModel):
+    """The usual of a cohort still in progress, measured at the same number of semesters since entry (median of the closed cohorts
+    of the program without the selected one); a figure is ``None`` with fewer than 3 closed cohorts."""
+
+    semestres: int
+    n_cerradas: int
+    egresados: float | None = None
+    cambio_programa: float | None = None
+    dejaron_ucn: float | None = None
+    eliminados: float | None = None
 
 
 class HistGeneracionFila(ConPocosCasos):
@@ -675,8 +761,16 @@ class HistGeneracionFila(ConPocosCasos):
     semestres_observados: int
     resultado: HistGeneracionResultado
     siguieron_2do_anio: HistNumDen | None = None
+    retencion_oficial: HistNumDen | None = None      # SIES first-year retention of the cohort for the same filter; ``None`` without a figure
     reprobacion_primer_anio: HistReprobacionPrimerAnio | None = None
     reprobacion_primer_anio_motivo: str | None = None
+    ramos_basicos_primer_anio: HistRamosBasicosPrimerAnio | None = None      # optional: absent in older documents
+    ramos_por_tipo_primer_anio: HistRamosPorTipoPrimerAnio | None = None     # optional: absent in older documents
+    # the same first-year figures over the FIRST semester only: the usual of a cohort whose first year is still incomplete
+    reprobacion_primer_semestre: HistReprobacionPrimerAnio | None = None
+    ramos_basicos_primer_semestre: HistRamosBasicosPrimerAnio | None = None
+    ramos_por_tipo_primer_semestre: HistRamosPorTipoPrimerAnio | None = None
+    habitual_a_la_fecha: HistHabitualALaFecha | None = None                    # only for a cohort in progress
 
 
 class HistGeneraciones(BaseModel):
@@ -772,8 +866,10 @@ class HistCausales(BaseModel):
 
 
 class HistEliminadoAnio(ConPocosCasos):
-    """One calendar year of the section «Por año calendario»: people eliminated that year (each person once), the
-    undergraduate enrollment it is read against, and the year's causales (they add up to ``eliminados``)."""
+    """One calendar year of the section «Por año calendario»: people whose first ACADEMIC elimination falls in that year (each
+    person once), the undergraduate enrollment it is read against, and the year's academic causales (they add up to
+    ``eliminados``). ``volvieron`` is the part of them enrolled again the next year; ``administrativos`` (closures of the
+    administrative kind) and ``otras`` are persons counted apart, never inside the rate."""
 
     _clave_n: ClassVar[str] = "eliminados"
     anio: int
@@ -782,6 +878,10 @@ class HistEliminadoAnio(ConPocosCasos):
     pct: float | None = None
     fuente_matriculados: str | None = None
     causales: list[HistCausalPrograma] = []
+    volvieron: int | None = None
+    administrativos: int = 0
+    administrativos_causales: list[HistCausalPrograma] = []
+    otras: int = 0
     cuadre: HistCuadre | None = None
 
 
@@ -859,8 +959,9 @@ class HistRamoFila(BaseModel):
 class HistRamos(ConModelo):
     desde: str
     hasta: str
-    por_tasa: list[HistRamoFila]
+    por_tasa: list[HistRamoFila]               # only the courses with at least ``minimo_intentos`` evaluated enrolments, by failure percentage
     por_volumen: list[HistRamoFila]
+    minimo_intentos: int | None = None         # optional: absent in older documents
 
 
 class HistEsperadoCifras(BaseModel):
@@ -882,11 +983,20 @@ class HistEsperadoDepto(HistEsperadoCifras):
     depto_desc: str
 
 
+class HistEsperadoTotal(BaseModel):
+    """Every course of the window (not only the listed ones): the overall gap between expected and observed failures."""
+
+    intentos: int
+    observados: int
+    esperados: float
+
+
 class HistEsperadoVentana(BaseModel):
     desde: str
     hasta: str
     ramos: list[HistEsperadoRamo]
     deptos: list[HistEsperadoDepto]
+    total: HistEsperadoTotal | None = None     # optional: absent in older documents
 
 
 class HistEsperado(ConModelo):
@@ -928,6 +1038,7 @@ class HistProgramaCausales(ConPocosCasos):
     programa: str
     total: int
     causales: list[HistCausalPrograma] | None = None
+    aparte: list[HistCausalPrograma] | None = None
 
 
 class HistCausalesAnio(BaseModel):
@@ -961,6 +1072,43 @@ class HistTiempoFila(ConPocosCasos):
     pct_mas_2: float | None = None
 
 
+class HistAtrasoFila(ConPocosCasos):
+    """One year of delay of the right-censored distribution: only the episodes whose follow-up covers that whole year are ``observados``;
+    ``sin_seguimiento`` are the ones that do not live it yet (neither graduated nor "not graduated"). ``pocos_casos`` follows ``observados``."""
+
+    _clave_n: ClassVar[str] = "observados"
+    anios: int
+    observados: int
+    egresados: int
+    hasta_aqui: int
+    pct: float | None = None
+    pct_acumulado: float | None = None
+    sin_seguimiento: int = 0
+    cohortes: list[int] | None = None
+
+
+class HistAtrasoOportuna(ConPocosCasos):
+    """Timely graduation: within the nominal duration plus one year (``plazo_sem`` semesters)."""
+
+    _clave_n: ClassVar[str] = "observados"
+    plazo_sem: int
+    observados: int
+    egresados: int
+    pct: float | None = None
+
+
+class HistAtraso(BaseModel):
+    """The full distribution of the years of delay of EVERY cohort, right-censored (see ``vista_egreso.bloque_atraso``)."""
+
+    regla: str
+    plazo_oportuna_sem: int = 2
+    n: int
+    sin_duracion: int = 0
+    cohortes: list[int] | None = None
+    filas: list[HistAtrasoFila] = []
+    oportuna: HistAtrasoOportuna | None = None
+
+
 class HistTiempo(ConModelo):
     regla_duracion: str
     horizonte_sem: int | None = None
@@ -968,6 +1116,7 @@ class HistTiempo(ConModelo):
     egresados: int | None = None
     sin_duracion: dict[str, int] | None = None
     filas: list[HistTiempoFila]
+    atraso: HistAtraso | None = None
 
 
 class HistSenal(BaseModel):
@@ -1127,6 +1276,9 @@ class ProyUmbral(ConModelo, ConPocosCasos):
     a_2: int | None = None
     lejos: int | None = None
     nota_p58: bool
+    # Descriptive count beside the threshold: current students beyond the nominal duration + 2 years (not a model); absent in an older document.
+    dispersion: int | None = None
+    dispersion_sin_duracion: int | None = None
 
 
 class ProySinProyeccion(BaseModel):

@@ -71,6 +71,23 @@ def test_trayectoria_y_campos_nuevos_se_sirven():
     assert j["primer_semestre"]["sin_ramos"] == 0 and j["semestres"]["filas"][0]["dejan_ucn"] == 7
 
 
+def test_eliminados_academicos_sirven_volvieron_y_lo_que_va_aparte():
+    doc = _documento_antiguo()
+    doc["eliminados"]["por_anio"] = [{
+        "anio": 2024, "eliminados": 500, "matriculados": 11000, "pct": 0.045, "fuente_matriculados": "banner",
+        "causales": [{"grupo": "tercera", "etiqueta": "3.a oportunidad", "n": 500}], "volvieron": 40,
+        "administrativos": 70, "administrativos_causales": [{"grupo": "no_inscribe", "etiqueta": "No inscribe asignaturas", "n": 70}],
+        "otras": 3}]
+    doc["causales_programa"]["anios"] = [{"anio": 2024, "total": 500, "filas": [{
+        "programa": "Uno", "total": 500, "aparte": [{"grupo": "no_inscribe", "etiqueta": "No inscribe asignaturas", "n": 70}]}]}]
+    j = schemas.HistoricoVista.model_validate(doc).model_dump()
+    a = j["eliminados"]["por_anio"][0]
+    assert (a["volvieron"], a["administrativos"], a["otras"]) == (40, 70, 3) and a["administrativos_causales"][0]["n"] == 70
+    assert j["causales_programa"]["anios"][0]["filas"][0]["aparte"][0]["grupo"] == "no_inscribe"
+    antiguo = schemas.HistoricoVista.model_validate(_documento_antiguo()).model_dump()
+    assert antiguo["eliminados"]["por_anio"] == []
+
+
 def test_primer_anio_y_medida_de_semestres_se_sirven():
     doc = _documento_antiguo()
     doc["semestres"]["medida"] = "salida_registrada"
@@ -174,10 +191,72 @@ def test_generaciones_reprobacion_primer_anio_es_opcional_y_conserva_solo_sus_ca
     g["filas"][1]["reprobacion_primer_anio_motivo"] = "pandemia"
     doc["generaciones"] = g
     cerrada, curso = schemas.HistoricoVista.model_validate(doc).model_dump()["generaciones"]["filas"]
-    assert cerrada["reprobacion_primer_anio"] == {"reprobados": 120, "evaluados": 800, "semestres_contados": 2}
+    assert cerrada["reprobacion_primer_anio"] == {"reprobados": 120, "evaluados": 800, "semestres_contados": 2, "hasta": None}
     assert cerrada["reprobacion_primer_anio_motivo"] is None
     assert curso["reprobacion_primer_anio"] is None and curso["reprobacion_primer_anio_motivo"] == "pandemia"
     antiguo = _documento_antiguo()
     antiguo["generaciones"] = _generaciones()
     fila = schemas.HistoricoVista.model_validate(antiguo).model_dump()["generaciones"]["filas"][0]
     assert fila["reprobacion_primer_anio"] is None and fila["reprobacion_primer_anio_motivo"] is None
+
+
+def test_generaciones_retencion_oficial_es_opcional_y_se_conserva():
+    base = _generaciones()
+    assert all(f.get("retencion_oficial") is None for f in schemas.HistGeneraciones.model_validate(base).model_dump()["filas"])   # old document
+    base["filas"][0]["retencion_oficial"] = {"numerador": 33, "denominador": 38}
+    base["filas"][1]["retencion_oficial"] = None
+    filas = schemas.HistGeneraciones.model_validate(base).model_dump()["filas"]
+    assert filas[0]["retencion_oficial"] == {"numerador": 33, "denominador": 38} and filas[1]["retencion_oficial"] is None
+
+
+def test_generaciones_ramos_basicos_primer_anio_es_opcional_y_conserva_solo_sus_campos():
+    g = _generaciones()                                                  # rows without the field (older document) stay valid
+    assert all(f["ramos_basicos_primer_anio"] is None for f in schemas.HistGeneraciones.model_validate(g).model_dump()["filas"])
+    g["filas"][0]["ramos_basicos_primer_anio"] = {
+        "mat": {"reprobados": 30, "evaluados": 120, "persona_key": "x"}, "fis": {"reprobados": 5, "evaluados": 40}, "qui": None,
+        "dama": {"reprobados": 1, "evaluados": 1}}
+    cerrada = schemas.HistGeneraciones.model_validate(g).model_dump()["filas"][0]["ramos_basicos_primer_anio"]
+    assert cerrada == {"mat": {"reprobados": 30, "evaluados": 120}, "fis": {"reprobados": 5, "evaluados": 40}, "qui": None}
+
+
+def test_generaciones_ramos_por_tipo_primer_anio_es_opcional_y_conserva_solo_sus_campos():
+    g = _generaciones()                                                  # rows without the field (older document) stay valid
+    assert all(f["ramos_por_tipo_primer_anio"] is None for f in schemas.HistGeneraciones.model_validate(g).model_dump()["filas"])
+    g["filas"][0]["ramos_por_tipo_primer_anio"] = {
+        "profesional": {"reprobados": 30, "evaluados": 220, "persona_key": "x"}, "basicas": {"reprobados": 40, "evaluados": 120},
+        "general": None, "otras": {"reprobados": 1, "evaluados": 12}, "extra": 1,
+        "departamentos": [{"grupo": "profesional", "cod_depto": "ECIN", "nombre": "Escuela de Ingeniería", "reprobados": 30,
+                           "evaluados": 220, "persona_key": "x"},
+                          {"grupo": "otras", "cod_depto": None, "nombre": "Otros departamentos", "reprobados": 1, "evaluados": 12}]}
+    t = schemas.HistGeneraciones.model_validate(g).model_dump()["filas"][0]["ramos_por_tipo_primer_anio"]
+    assert t == {"profesional": {"reprobados": 30, "evaluados": 220}, "basicas": {"reprobados": 40, "evaluados": 120}, "general": None,
+                 "otras": {"reprobados": 1, "evaluados": 12},
+                 "departamentos": [{"grupo": "profesional", "cod_depto": "ECIN", "nombre": "Escuela de Ingeniería", "reprobados": 30,
+                                    "evaluados": 220},
+                                   {"grupo": "otras", "cod_depto": None, "nombre": "Otros departamentos", "reprobados": 1, "evaluados": 12}]}
+
+
+def test_resumen_modelos_comparacion_reentrenamiento_es_opcional_y_conserva_solo_sus_campos():
+    base = {"disponible": True, "generado_en": None, "aviso": "a", "modelos": [], "comparaciones": [], "arquitectura": [],
+            "titulares": [], "notas": []}
+    assert schemas.ResumenModelos.model_validate(base).model_dump()["comparacion_reentrenamiento"] is None
+    fila = {"tarea": "t1", "k": 1, "modelo_antes": "gru_seq", "modelo_despues": "gru_seq", "metrica": "ap", "antes": 0.34,
+            "despues": 0.36, "ic_lo": 0.31, "ic_hi": 0.41, "persona_key": "x"}
+    j = schemas.ResumenModelos.model_validate({**base, "comparacion_reentrenamiento": [fila]}).model_dump()
+    assert j["comparacion_reentrenamiento"] == [{k: v for k, v in fila.items() if k != "persona_key"}]
+
+
+def test_generaciones_primer_semestre_y_habitual_a_la_fecha_son_opcionales_y_conservan_solo_sus_campos():
+    g = _generaciones()
+    g["filas"][0]["reprobacion_primer_anio"] = {"reprobados": 3, "evaluados": 30, "semestres_contados": 1, "hasta": "202610", "rut": "1-9"}
+    g["filas"][0]["reprobacion_primer_semestre"] = {"reprobados": 3, "evaluados": 30, "semestres_contados": 1, "hasta": "202610"}
+    g["filas"][0]["ramos_por_tipo_primer_semestre"] = {"basicas": {"reprobados": 1, "evaluados": 4}, "departamentos": []}
+    g["filas"][0]["habitual_a_la_fecha"] = {"semestres": 1, "n_cerradas": 5, "eliminados": 0.02, "egresados": None, "nip": 1}
+    doc = _documento_antiguo()
+    doc["generaciones"] = g
+    f0, f1 = schemas.HistoricoVista.model_validate(doc).model_dump()["generaciones"]["filas"]
+    assert f0["reprobacion_primer_anio"]["hasta"] == "202610" and "rut" not in f0["reprobacion_primer_anio"]
+    assert f0["reprobacion_primer_semestre"]["evaluados"] == 30
+    assert f0["ramos_por_tipo_primer_semestre"]["basicas"] == {"reprobados": 1, "evaluados": 4}
+    assert f0["habitual_a_la_fecha"] == {"semestres": 1, "n_cerradas": 5, "egresados": None, "cambio_programa": None, "dejaron_ucn": None, "eliminados": 0.02}
+    assert f1["habitual_a_la_fecha"] is None and f1["reprobacion_primer_semestre"] is None

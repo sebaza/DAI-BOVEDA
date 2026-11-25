@@ -46,11 +46,19 @@ def _falso_get(vistas_por_tarea=None, hasta=2026):
 def test_combinaciones_traslados():
     urls = combinaciones(_falso_get())
     resumen = [u for u in urls if u.startswith("/neural/traslados/resumen")]
-    assert len(resumen) == 42 and len(set(resumen)) == 42
+    assert len(resumen) == 42 * 2 and len(set(resumen)) == 42 * 2      # the UCN summary plus the one faculty of the fake hierarchy
     assert any("anio_desde=2017" in u for u in resumen)
     assert any("anio_desde=2022" in u for u in resumen)
     assert not any("anio_hasta" in u for u in urls)
     assert "/neural/traslados/resumen" in resumen
+    assert len([u for u in resumen if "facultad=" not in u]) == 42
+    # The faculty summaries: one per faculty of the hierarchy (never «Toda la UCN»), crossed with the same 42 variants.
+    por_facultad = [u for u in resumen if "facultad=" in u]
+    assert len(por_facultad) == 42 and len(set(por_facultad)) == 42
+    assert "/neural/traslados/resumen?facultad=Escuela%20de%20Ingenier%C3%ADa" in por_facultad
+    assert ("/neural/traslados/resumen?facultad=Escuela%20de%20Ingenier%C3%ADa&anio_desde=2022&tipo=cambio_carrera&solo_abandono=true"
+            in por_facultad)
+    assert not any("Toda" in u for u in por_facultad)
     programa = [u for u in urls if u.startswith("/neural/traslados/programa/")]
     assert len(programa) == 3 * 42 and len(set(programa)) == 3 * 42
     assert "/neural/traslados/programa/9999?anio_desde=2022&tipo=cambio_carrera&solo_abandono=true" in programa
