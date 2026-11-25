@@ -576,7 +576,7 @@ function ContenidoPrograma({ d, onCerrar, compacto }: { d: TrasladosPrograma; on
 function TiposLista({ titulo, filas }: { titulo: string; filas: { tipo: TipoTraslado; etiqueta: string; n: number; pocos_casos: boolean }[] }) {
   return (
     <div className="rounded-md border border-[var(--boveda-linea)] p-3">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">{titulo}</p>
+      <p className="mb-2 text-xs font-medium text-slate-400">{titulo}</p>
       <ul className="space-y-1 text-sm">
         {filas.map((f) => (
           <li key={f.tipo} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5">
@@ -594,7 +594,7 @@ function Contrapartes({ titulo, filas, vacio }: { titulo: string; filas: { cod_p
   const mostradas = todas ? filas : filas.slice(0, 10);
   return (
     <div className="rounded-md border border-[var(--boveda-linea)] p-3">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">{titulo} ({entero(filas.length)})</p>
+      <p className="mb-2 text-xs font-medium text-slate-400">{titulo} ({entero(filas.length)})</p>
       {filas.length === 0 ? (
         <p className="text-xs text-[var(--portal-muted)]">{vacio}</p>
       ) : (

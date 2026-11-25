@@ -37,11 +37,11 @@ export function opcionUmbral(filas: readonly FilaUmbral[], ancho: number): Opcio
     },
     xAxis: { type: "value", show: false, max: max * 1.18 },
     yAxis: { type: "category", data: filas.map((f) => f.etiqueta), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: Math.round(Math.min(150, Math.max(84, ancho * 0.36))), overflow: "break" } },
+      axisLabel: { fontSize: 13, width: Math.round(Math.min(150, Math.max(84, ancho * 0.36))), overflow: "break" } },
     series: [{
       type: "bar", barMaxWidth: 18, itemStyle: { color: COLOR_UMBRAL, borderRadius: [0, 2, 2, 0] },
       data: filas.map((f) => ({ value: f.valor, itemStyle: { opacity: f.pocos ? OPACIDAD_POCOS : 1 } })),
-      label: { show: true, position: "right", color: PALETA.muted, fontSize: 11,
+      label: { show: true, position: "right", color: PALETA.muted, fontSize: 13,
         formatter: (p: { dataIndex: number }) => { const v = filas[p.dataIndex]?.valor; return v == null ? "—" : ent(v); } },
     }],
   };
@@ -77,9 +77,9 @@ export function opcionRangos(filas: readonly FilaRango[], ancho: number, color: 
         return l.join("<br/>");
       },
     },
-    xAxis: { type: "value", min: 0, max: maxX, splitNumber: angosto ? 3 : 5, axisLabel: { formatter: (v: number) => pc(v, 0), hideOverlap: true, fontSize: angosto ? 10 : 11 }, name: ejeX, nameLocation: "middle", nameGap: 24 },
+    xAxis: { type: "value", min: 0, max: maxX, splitNumber: angosto ? 3 : 5, axisLabel: { formatter: (v: number) => pc(v, 0), hideOverlap: true, fontSize: 13 }, name: ejeX, nameLocation: "middle", nameGap: 24 },
     yAxis: { type: "category", data: filas.map((f) => f.etiqueta), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: Math.round(Math.min(170, Math.max(90, ancho * 0.38))), overflow: "break" } },
+      axisLabel: { fontSize: 13, width: Math.round(Math.min(170, Math.max(90, ancho * 0.38))), overflow: "break" } },
     series: [
       { name: "base", type: "bar", stack: "rango", silent: true, tooltip: { show: false }, itemStyle: { color: "transparent" },
         data: filas.map((f) => div(f, f.lo)) },
@@ -87,7 +87,7 @@ export function opcionRangos(filas: readonly FilaRango[], ancho: number, color: 
         data: filas.map((f) => ({ value: Math.max(0, div(f, f.hi) - div(f, f.lo)), itemStyle: { opacity: f.pocos ? 0.4 * OPACIDAD_POCOS : 0.4 } })) },
       { name: "central", type: "scatter", symbolSize: 9, itemStyle: { color }, z: 5,
         data: filas.map((f) => ({ value: [div(f, f.esperados), f.etiqueta], itemStyle: { opacity: f.pocos ? OPACIDAD_POCOS : 1 } })),
-        label: { show: true, position: "top", color: PALETA.muted, fontSize: 11,
+        label: { show: true, position: "top", color: PALETA.muted, fontSize: 13,
           formatter: (p: { dataIndex: number }) => { const f = filas[p.dataIndex]; return f ? pc(div(f, f.esperados), 0) : ""; } } },
     ],
   };

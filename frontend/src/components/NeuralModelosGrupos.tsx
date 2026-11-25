@@ -159,7 +159,7 @@ function Cuerpo({
                 <th key={c.col} scope="col" className={`${TH} ${c.derecha ? "text-right" : ""}`}
                   aria-sort={orden.col === c.col ? (orden.asc ? "ascending" : "descending") : "none"}>
                   <button type="button" onClick={() => alternar(c.col)}
-                    className="inline-flex items-center gap-1 uppercase tracking-wider hover:text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
+                    className="inline-flex items-center gap-1 hover:text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
                     {c.label}<span aria-hidden="true">{orden.col === c.col ? (orden.asc ? "▲" : "▼") : ""}</span>
                   </button>
                 </th>

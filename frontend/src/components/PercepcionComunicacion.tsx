@@ -45,7 +45,7 @@ function Rasgo({ f, escala }: { f: CaracteristicaComunicacion; escala: number })
         </span>
         {f.solido ? (
           <span
-            className="rounded border border-[var(--ucn-azul-borde)] bg-[var(--ucn-azul-suave)] px-1.5 py-0.5 text-xs uppercase tracking-wide text-dato-favorable"
+            className="rounded border border-[var(--ucn-azul-borde)] bg-[var(--ucn-azul-suave)] px-1.5 py-0.5 text-xs text-dato-favorable"
             title="Supera las dos pruebas: el efecto crudo supera su margen de error Y se sostiene comparando cada cuenta consigo misma."
           >
             sólido

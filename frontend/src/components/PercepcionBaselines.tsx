@@ -118,7 +118,7 @@ export function PercepcionBaselines() {
                 justo la clase de número que sostiene un proyecto que no va a ningún
                 lado. Ver INFORME_PLAN_SIMULACION_PERCEPCION_20260824.md §0. */}
             <div className="rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
-              <p className="text-xs uppercase tracking-wide text-slate-500">
+              <p className="text-xs text-slate-500">
                 Ruido del propio dato
               </p>
               <p className="text-xl font-semibold" style={{ color: COLOR_POS }}>
@@ -132,7 +132,7 @@ export function PercepcionBaselines() {
               </p>
             </div>
             <div className="rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
-              <p className="text-xs uppercase tracking-wide text-slate-500">
+              <p className="text-xs text-slate-500">
                 Sin modelo, usando el promedio
               </p>
               <p className="text-xl font-semibold" style={{ color: COLOR_NEG }}>

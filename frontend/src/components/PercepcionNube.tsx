@@ -204,7 +204,7 @@ function Palabra({
             className="ml-0.5 align-super font-normal tabular-nums opacity-70"
             /* Ligado al tamaño de la palabra pero con piso legible: si escalara
                libre, en las palabras chicas sería ilegible. */
-            style={{ fontSize: `${Math.max(9, tam * 0.34)}px` }}
+            style={{ fontSize: `${Math.max(13, tam * 0.34)}px` }}
           >
             {p.n}
           </sub>
@@ -613,7 +613,7 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
                     className="h-2 w-2 shrink-0 rounded-full"
                     style={{ background: COLOR_TEMA[b.tema] ?? COLOR_NEU }}
                   />
-                  <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  <span className="text-xs font-medium text-slate-400">
                     {b.etiqueta}
                   </span>
                   <span className="text-xs tabular-nums text-slate-500">
@@ -673,7 +673,7 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
                       className="h-2 w-2 shrink-0 rounded-full"
                       style={{ background: COLOR_TEMA[b.tema] ?? COLOR_NEU }}
                     />
-                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    <span className="text-xs font-medium text-slate-400">
                       {b.etiqueta}
                     </span>
                     <span className="text-xs tabular-nums text-slate-500">

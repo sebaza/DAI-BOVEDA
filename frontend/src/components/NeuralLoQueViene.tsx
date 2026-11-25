@@ -308,7 +308,7 @@ function ContenidoEliminacion({ b }: { b: ProyEliminacion }) {
             {b.pocos_casos ? <div className="mt-1"><PocosCasos /></div> : null}
           </Clave>
           <div className="rounded-md border border-[var(--boveda-linea)] p-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">{t.observado}</p>
+            <p className="text-xs font-medium text-slate-400">{t.observado}</p>
             <p className="mt-1 text-2xl font-bold leading-8 text-[var(--portal-fg)]">{b.observados_hasta_hoy == null ? "—" : entero(b.observados_hasta_hoy)}</p>
             <p className="text-sm leading-6 text-[var(--portal-muted)]">
               {b.observados_hasta_hoy == null ? TX.sinCifra : llenar(t.observadoTexto, { periodo: periodoLegible(b.periodo_observado) })}

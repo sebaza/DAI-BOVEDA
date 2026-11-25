@@ -33,7 +33,7 @@ function Compartimento({ modulo, mostrarRol }: { modulo: ModuloAcceso; mostrarRo
       <div className="boveda-baul-interno">
         <ModuloIcono id={modulo.id} />
         <div className="min-w-0 text-center">
-          <p className="boveda-kicker">Compartimento</p>
+          <p className="text-sm font-medium text-[var(--portal-muted)]">Compartimento</p>
           <h2 className="portal-title mt-1 text-xl font-bold text-[var(--portal-fg)]">{modulo.nombre}</h2>
         </div>
         <p className="mt-3 text-center text-sm text-[var(--portal-muted)]">
@@ -73,7 +73,7 @@ export function Recibidor({ usuario, modulos: modulosSinSesion = [], onCerrarSes
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 md:px-6 md:py-14">
         <div className="flex flex-col items-center text-center">
           <BovedaEmblema size={64} />
-          <p className="boveda-kicker mt-5">Recibidor</p>
+          <p className="mt-5 text-sm font-medium text-[var(--portal-muted)]">Recibidor</p>
           <h1 className="portal-title mt-2 max-w-full break-words text-3xl font-bold text-[var(--portal-fg)] md:text-4xl">
             {saludo}
           </h1>

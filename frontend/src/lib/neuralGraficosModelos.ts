@@ -1,7 +1,7 @@
 // Opciones de ECharts y utilidades de la vista «Modelos» (funciones puras). Solo métricas agregadas de benchmarks.
 import type { ComparacionModelos, ModeloResultado, ParametroModelo, TareaModelo } from "./neural";
 import { esc } from "./neuralGraficos";
-import { PALETA } from "./paleta";
+import { PALETA, SUPERFICIE } from "./paleta";
 
 const coma = (v: number, dec = 3) => v.toLocaleString("es-CL", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 
@@ -120,7 +120,7 @@ export function opcionEscalera(
     },
     yAxis: {
       type: "category", data: nombres, inverse: true, axisTick: { show: false },
-      axisLabel: angosto ? { fontSize: 10, width: anchoEtiqueta, overflow: "break", lineHeight: 12 } : { fontSize: 11, width: anchoEtiqueta, overflow: "truncate" },
+      axisLabel: angosto ? { fontSize: 13, width: anchoEtiqueta, overflow: "break", lineHeight: 16 } : { fontSize: 13, width: anchoEtiqueta, overflow: "truncate" },
     },
     series: [{
       type: "custom", data, encode: { x: [1, 2, 3], y: 0 },
@@ -136,7 +136,7 @@ export function opcionEscalera(
             { type: "line", shape: { x1: lo[0], y1: lo[1], x2: hi[0], y2: hi[1] }, style: { stroke: color, lineWidth: 2 } },
             { type: "line", shape: { x1: lo[0], y1: lo[1] - 5, x2: lo[0], y2: lo[1] + 5 }, style: { stroke: color, lineWidth: 2 } },
             { type: "line", shape: { x1: hi[0], y1: hi[1] - 5, x2: hi[0], y2: hi[1] + 5 }, style: { stroke: color, lineWidth: 2 } },
-            { type: "circle", shape: { cx: pt[0], cy: pt[1], r: 5 }, style: { fill: color, stroke: "#121314", lineWidth: 1 } },
+            { type: "circle", shape: { cx: pt[0], cy: pt[1], r: 5 }, style: { fill: color, stroke: SUPERFICIE, lineWidth: 1 } },
           ],
         };
       },

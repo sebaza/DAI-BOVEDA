@@ -561,7 +561,7 @@ function lineOption(
       max: fechas[fechas.length - 1],
       // `hideOverlap` deja solo las etiquetas que entran sin pisarse; con eje
       // temporal ECharts además elige cortes redondos (meses, años) por su cuenta.
-      axisLabel: { fontSize: 12, hideOverlap: true },
+      axisLabel: { fontSize: 13, hideOverlap: true },
     },
     // 0-100 FIJO a propósito. Un eje automático haría que ±3 puntos de ruido de
     // muestreo llenaran la pantalla y parecieran un derrumbe; además dejaría la línea
@@ -626,8 +626,8 @@ function lineOption(
           show: true,
           formatter: (params: { data?: { label?: string } }) => params.data?.label ?? "",
           color: PALETA.panel,
-          fontSize: 12,
-          fontWeight: 800,
+          fontSize: 13,
+          fontWeight: 700,
         },
         z: 13,
         tooltip: { show: false },
@@ -704,7 +704,7 @@ function FiltroSelect({
     // `min-w-0` en el label además del select: sin él, el ancho intrínseco del
     // contenido gana igual dentro de un grid y el control vuelve a desbordarse.
     <label className="flex min-w-0 flex-col gap-1.5">
-      <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+      <span className="text-xs font-medium text-slate-500">{label}</span>
       <select value={value} onChange={(e) => onChange(e.target.value)} className={SELECT}>
         {children}
       </select>
@@ -1427,7 +1427,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
             {/* La escala dibujada es la pieza que más ayuda: convierte un rango
                 abstracto en algo que se mira una vez y queda entendido. */}
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <p className="text-xs font-medium text-slate-500">
                 El número va de 0 a 100
               </p>
               <div className="mt-2 h-2 rounded-full bg-gradient-to-r from-[var(--dato-adverso)] via-slate-500/50 to-[var(--dato-favorable)]" />
@@ -1449,7 +1449,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
 
             <div className="grid gap-5 md:grid-cols-2">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <p className="text-xs font-medium text-slate-500">
                   Lo que importa es el cambio
                 </p>
                 <p className="mt-1">
@@ -1460,7 +1460,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
                 </p>
               </div>
               <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <p className="text-xs font-medium text-slate-500">
                   De dónde sale
                 </p>
                 <p className="mt-1">
@@ -1473,7 +1473,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
             </div>
 
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <p className="text-xs font-medium text-slate-500">
                 Para qué no sirve
               </p>
               <p className="mt-1">
@@ -1490,7 +1490,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
             </div>
 
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <p className="text-xs font-medium text-slate-500">
                 Por dónde empezar
               </p>
               <ul className="mt-1 grid gap-1 sm:grid-cols-2">
@@ -1611,7 +1611,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
             {/* Both sliders affect every tab; Alertas ignores recency on purpose and says so. */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Peso por likes</span>
+                <span className="text-xs font-medium text-slate-500">Peso por likes</span>
                 <span className="text-sm font-semibold tabular-nums text-slate-100">{Math.round(filtro.pesoLikes * 100)}%</span>
               </div>
               <input
@@ -1631,7 +1631,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
             </div>
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Recencia (vida del comentario)</span>
+                <span className="text-xs font-medium text-slate-500">Recencia (vida del comentario)</span>
                 <span className="text-sm font-semibold tabular-nums text-slate-100">
                   {filtro.vidaMedia === 0 ? "sin decaimiento" : `${filtro.vidaMedia} d`}
                 </span>
@@ -1851,7 +1851,7 @@ python -m percepcion.cli agregar`}
                       para ubicar un episodio corto. El automático sigue siendo el
                       default. */}
                   <label className="flex items-center gap-1.5">
-                    <span className="text-xs uppercase tracking-wider text-slate-500">
+                    <span className="text-xs text-slate-500">
                       Agregación
                     </span>
                     <select
@@ -1930,7 +1930,7 @@ python -m percepcion.cli agregar`}
                   vez — y sobre todo para que «ver la serie sin nada» sea un clic y no
                   seis. */}
               <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/5 pt-2.5">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-medium text-slate-500">
                   Vista
                 </span>
                 {PRESETS.map((p) => {
@@ -1958,7 +1958,7 @@ python -m percepcion.cli agregar`}
               </div>
 
               <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                <span className="text-xs font-medium text-slate-500">
                   Marcas
                 </span>
                 {categoriasEnVentana.length === 0 ? (
@@ -2010,7 +2010,7 @@ python -m percepcion.cli agregar`}
               {!MODO_PAGES && abmAbierto ? (
                 <div className="mt-3 rounded-xl border border-white/10 bg-white/[0.02] p-3">
                   <div className="mb-2 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+                    <span className="text-xs font-medium text-slate-400">
                       {evtEdit ? `Editando: ${evtEdit.nombre}` : "Nueva marca de contexto"}
                     </span>
                     {evtEdit ? (
@@ -2155,7 +2155,7 @@ python -m percepcion.cli agregar`}
                     className="rounded border px-3 py-1 text-sm font-semibold transition"
                     style={activo
                       ? { background: col + "22", color: col, borderColor: col + "55" }
-                      : { background: PALETA.linea, color: PALETA.muted, borderColor: PALETA.lineaFuerte }}
+                      : { background: "rgba(255,255,255,0.04)", color: PALETA.muted, borderColor: PALETA.lineaFuerte }}
                   >
                     {chip.label}
                   </button>
@@ -2176,7 +2176,7 @@ python -m percepcion.cli agregar`}
             {/* Filtro por FECHA (día puntual o rango). Sincronizado con el clic en el
                 gráfico de evolución: ambos escriben fechaDesde/fechaHasta. */}
             <div className="mb-3 flex flex-wrap items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Fecha global</span>
+              <span className="text-xs font-medium text-slate-500">Fecha global</span>
               <label className="flex items-center gap-1.5 text-sm text-slate-400">
                 Desde
                 <input

@@ -2,7 +2,7 @@
 // Los datos ya vienen agregados y completos (los grupos de menos de 10 personas traen pocos_casos); aquí no se recalcula nada.
 import type { BalancePrograma, BalanceAnio, FlujoTraslado, TipoTraslado } from "./neural";
 import { OPACIDAD_POCOS, datoPocos, esc, marcaPocos } from "./neuralGraficos";
-import { PALETA } from "./paleta";
+import { PALETA, SUPERFICIE } from "./paleta";
 
 const nf = (v: number) => v.toLocaleString("es-CL");
 
@@ -89,7 +89,7 @@ export function opcionSankey(flujos: readonly FlujoTraslado[], ancho = 0): Dispo
     series: [{
       type: "sankey", data, links, left: 8, right: anchoEtiqueta + 14, top: 8, bottom: 8, nodeGap: 10, nodeWidth: angosto ? 10 : 14,
       draggable: false, emphasis: { focus: "adjacency" },
-      label: { color: PALETA.fg, fontSize: angosto ? 10 : 11, width: anchoEtiqueta, overflow: "truncate", ellipsis: "…" },
+      label: { color: PALETA.fg, fontSize: 13, width: anchoEtiqueta, overflow: "truncate", ellipsis: "…" },
       lineStyle: { curveness: 0.5 },
     }],
   };
@@ -134,12 +134,12 @@ export function opcionBalance(filas: readonly BalancePrograma[], sinEleccion: bo
       },
     },
     xAxis: { type: "value", axisLabel: { formatter: (v: number) => nf(Math.abs(v)) }, splitLine: { lineStyle: { color: PALETA.linea } } },
-    yAxis: { type: "category", data: nombres, inverse: true, axisLabel: { fontSize: 11, width: 150, overflow: "truncate" } },
+    yAxis: { type: "category", data: nombres, inverse: true, axisLabel: { fontSize: 13, width: 150, overflow: "truncate" } },
     series: [
       { name: "Ganados", type: "bar", stack: "flujo", data: conDato.map(({ v }) => v.ganados), itemStyle: { color: PALETA.azul }, barMaxWidth: 16 },
       { name: "Perdidos", type: "bar", stack: "flujo", data: conDato.map(({ v }) => -v.perdidos), itemStyle: { color: PALETA.adverso }, barMaxWidth: 16 },
       {
-        name: "Neto", type: "scatter", symbol: "diamond", symbolSize: 10, z: 5, itemStyle: { color: PALETA.serie3, borderColor: "#121314", borderWidth: 1 },
+        name: "Neto", type: "scatter", symbol: "diamond", symbolSize: 10, z: 5, itemStyle: { color: PALETA.serie3, borderColor: SUPERFICIE, borderWidth: 1 },
         data: conDato.map(({ v }, i) => [v.neto, i]),
       },
     ],

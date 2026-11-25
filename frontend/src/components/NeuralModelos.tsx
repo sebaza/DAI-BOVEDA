@@ -96,7 +96,7 @@ function Explicacion({ mira, predice, aprende }: { mira: ReactNode; predice: Rea
     <dl className="grid gap-3 md:grid-cols-3">
       {[["Qué mira", mira], ["Qué predice", predice], ["Cómo aprende", aprende]].map(([titulo, texto]) => (
         <div key={titulo as string} className="rounded-md border border-[var(--boveda-linea)] p-3">
-          <dt className="text-xs font-semibold uppercase tracking-wider text-slate-400">{titulo as string}</dt>
+          <dt className="text-xs font-medium text-slate-400">{titulo as string}</dt>
           <dd className="mt-1 text-sm leading-6 text-[var(--portal-fg)]">{texto as ReactNode}</dd>
         </div>
       ))}
@@ -109,7 +109,7 @@ function Tamanos({ filas }: { filas: { etiqueta: string; valor: string; detalle?
   if (validas.length === 0) return null;
   return (
     <div>
-      <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">Tamaños (tomados del código y de la configuración registrada)</p>
+      <p className="mb-2 text-xs font-medium text-slate-400">Tamaños (tomados del código y de la configuración registrada)</p>
       <dl className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         {validas.map((f) => (
           <div key={f.etiqueta} className="rounded-md border border-white/10 bg-white/[0.02] px-3 py-2">

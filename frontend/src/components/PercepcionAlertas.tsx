@@ -334,7 +334,7 @@ function ChipNivel({ a }: { a: AnomaliaItem }) {
   return (
     <span className="flex flex-col gap-0.5" title={ayuda}>
       <span
-        className="w-fit rounded px-2 py-0.5 text-xs font-semibold uppercase tracking-wide"
+        className="w-fit rounded px-2 py-0.5 text-xs font-medium"
         style={{
           color: esAlerta ? COLOR_NEG : COLOR_COPPER,
           background: esAlerta ? `${COLOR_NEG}1f` : `${COLOR_COPPER}1f`,
@@ -424,7 +424,7 @@ function SemanasAnomalas({
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr className="text-left text-xs text-slate-500">
                 <th className="py-1 pr-4">Quincena</th>
                 <th className="py-1 pr-4">Nivel</th>
                 <th className="py-1 pr-4">Severidad</th>

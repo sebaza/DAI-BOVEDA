@@ -68,7 +68,7 @@ export function NeuralResumenGeneracion({ hist, proy, opciones, valor, onValor }
       <Titulo sub={TX.sub}>{TX.titulo}</Titulo>
       <p className="-mt-2 mb-3 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.notaCifras}</p>
       <div className="mb-4 w-full sm:w-64">
-        <label htmlFor="neural-coh-sel" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">{TX.selector}</label>
+        <label htmlFor="neural-coh-sel" className="mb-1 block text-xs font-medium text-slate-400">{TX.selector}</label>
         <select id="neural-coh-sel" className={`${SELECT} min-h-11`} value={valor} onChange={(e) => onValor(e.target.value)}>
           <option value={TODAS}>{TX.todas}</option>
           {opciones.map((c) => <option key={c} value={c}>{llenar(TX.opcion, { cohorte: c })}</option>)}

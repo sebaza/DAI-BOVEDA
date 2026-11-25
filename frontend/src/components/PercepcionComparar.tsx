@@ -72,7 +72,7 @@ function opcionAreas(areas: SintesisArea[], minimo: number): Record<string, unkn
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
     grid: { left: 8, right: 34, top: 10, bottom: 10, containLabel: true },
     xAxis: { type: "value", min: 0, max: 100 },
-    yAxis: { type: "category", data: orden.map((a) => a.nombre), axisLabel: { fontSize: 12 } },
+    yAxis: { type: "category", data: orden.map((a) => a.nombre), axisLabel: { fontSize: 13 } },
     series: [
       {
         type: "bar",
@@ -100,7 +100,7 @@ function opcionAreas(areas: SintesisArea[], minimo: number): Record<string, unkn
         style: {
           text: `atenuadas: menos de ${minimo} comentarios`,
           fill: PALETA.subtle,
-          fontSize: 12,
+          fontSize: 13,
         },
       },
     ],
@@ -126,7 +126,7 @@ function opcionTemas(temas: SintesisTema[]): Record<string, unknown> | null {
     legend: { top: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: PALETA.muted } },
     grid: { left: 8, right: 16, top: 28, bottom: 8, containLabel: true },
     xAxis: { type: "value" },
-    yAxis: { type: "category", data: orden.map((t) => t.etiqueta), axisLabel: { fontSize: 12 } },
+    yAxis: { type: "category", data: orden.map((t) => t.etiqueta), axisLabel: { fontSize: 13 } },
     series: [
       serie("n_pos", COLOR_POS, "Positivo"),
       serie("n_neu", COLOR_NEU, "Neutral"),
@@ -172,7 +172,7 @@ function Palabras({ palabras }: { palabras: PalabraDestacada[] }) {
             className="rounded border px-2 py-0.5 text-xs"
             style={{
               borderColor: cargada ? `${COLOR_NEG}55` : PALETA.lineaFuerte,
-              background: cargada ? `${COLOR_NEG}14` : PALETA.linea,
+              background: cargada ? `${COLOR_NEG}14` : "rgba(255,255,255,0.04)",
               color: cargada ? COLOR_NEG : PALETA.muted,
             }}
             title={`${p.n} comentarios · ${p.n_pos} positivos, ${p.n_neu} neutrales, ${p.n_neg} negativos (${p.pct_neg}% negativo)`}
@@ -528,7 +528,7 @@ export function PercepcionComparar({
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-left text-xs uppercase tracking-wide text-slate-500">
+                  <tr className="text-left text-xs text-slate-500">
                     <th className="py-1 pr-4">Área</th>
                     <th className="py-1 pr-4">Comentarios</th>
                     {/* La confianza va ANTES del índice a propósito: se lee

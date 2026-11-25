@@ -88,7 +88,7 @@ function ComoFueCambiando({ meses }: { meses: MesSerie[] }) {
   return (
     <div className="mt-4 border-t border-white/5 pt-3">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+        <span className="text-xs font-medium text-slate-400">
           Cómo fue cambiando
         </span>
         <span className="text-sm text-slate-500">
@@ -593,7 +593,7 @@ export function PercepcionResumen({
       {/* Titular: el estado general en una línea. */}
       <div className={CARD}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">
+          <span className="text-xs font-medium text-slate-400">
             Percepción del período
           </span>
           <RotuloMetodo vidaMedia={filtro.vidaMedia} />

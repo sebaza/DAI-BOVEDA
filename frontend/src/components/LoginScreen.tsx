@@ -142,10 +142,9 @@ export function LoginScreen({ aviso, onAuthenticated }: LoginScreenProps) {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
       <div className="boveda-madera w-full max-w-md overflow-hidden">
-        <div className="boveda-banda h-7" aria-hidden="true" />
         <div className="p-6 md:p-8">
         <BovedaEmblema size={56} />
-        <p className="boveda-kicker mt-4">Acceso restringido</p>
+        <p className="mt-4 text-sm font-medium text-[var(--portal-muted)]">Acceso restringido</p>
         <h1 className="portal-title mt-2 text-3xl font-bold text-[var(--portal-fg)]">Bóveda DAI</h1>
         <p className="mt-3 text-sm text-[var(--portal-muted)]">
           Bóveda de la Dirección de Análisis Institucional, reservada a la dirección universitaria. Contiene comentarios
@@ -154,12 +153,12 @@ export function LoginScreen({ aviso, onAuthenticated }: LoginScreenProps) {
 
         <div className="mt-6 flex flex-col gap-4">
           {errorConfig ? (
-            <div className="flex flex-col gap-3 rounded-md border border-dashed border-[color-mix(in_srgb,var(--boveda-laton)_25%,transparent)] p-4 text-sm text-[var(--portal-muted)]">
+            <div className="flex flex-col gap-3 rounded-md border border-dashed border-[var(--portal-line)] p-4 text-sm text-[var(--portal-muted)]">
               <span>No se pudo leer la configuración de acceso. Revisa que el servidor esté en marcha.</span>
               <button
                 type="button"
                 onClick={() => setReintento((n) => n + 1)}
-                className="self-start rounded border border-[color-mix(in_srgb,var(--boveda-laton)_25%,transparent)] bg-white/[0.06] px-4 py-2 text-sm font-semibold text-[var(--portal-fg)] transition hover:bg-white/[0.12]"
+                className="self-start rounded border border-[var(--portal-line)] bg-white/[0.06] px-4 py-2 text-sm font-semibold text-[var(--portal-fg)] transition hover:bg-white/[0.12]"
               >
                 Reintentar conexión
               </button>
@@ -180,7 +179,7 @@ export function LoginScreen({ aviso, onAuthenticated }: LoginScreenProps) {
                       <button
                         type="button"
                         onClick={() => setReintento((n) => n + 1)}
-                        className="self-start rounded border border-[color-mix(in_srgb,var(--boveda-laton)_25%,transparent)] bg-white/[0.06] px-4 py-2 text-sm font-semibold text-[var(--portal-fg)] transition hover:bg-white/[0.12]"
+                        className="self-start rounded border border-[var(--portal-line)] bg-white/[0.06] px-4 py-2 text-sm font-semibold text-[var(--portal-fg)] transition hover:bg-white/[0.12]"
                       >
                         Reintentar
                       </button>
@@ -188,7 +187,7 @@ export function LoginScreen({ aviso, onAuthenticated }: LoginScreenProps) {
                   ) : null}
                 </>
               ) : (
-                <p className="rounded-md border border-dashed border-[color-mix(in_srgb,var(--boveda-laton)_25%,transparent)] p-4 text-sm text-[var(--portal-muted)]">
+                <p className="rounded-md border border-dashed border-[var(--portal-line)] p-4 text-sm text-[var(--portal-muted)]">
                   {config.dev_login_enabled
                     ? "Google no está configurado (falta GOOGLE_CLIENT_ID). Puedes entrar en modo desarrollo."
                     : "El inicio de sesión con Google no está configurado en el servidor."}

@@ -446,7 +446,7 @@ export function PercepcionRevision({ onCambio }: { onCambio?: () => void }) {
               elegir mal acá invalida la medición sin que se note. */}
           <div className="rounded-md border border-white/10 bg-white/[0.03] p-3">
             <div className="mb-2 flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <span className="text-xs font-medium text-slate-500">
                 De qué muestra
               </span>
               {ORDENES.map((o) => (

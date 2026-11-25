@@ -24,7 +24,7 @@ function PaginaPercepcion() {
             <BovedaCabecera usuario={usuario} onCerrarSesion={cerrarSesion} />
             <main className="flex flex-1 items-center justify-center px-4 py-10">
               <div className="boveda-placa-card w-full max-w-md p-8 text-center">
-                <p className="boveda-kicker">Sin acceso</p>
+                <p className="text-sm font-medium text-[var(--portal-muted)]">Sin acceso</p>
                 <h1 className="portal-title mt-2 text-2xl font-bold text-[var(--portal-fg)]">
                   No tienes acceso a este módulo
                 </h1>

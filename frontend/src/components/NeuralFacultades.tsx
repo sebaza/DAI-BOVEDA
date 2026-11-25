@@ -114,7 +114,7 @@ export function NeuralFacultades({ seleccion, onSeleccion }: { seleccion: Selecc
       </section>
       <section className={CARD} aria-label="Elegir nivel">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Ver por</span>
+          <span className="text-xs font-medium text-slate-400">Ver por</span>
           <Segmentado opciones={OPCIONES_NIVEL} valor={nivel} onCambio={cambiarNivel} etiqueta="Ver por facultad o por programa" />
         </div>
       </section>
@@ -310,7 +310,7 @@ function Cifras({ g, t, nivel }: { g: GrupoTarea; t: DatosTareaFacultad; nivel: 
     <div className={`space-y-3 ${g.pocos_casos ? "[&_.cifra]:opacity-60" : ""}`}>
       {g.pocos_casos ? <PocosCasos /> : null}
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--portal-muted)]">Lo que ocurrió</p>
+        <p className="text-xs font-medium text-[var(--portal-muted)]">Lo que ocurrió</p>
         <p className="cifra text-2xl font-semibold tabular-nums text-[var(--portal-fg)]">{pct(g.observada)}{de}</p>
         <p className="text-xs leading-5 text-[var(--portal-subtle)]">
           {io ? `Entre ${pct(io[0])} y ${pct(io[1])} (intervalo del 95 %). ` : ""}
@@ -318,7 +318,7 @@ function Cifras({ g, t, nivel }: { g: GrupoTarea; t: DatosTareaFacultad; nivel: 
         </p>
       </div>
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider text-[var(--portal-muted)]">Lo que anticipó el modelo</p>
+        <p className="text-xs font-medium text-[var(--portal-muted)]">Lo que anticipó el modelo</p>
         {mostrarEsperada && g.esperada != null ? (
           <>
             <p className="cifra text-2xl font-semibold tabular-nums text-[var(--portal-fg)]">{pct(g.esperada)}{de}</p>
@@ -383,8 +383,8 @@ function TablaComparativa({ nivel, tareas, filas, clave, onElegir }: {
               {tareas.map((t) => (
                 <th key={t.tarea} scope="col" className="min-w-[8.5rem] px-3 py-2 text-left align-bottom">
                   <span className="block text-xs font-semibold text-[var(--portal-fg)]">{NOMBRE_CORTO[t.tarea]}{t.alternativa && t.porGrupo.size > 0 ? " †" : ""}</span>
-                  <span className="block text-xs font-normal normal-case tracking-normal text-[var(--portal-muted)]">{EVENTO_FACULTAD[t.tarea].cabecera}</span>
-                  <span className="block text-xs font-normal normal-case tracking-normal text-[var(--portal-subtle)]">
+                  <span className="block text-xs font-normal text-[var(--portal-muted)]">{EVENTO_FACULTAD[t.tarea].cabecera}</span>
+                  <span className="block text-xs font-normal text-[var(--portal-subtle)]">
                     {momentoSimple(t.tarea, t.vista.variante, t.vista.corte_k)}
                     {t.tarea !== "t2" && t.tarea !== "t6" ? ` (k = ${t.vista.corte_k})` : ""}
                   </span>

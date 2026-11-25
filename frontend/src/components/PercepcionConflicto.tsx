@@ -92,7 +92,7 @@ export function PercepcionConflicto({ filtro }: { filtro: Filtro }) {
 
       <div className="flex flex-wrap items-end gap-4">
         <div>
-          <p className="text-xs uppercase tracking-wide text-slate-500">
+          <p className="text-xs text-slate-500">
             Comentarios adversos
           </p>
           <p className="text-3xl font-bold" style={{ color }}>

@@ -113,11 +113,11 @@ export function PercepcionCuracion({ onCambio }: { onCambio: () => void }) {
             <div className="mb-2 text-sm font-semibold text-slate-400">Crear tema nuevo</div>
             <div className="flex flex-wrap items-end gap-2">
               <label className="flex flex-col gap-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Nombre</span>
+                <span className="text-xs font-medium text-slate-500">Nombre</span>
                 <input value={nombreTema} onChange={(e) => setNombreTema(e.target.value)} placeholder="Ej: Deportes" className={INPUT} />
               </label>
               <label className="flex min-w-[220px] flex-1 flex-col gap-1">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">Palabras clave (separadas por coma)</span>
+                <span className="text-xs font-medium text-slate-500">Palabras clave (separadas por coma)</span>
                 <input value={kwTema} onChange={(e) => setKwTema(e.target.value)} placeholder="futbol, deporte, campeonato" className={INPUT} />
               </label>
               <button

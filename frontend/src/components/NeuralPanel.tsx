@@ -109,8 +109,7 @@ export function NeuralPanel() {
   return (
     <div className="space-y-4">
       <div>
-        <p className="boveda-kicker">DAI Neural</p>
-        <h1 className="portal-title mt-1 text-2xl font-bold text-[var(--portal-fg)]">{ENCABEZADO_NEURAL.titulo}</h1>
+        <h1 className="portal-title text-2xl font-bold text-[var(--portal-fg)]">{ENCABEZADO_NEURAL.titulo}</h1>
         <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--portal-muted)]">{ENCABEZADO_NEURAL.bajada}</p>
         {publicadoEl ? <p className="mt-1 text-xs text-[var(--portal-muted)]">{llenar(ACCIONES_NEURAL.publicadoEl, { fecha: publicadoEl })}.</p> : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">

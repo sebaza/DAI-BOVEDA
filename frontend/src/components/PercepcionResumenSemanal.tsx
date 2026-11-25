@@ -212,7 +212,7 @@ export function PercepcionResumenSemanal() {
         titulo="Resumen semanal"
         extra={
           <>
-            <span className="rounded border border-white/10 bg-white/5 px-2 py-0.5 text-xs uppercase tracking-wide text-slate-400">
+            <span className="rounded border border-white/10 bg-white/5 px-2 py-0.5 text-xs text-slate-400">
               redactado por IA
             </span>
             {semanas.length > 1 ? (

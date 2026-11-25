@@ -7,7 +7,7 @@ import type {
 import { OPACIDAD_POCOS, datoPocos, esc, marcaPocos } from "./neuralGraficos";
 import { type TramoCohortes } from "./neuralHistoricoResumen";
 import { HISTORICO_TEXTOS } from "./neuralLenguaSimple";
-import { PALETA } from "./paleta";
+import { PALETA, SUPERFICIE } from "./paleta";
 import { COLOR_NEURAL, COLOR_SIES, COLORES_SEMESTRES, TRAMOS_TIEMPO } from "./paletaHistorico";
 
 const coma = (v: number, dec = 1) => v.toLocaleString("es-CL", { minimumFractionDigits: dec, maximumFractionDigits: dec });
@@ -65,7 +65,7 @@ export function opcionAnillo(pctSiguieron: number): Record<string, unknown> {
   return {
     animation: false,
     title: { text: pc(pctSiguieron, 0), subtext: "siguieron", left: "center", top: "center", itemGap: 2,
-      textStyle: { color: PALETA.fg, fontSize: 24, fontWeight: 700 }, subtextStyle: { color: PALETA.muted, fontSize: 12 } },
+      textStyle: { color: PALETA.fg, fontSize: 24, fontWeight: 700 }, subtextStyle: { color: PALETA.muted, fontSize: 13 } },
     tooltip: { show: false },
     series: [{
       type: "pie", radius: ["64%", "86%"], startAngle: 90, silent: true, label: { show: false }, labelLine: { show: false },
@@ -101,7 +101,7 @@ export function opcionPuntosFacultad(
       splitLine: { lineStyle: { color: PALETA.linea } } },
     yAxis: {
       type: "category", data: puntos.map((p) => p.facultad), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: etiqueta, overflow: "break", lineHeight: 13,
+      axisLabel: { fontSize: 13, width: etiqueta, overflow: "break", lineHeight: 16,
         color: (v: string) => (seleccionada && v === seleccionada ? PALETA.fg : PALETA.muted) },
     },
     series: [{
@@ -116,8 +116,8 @@ export function opcionPuntosFacultad(
         return {
           type: "group", children: [
             { type: "line", shape: { x1: ocurrio[0], y1: ocurrio[1], x2: esperado[0], y2: esperado[1] }, style: { stroke: PALETA.subtle, lineWidth: 2, opacity: 0.8 * op } },
-            { type: "circle", shape: { cx: esperado[0], cy: esperado[1], r: 5.5 }, style: { fill: "#121314", stroke: color, lineWidth: 2, opacity: op } },
-            { type: "circle", shape: { cx: ocurrio[0], cy: ocurrio[1], r: 5.5 }, style: { fill: color, stroke: "#121314", lineWidth: 1, opacity: op } },
+            { type: "circle", shape: { cx: esperado[0], cy: esperado[1], r: 5.5 }, style: { fill: SUPERFICIE, stroke: color, lineWidth: 2, opacity: op } },
+            { type: "circle", shape: { cx: ocurrio[0], cy: ocurrio[1], r: 5.5 }, style: { fill: color, stroke: SUPERFICIE, lineWidth: 1, opacity: op } },
           ],
         };
       },
@@ -141,7 +141,7 @@ export function opcionAnios(anios: readonly HistAnio[], anioReglamento: number):
   if (idxReglamento >= 0) {
     observada.markLine = {
       silent: true, symbol: "none", lineStyle: { color: PALETA.tierra, type: "dotted", width: 1.5 },
-      label: { formatter: `reglamento ${anioReglamento}`, color: PALETA.tierraClara, position: "insideEndTop", fontSize: 11 },
+      label: { formatter: `reglamento ${anioReglamento}`, color: PALETA.tierraClara, position: "insideEndTop", fontSize: 13 },
       data: [{ xAxis: idxReglamento }],
     };
   }
@@ -195,11 +195,11 @@ export function opcionCausales(filas: readonly HistCausal[], ancho: number): { o
     },
     xAxis: { type: "value", show: false, max: Math.max(0.1, ...orden.map((f) => f.pct ?? 0)) * 1.15 },
     yAxis: { type: "category", data: orden.map((f) => f.etiqueta), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: Math.round(Math.min(150, Math.max(84, ancho * 0.36))), overflow: "break" } },
+      axisLabel: { fontSize: 13, width: Math.round(Math.min(150, Math.max(84, ancho * 0.36))), overflow: "break" } },
     series: [{
       type: "bar", barMaxWidth: 16, itemStyle: { color: COLOR_ELIMINADOS, borderRadius: [0, 2, 2, 0] },
       data: orden.map((f, i) => ({ value: f.pct ?? 0, itemStyle: { opacity: f.grupo === "otras" || f.grupo === "otros" ? 0.45 : 1 - Math.min(0.5, i * 0.12) } })),
-      label: { show: true, position: "right", color: PALETA.muted, fontSize: 11,
+      label: { show: true, position: "right", color: PALETA.muted, fontSize: 13,
         formatter: (p: { dataIndex: number }) => (orden[p.dataIndex]?.pct == null ? "—" : pc(orden[p.dataIndex].pct, 0)) },
     }],
   };
@@ -231,8 +231,8 @@ export function opcionCurva(a: HistAlcance): { option: Record<string, unknown>; 
       { name: "Con el modelo", type: "line", data: a.curva.map((p) => [p.apoyados, p.alcanzados]), symbol: "none", smooth: false,
         lineStyle: { width: 3, color: COLOR_DEJAN }, areaStyle: { color: COLOR_DEJAN, opacity: 0.12 }, z: 3,
         markPoint: {
-          symbol: "circle", symbolSize: 11, itemStyle: { color: COLOR_DEJAN, borderColor: "#121314", borderWidth: 1 },
-          label: { show: true, position: "right", distance: 8, color: PALETA.fg, fontSize: 11,
+          symbol: "circle", symbolSize: 11, itemStyle: { color: COLOR_DEJAN, borderColor: SUPERFICIE, borderWidth: 1 },
+          label: { show: true, position: "right", distance: 8, color: PALETA.fg, fontSize: 13,
             formatter: `${pc(x, 0)} apoyado → ${pc(a.pct_alcanzado, 0)} alcanzado` },
           data: [{ coord: [x, a.pct_alcanzado] }],
         } },
@@ -272,7 +272,7 @@ export function opcionPerfil(dim: HistPerfilDimension, ancho: number): Opcion {
     xAxis: { type: "value", min: (v: { min: number }) => Math.max(0, Math.floor((v.min - 0.05) * 20) / 20), max: 1, axisLabel: EJE_PCT(0),
       name: "% que siguió al año siguiente", nameLocation: "middle", nameGap: 24, splitLine: REJILLA },
     yAxis: { type: "category", data: filas.map((f) => f.etiqueta), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: anchoEtiqueta(ancho), overflow: "break" } },
+      axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho), overflow: "break" } },
     series: [
       { name: "Siguió", type: "bar", data: filas.map((f) => datoPocos(f.pct_siguieron, f.pocos_casos)), itemStyle: { color: COLOR_SIGUIERON }, barMaxWidth: 14 },
       { name: "El modelo esperaba", type: "bar", data: filas.map((f) => ({ value: f.pct_esperado, itemStyle: { opacity: f.pocos_casos ? 0.45 * OPACIDAD_POCOS : 0.45 } })), itemStyle: { color: PALETA.azulClaro, opacity: 0.45 }, barMaxWidth: 14 },
@@ -305,7 +305,7 @@ export function opcionPrimerSemestre(filas: readonly HistPrimerSemestreFila[]): 
     yAxis: { type: "value", min: 0, max: 1, axisLabel: EJE_PCT(0), name: "% que siguió", nameLocation: "end", nameGap: 8, splitLine: REJILLA },
     series: [{
       type: "bar", data: filas.map((f) => datoPocos(f.pct_siguieron, f.pocos_casos)), itemStyle: { color: COLOR_SIGUIERON }, barMaxWidth: 40,
-      label: { show: true, position: "top", color: PALETA.muted, fontSize: 11, formatter: (p: { value: number | null }) => pc(p.value, 0) },
+      label: { show: true, position: "top", color: PALETA.muted, fontSize: 13, formatter: (p: { value: number | null }) => pc(p.value, 0) },
     }],
   };
   return { option, alto: 250 };
@@ -334,10 +334,10 @@ export function opcionRamos(filas: readonly ConPocos<HistRamoFila>[], ancho: num
     },
     xAxis: { type: "value", show: false, max: Math.max(...filas.map(valor), medida === "tasa" ? 0.1 : 10) * 1.15 },
     yAxis: { type: "category", data: filas.map((f) => recortar(f.nombre, angosto ? 28 : 40)), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
+      axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
     series: [{
       type: "bar", barMaxWidth: 16, data: filas.map((f) => datoPocos(valor(f), f.pocos)), itemStyle: { color: COLOR_ELIMINADOS, borderRadius: [0, 2, 2, 0] },
-      label: { show: true, position: "right", color: PALETA.muted, fontSize: 11,
+      label: { show: true, position: "right", color: PALETA.muted, fontSize: 13,
         formatter: (p: { value: number; dataIndex: number }) => {
           const f = filas[p.dataIndex];
           return medida === "tasa" && f ? textoTasa(f, 0) : ent(p.value);
@@ -369,7 +369,7 @@ export function opcionEsperado(filas: readonly FilaEsperado[], ancho: number): O
     xAxis: { type: "value", min: -extremo * 1.1, max: extremo * 1.1, name: "reprobaciones de más (+) o de menos (−) que lo esperado", nameLocation: "middle", nameGap: 24,
       splitLine: REJILLA, axisLabel: { formatter: (v: number) => ent(v) } },
     yAxis: { type: "category", data: filas.map((f) => recortar(f.nombre, angosto ? 26 : 38)), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
+      axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
     series: [{
       type: "custom", data, encode: { x: [1, 2, 3], y: 0 },
       markLine: { silent: true, symbol: "none", lineStyle: { color: PALETA.subtle, type: "dashed", width: 1 }, label: { show: false }, data: [{ xAxis: 0 }] },
@@ -384,7 +384,7 @@ export function opcionEsperado(filas: readonly FilaEsperado[], ancho: number): O
         return {
           type: "group", children: [
             { type: "line", shape: { x1: lo[0], y1: lo[1], x2: hi[0], y2: hi[1] }, style: { stroke: color, lineWidth: 2, opacity: 0.7 * op } },
-            { type: "circle", shape: { cx: centro[0], cy: centro[1], r: 5 }, style: { fill: color, stroke: "#121314", lineWidth: 1, opacity: op } },
+            { type: "circle", shape: { cx: centro[0], cy: centro[1], r: 5 }, style: { fill: color, stroke: SUPERFICIE, lineWidth: 1, opacity: op } },
           ],
         };
       },
@@ -410,10 +410,10 @@ export function opcionCuellos(filas: readonly ConPocos<HistCuelloFila>[], ancho:
     },
     xAxis: { type: "value", show: false, max: Math.max(1, ...filas.map((f) => f.impacto)) * 1.15 },
     yAxis: { type: "category", data: filas.map((f) => recortar(f.nombre, angosto ? 28 : 40)), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
+      axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
     series: [{
       type: "bar", barMaxWidth: 16, data: filas.map((f) => datoPocos(f.impacto, f.pocos)), itemStyle: { color: PALETA.serie3, borderRadius: [0, 2, 2, 0] },
-      label: { show: true, position: "right", color: PALETA.muted, fontSize: 11, formatter: (p: { value: number }) => ent(p.value) },
+      label: { show: true, position: "right", color: PALETA.muted, fontSize: 13, formatter: (p: { value: number }) => ent(p.value) },
     }],
   };
   return { option, alto: Math.max(170, filas.length * 34 + 16) };
@@ -437,7 +437,7 @@ export function opcionSemestreMalla(filas: readonly HistSemestreMallaFila[]): Op
     yAxis: { type: "value", min: 0, axisLabel: EJE_PCT(0), name: "% de ramos reprobados", nameLocation: "end", nameGap: 8, splitLine: REJILLA },
     series: [{
       type: "bar", data: filas.map((f) => f.tasa), itemStyle: { color: COLOR_ELIMINADOS }, barMaxWidth: 30,
-      label: { show: true, position: "top", color: PALETA.muted, fontSize: 10, formatter: (p: { value: number | null }) => (p.value == null ? "—" : pc(p.value, 0)) },
+      label: { show: true, position: "top", color: PALETA.muted, fontSize: 13, formatter: (p: { value: number | null }) => (p.value == null ? "—" : pc(p.value, 0)) },
     }],
   };
   return { option, alto: 260 };
@@ -469,7 +469,7 @@ export function opcionCausalesPrograma(filas: readonly HistProgramaCausales[], a
     },
     xAxis: { type: "value", min: 0, max: 1, axisLabel: EJE_PCT(0), splitLine: REJILLA },
     yAxis: { type: "category", data: filas.map((f) => recortar(f.programa, angosto ? 26 : 38)), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
+      axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
     series: grupos.map((g, i) => ({
       name: g.etiqueta, type: "bar", stack: "causas", barMaxWidth: 18, data: filas.map((f) => datoPocos(parte(f, g.grupo), f.pocos_casos)),
       itemStyle: { color: colores[i % colores.length] },
@@ -570,7 +570,7 @@ export function opcionTiempo(filas: readonly HistTiempoFila[], ancho: number, no
     xAxis: { type: "value", min: 0, max: 1, axisLabel: EJE_PCT(0), name: T.eje, nameLocation: "middle", nameGap: 24, splitLine: REJILLA, ...(angosto ? { splitNumber: 2 } : {}) },
     yAxis: {
       type: "category", data: orden.map((_, i) => String(i)), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: fuente, overflow: "none", lineHeight: 12, formatter: (v: string) => rotulo(orden[Number(v)]) },
+      axisLabel: { fontSize: fuente, overflow: "none", lineHeight: 16, formatter: (v: string) => rotulo(orden[Number(v)]) },
     },
     series,
   };
@@ -593,10 +593,10 @@ export function opcionSenales(senales: readonly HistSenal[], ancho: number): Opc
     },
     xAxis: { type: "value", show: false, max: Math.max(1, ...senales.map((s) => s.peso_pct)) * 1.15 },
     yAxis: { type: "category", data: senales.map((s) => recortar(s.etiqueta, angosto ? 28 : 40)), inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
+      axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
     series: [{
       type: "bar", barMaxWidth: 16, data: senales.map((s) => s.peso_pct), itemStyle: { color: COLOR_DEJAN, borderRadius: [0, 2, 2, 0] },
-      label: { show: true, position: "right", color: PALETA.muted, fontSize: 11, formatter: (p: { value: number }) => `${coma(p.value, 0)} %` },
+      label: { show: true, position: "right", color: PALETA.muted, fontSize: 13, formatter: (p: { value: number }) => `${coma(p.value, 0)} %` },
     }],
   };
   return { option, alto: Math.max(150, senales.length * 34 + 16) };
@@ -695,7 +695,7 @@ export function opcionTasaEliminacion(filas: readonly HistEliminadoAnio[], anioR
     const base: Record<string, unknown> = { ...datoPocos(f.pct, f.pocos_casos) };
     if (anioResumen != null && f.anio === anioResumen) {
       base.symbolSize = 9;
-      base.label = { show: true, position: "top", color: PALETA.neutro, fontSize: 12, fontWeight: 600, formatter: (p: { value: number | null }) => pc(p.value) };
+      base.label = { show: true, position: "top", color: PALETA.neutro, fontSize: 13, fontWeight: 600, formatter: (p: { value: number | null }) => pc(p.value) };
     }
     return base;
   });
@@ -706,7 +706,7 @@ export function opcionTasaEliminacion(filas: readonly HistEliminadoAnio[], anioR
   if (idxReglamento >= 0) {
     serie.markLine = {
       silent: true, symbol: "none", lineStyle: { color: PALETA.tierra, type: "dotted", width: 1.5 },
-      label: { formatter: TEXTO_PORTADA.reglamento, color: PALETA.muted, position: "end", align: "right", fontSize: 11 },
+      label: { formatter: TEXTO_PORTADA.reglamento, color: PALETA.muted, position: "end", align: "right", fontSize: 13 },
       data: [{ xAxis: idxReglamento }],
     };
   }

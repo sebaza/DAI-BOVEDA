@@ -98,7 +98,7 @@ export function opcionResultadosGeneracion(anios: readonly AnioIngreso[], ancho:
   const option = {
     animation: false,
     grid: { left: 8, right: 8, top: angosto ? 96 : 64, bottom: 8, containLabel: true },
-    legend: { top: 0, type: "plain", data: [...T.series], itemWidth: 12, itemHeight: 8, textStyle: { fontSize: 11 } },
+    legend: { top: 0, type: "plain", data: [...T.series], itemWidth: 12, itemHeight: 8, textStyle: { fontSize: 13 } },
     tooltip: {
       trigger: "axis", axisPointer: { type: "shadow" },
       formatter: (params: unknown) => {

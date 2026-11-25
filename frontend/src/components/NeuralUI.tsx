@@ -367,7 +367,7 @@ export function Titulo({ children, sub }: { children: ReactNode; sub?: ReactNode
 export function Metrica({ etiqueta, valor, detalle }: { etiqueta: string; valor: ReactNode; detalle?: ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2">
-      <span className="text-xs font-semibold uppercase tracking-wider text-[var(--portal-muted)]">{etiqueta}</span>
+      <span className="text-xs font-medium text-[var(--portal-muted)]">{etiqueta}</span>
       <span className="text-lg font-semibold text-[var(--portal-fg)]">{valor}</span>
       {detalle ? <span className="text-xs text-[var(--portal-muted)]">{detalle}</span> : null}
     </div>
@@ -383,7 +383,7 @@ export function TablaScroll({ children, etiqueta }: { children: ReactNode; etiqu
   );
 }
 
-export const TH = "whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-slate-400";
+export const TH = "whitespace-nowrap px-3 py-2 text-left text-xs font-medium text-slate-400";
 export const TD = "px-3 py-2 align-top text-sm text-[var(--portal-fg)]";
 export const FILA = "border-t border-[var(--boveda-linea)]";
 
@@ -434,7 +434,7 @@ export function Segmentado<Id extends string>({
 }
 
 /** Etiqueta pequeña de un control de formulario (misma tipografía en todas las vistas). */
-export const ETIQUETA_CAMPO = "mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400";
+export const ETIQUETA_CAMPO = "mb-1 block text-xs font-medium text-slate-400";
 
 /**
  * Los mismos datos del gráfico en tabla. Los números se escriben con los formatos del módulo (enteros con separador de miles,

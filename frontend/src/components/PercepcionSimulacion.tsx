@@ -114,7 +114,7 @@ export function PercepcionSimulacion() {
           <span className="text-sm font-medium text-slate-100">
             Qué se puede anticipar, y con cuánto respaldo
           </span>
-          <span className="rounded border border-[var(--alerta-media)] bg-[var(--ucn-tierra-suave)] px-2 py-0.5 text-xs uppercase tracking-wide text-ucn-tierra-clara">
+          <span className="rounded border border-[var(--alerta-media)] bg-[var(--ucn-tierra-suave)] px-2 py-0.5 text-xs text-ucn-tierra-clara">
             evidencia preliminar
           </span>
         </div>

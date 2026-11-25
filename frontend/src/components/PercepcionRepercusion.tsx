@@ -26,8 +26,8 @@ function opcionSemanas(data: RepercusionResponse): Record<string, unknown> {
   return {
     tooltip: { trigger: "axis", valueFormatter: (v: number) => `${v}%` },
     grid: { left: 8, right: 12, top: 10, bottom: 4, containLabel: true },
-    xAxis: { type: "category", data: data.semanas.map((s) => s.semana.slice(5)), axisLabel: { fontSize: 12 } },
-    yAxis: { type: "value", min: 0, axisLabel: { fontSize: 12, formatter: "{value}%" } },
+    xAxis: { type: "category", data: data.semanas.map((s) => s.semana.slice(5)), axisLabel: { fontSize: 13 } },
+    yAxis: { type: "value", min: 0, axisLabel: { fontSize: 13, formatter: "{value}%" } },
     series: [
       {
         type: "line",

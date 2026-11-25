@@ -15,7 +15,7 @@ export default function Page() {
 function TarjetaCentrada({ kicker, titulo, texto }: { kicker: string; titulo: string; texto: string }) {
   return (
     <div className="boveda-placa-card w-full max-w-md p-8 text-center">
-      <p className="boveda-kicker">{kicker}</p>
+      <p className="text-sm font-medium text-[var(--portal-muted)]">{kicker}</p>
       <h1 className="portal-title mt-2 text-2xl font-bold text-[var(--portal-fg)]">{titulo}</h1>
       <p className="mt-3 text-sm leading-7 text-[var(--portal-muted)]">{texto}</p>
       <Link href="/" className="boveda-cta mt-6">

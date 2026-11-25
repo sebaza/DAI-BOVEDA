@@ -248,13 +248,13 @@ function Curva({ d, cohorte, sinPeriodo, anioVarios }: { d: CohortesPrograma; co
       <Titulo sub="Valor central (mediana) y rango central (del 25 % al 75 % de las personas) entre quienes siguen activos en cada semestre desde el ingreso.">Evolución por semestre</Titulo>
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="w-56">
-          <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{GT.selector}</p>
+          <p className="mb-1 text-xs font-medium text-slate-400">{GT.selector}</p>
           <p className="flex min-h-11 items-center text-sm text-[var(--portal-fg)]">{nombreRef}</p>
           <p className="text-xs leading-5 text-[var(--portal-muted)]">{GT.curvaGeneracion}</p>
           {anioVarios ? <p className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">{llenar(GT.curvaPeriodo, { anio: anioVarios })}</p> : null}
         </div>
         <div className="w-56">
-          <label htmlFor="neural-coh-met" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">Indicador</label>
+          <label htmlFor="neural-coh-met" className="mb-1 block text-xs font-medium text-slate-400">Indicador</label>
           <select id="neural-coh-met" className={`${SELECT} min-h-11`} value={metrica} onChange={(e) => setMetrica(e.target.value as "creditos" | "promedio")}>
             <option value="creditos">Créditos acumulados</option>
             <option value="promedio">Promedio acumulado</option>

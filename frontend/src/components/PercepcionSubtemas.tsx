@@ -85,7 +85,7 @@ function Fila({ s, onGuardado }: { s: SubtemaItem; onGuardado: () => Promise<voi
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium text-slate-100">{s.etiqueta}</span>
           {s.manual ? (
-            <span className="rounded bg-[var(--ucn-tierra-suave)] px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-ucn-tierra-clara">
+            <span className="rounded bg-[var(--ucn-tierra-suave)] px-1.5 py-0.5 text-xs font-medium text-ucn-tierra-clara">
               manual
             </span>
           ) : null}
@@ -152,7 +152,7 @@ export function PercepcionSubtemas() {
         <div className="space-y-5">
           {(temas ?? []).map((t) => (
             <section key={t.tema}>
-              <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <h3 className="mb-2 text-xs font-medium text-slate-400">
                 {t.tema_label || t.tema}
               </h3>
               <ul className="space-y-2">

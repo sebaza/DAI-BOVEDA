@@ -3,7 +3,7 @@
 import type { CalibracionTarea, GrupoTarea, ModeloResultado, ModeloTarea, TareaId } from "./neural";
 import { OPACIDAD_POCOS, datoPocos, esc, marcaPocos } from "./neuralGraficos";
 import type { DefinicionMetrica } from "./neuralGraficosModelos";
-import { PALETA } from "./paleta";
+import { PALETA, SUPERFICIE } from "./paleta";
 
 const coma = (v: number, dec = 1) => v.toLocaleString("es-CL", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const pc = (v: number | null | undefined, dec = 1) => (v == null ? "—" : `${coma(v * 100, dec)} %`);
@@ -170,7 +170,7 @@ export function opcionDumbbell(
     },
     yAxis: {
       type: "category", data: etiquetas, inverse: true, axisTick: { show: false },
-      axisLabel: { fontSize: angosto ? 10 : 11, width: ancho, overflow: "truncate", ellipsis: "…" },
+      axisLabel: { fontSize: 13, width: ancho, overflow: "truncate", ellipsis: "…" },
     },
     series: [{
       type: "custom", data, encode: { x: [1, 2, 3, 4], y: 0 },
@@ -185,10 +185,10 @@ export function opcionDumbbell(
         if (espValor >= 0) {
           const esp = api.coord([espValor, y]);
           hijos.push({ type: "line", shape: { x1: obs[0], y1: obs[1], x2: esp[0], y2: esp[1] }, style: { stroke: PALETA.subtle, lineWidth: 2, opacity: 0.8 * op } });
-          hijos.push({ type: "rect", shape: { x: esp[0] - 5, y: esp[1] - 5, width: 10, height: 10 }, style: { fill: PALETA.adverso, stroke: "#121314", lineWidth: 1, opacity: op } });
+          hijos.push({ type: "rect", shape: { x: esp[0] - 5, y: esp[1] - 5, width: 10, height: 10 }, style: { fill: PALETA.adverso, stroke: SUPERFICIE, lineWidth: 1, opacity: op } });
         }
         hijos.push({ type: "line", shape: { x1: lo[0], y1: lo[1], x2: hi[0], y2: hi[1] }, style: { stroke: PALETA.azulClaro, lineWidth: 1.5, opacity: 0.7 * op } });
-        hijos.push({ type: "circle", shape: { cx: obs[0], cy: obs[1], r: 5 }, style: { fill: PALETA.azul, stroke: "#121314", lineWidth: 1, opacity: op } });
+        hijos.push({ type: "circle", shape: { cx: obs[0], cy: obs[1], r: 5 }, style: { fill: PALETA.azul, stroke: SUPERFICIE, lineWidth: 1, opacity: op } });
         return { type: "group", children: hijos };
       },
     }],

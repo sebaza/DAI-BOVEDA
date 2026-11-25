@@ -29,10 +29,9 @@ export function PinScreen({ aviso }: { aviso?: string }) {
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
       <div className="boveda-madera w-full max-w-md overflow-hidden">
-        <div className="boveda-banda h-7" aria-hidden="true" />
         <div className="p-6 md:p-8">
           <BovedaEmblema size={48} />
-          <p className="boveda-kicker mt-4">Acceso restringido</p>
+          <p className="mt-4 text-sm font-medium text-[var(--portal-muted)]">Acceso restringido</p>
           <h1 className="portal-title mt-2 text-3xl font-bold text-[var(--portal-fg)]">Termómetro Institucional</h1>
           <p className="mt-3 text-sm text-[var(--portal-muted)]">
             Ingresa la clave de acceso que te entregó la Dirección de Análisis Institucional.

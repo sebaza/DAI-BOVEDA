@@ -124,13 +124,13 @@ export function PanelResultados({
       </div>
 
       <div>
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--portal-muted)]">Conclusiones de las pruebas</p>
+        <p className="mb-2 text-xs font-medium text-[var(--portal-muted)]">Conclusiones de las pruebas</p>
         <Titulares datos={datos} tarea={tarea} />
       </div>
 
       {comparaciones.length > 0 ? (
         <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--portal-muted)]">Diferencias pareadas ({def.etiqueta}, A − B)</p>
+          <p className="mb-2 text-xs font-medium text-[var(--portal-muted)]">Diferencias pareadas ({def.etiqueta}, A − B)</p>
           <TablaScroll etiqueta="Diferencias pareadas entre modelos">
             <table className="w-full">
               <caption className="sr-only">Diferencia de {def.etiqueta} entre pares de modelos, con su intervalo del 95 %</caption>

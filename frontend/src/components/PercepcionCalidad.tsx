@@ -75,7 +75,7 @@ function Metrica({
 }) {
   return (
     <div className="flex flex-col gap-0.5 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2">
-      <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+      <span className="text-xs font-medium text-slate-500">
         {etiqueta}
       </span>
       {valor === null ? (

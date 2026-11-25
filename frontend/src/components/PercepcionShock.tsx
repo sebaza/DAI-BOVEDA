@@ -126,35 +126,35 @@ function TablaEpisodios({ episodios }: { episodios: EpisodioShock[] }) {
       <table className="w-full text-sm">
         <thead>
           <tr className="text-slate-500">
-            <th className="px-3 py-2 text-left font-medium uppercase tracking-wide">Episodio</th>
-            <th className="px-2 py-2 text-right font-medium uppercase tracking-wide">n</th>
+            <th className="px-3 py-2 text-left font-medium">Episodio</th>
+            <th className="px-2 py-2 text-right font-medium">n</th>
             <th
-              className="bg-white/[0.06] px-2 py-2 text-right font-semibold uppercase tracking-wide text-slate-400"
+              className="bg-white/[0.06] px-2 py-2 text-right font-medium text-slate-400"
               title="Índice de la ventana con el peso por tema. Es el principal. El crédito de un tema que no es mérito de la UCN (mascotas, vida estudiantil, organización estudiantil) cuenta la mitad; el daño de un negativo cuenta entero."
             >
               Índice
             </th>
             <th
-              className="px-2 py-2 text-right font-medium uppercase tracking-wide"
+              className="px-2 py-2 text-right font-medium"
               title="El mismo cálculo sin pesos por tema: el número con el que se leyó la serie histórica."
             >
               Sin pesos
             </th>
             <th
-              className="px-2 py-2 text-right font-medium uppercase tracking-wide"
+              className="px-2 py-2 text-right font-medium"
               title="Solo los canales donde la crítica existe. 19 cuentas nunca recibieron un negativo en cuatro años."
             >
               Crítico
             </th>
             <th
-              className="px-2 py-2 text-right font-medium uppercase tracking-wide"
+              className="px-2 py-2 text-right font-medium"
               title="Volumen crudo de comentarios adversos. Es lo que un promedio esconde."
             >
               Adversos
             </th>
-            <th className="px-2 py-2 text-right font-medium uppercase tracking-wide">Δ</th>
+            <th className="px-2 py-2 text-right font-medium">Δ</th>
             <th
-              className="px-3 py-2 text-right font-medium uppercase tracking-wide"
+              className="px-3 py-2 text-right font-medium"
               title="La misma variación con la mezcla de cuentas fija: descuenta el cambio de quién comenta."
             >
               Δ sin mezcla
@@ -266,13 +266,13 @@ export function PercepcionShock() {
         <>
           <div className="mb-2 flex flex-wrap gap-2">
             <div className="rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
-              <p className="text-xs uppercase tracking-wide text-slate-500">
+              <p className="text-xs text-slate-500">
                 Episodios del calendario
               </p>
               <p className="text-lg font-semibold text-slate-100">{nro(data.total)}</p>
             </div>
             <div className="rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
-              <p className="text-xs uppercase tracking-wide text-slate-500">Medibles</p>
+              <p className="text-xs text-slate-500">Medibles</p>
               <p className="text-lg font-semibold" style={{ color: COLOR_POS }}>
                 {nro(data.medibles)}
               </p>
@@ -282,7 +282,7 @@ export function PercepcionShock() {
             </div>
             {data.caida_rango ? (
               <div className="rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
-                <p className="text-xs uppercase tracking-wide text-slate-500">
+                <p className="text-xs text-slate-500">
                   Rango de caída
                 </p>
                 <p className="text-lg font-semibold" style={{ color: COLOR_NEG }}>

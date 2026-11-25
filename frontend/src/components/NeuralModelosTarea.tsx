@@ -221,7 +221,7 @@ function Resultado({ tarea, d, vista }: { tarea: TareaId; d: DetalleTarea; vista
         </p>
       ) : null}
       <div className="rounded-md border border-[var(--ucn-azul-borde)] bg-[var(--ucn-azul-suave)] px-4 py-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">¿Las redes neuronales agregan señal?</p>
+        <p className="text-xs font-medium text-slate-400">¿Las redes neuronales agregan señal?</p>
         <p className="mt-1 text-sm leading-6 text-[var(--portal-fg)]">{d.tarea.veredicto_redes}</p>
       </div>
     </section>
@@ -324,7 +324,7 @@ function Advertencias({ d }: { d: DetalleTarea }) {
     if (notas.length === 0) continue;
     bloques.push(
       <div key={tipo}>
-        <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-slate-400">{TITULO_TIPO[tipo]}</p>
+        <p className="mb-1 text-xs font-medium text-slate-400">{TITULO_TIPO[tipo]}</p>
         <ul className="space-y-1.5">
           {notas.map((n) => (
             <li key={`${tipo}-${n.orden}`} className="flex gap-2 text-sm leading-6 text-[var(--portal-fg)]">

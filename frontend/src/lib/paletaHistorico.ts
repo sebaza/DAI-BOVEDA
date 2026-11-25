@@ -1,4 +1,4 @@
-// «Histórico»: colores de las gráficas nuevas (tema oscuro, superficie #1B1C1F). Los cinco categóricos y los cuatro tonos ordinales pasaron el validador de paleta;
+// «Histórico»: colores de las gráficas nuevas (tema oscuro, superficie #20242a). Los cinco categóricos pasaron el validador de paleta sobre #20242a; los cuatro tonos ordinales son una rampa (el validador categórico no aplica) y todos llegan a 3:1 contra la superficie y se oscurecen en orden.
 // las asignaciones de abajo también, leídas en el orden en que se dibujan (el validador mide los vecinos).
 import type { HistEmbudo } from "./neural";
 import { PALETA } from "./paleta";
@@ -6,7 +6,7 @@ import { PALETA } from "./paleta";
 /** Azul, naranja, aqua, amarillo, magenta. */
 export const CATEGORICO = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181"] as const;
 /** Azul ordinal: a tiempo → después. */
-export const TRAMOS_TIEMPO = ["#86b6ef", "#5598e7", "#2a78d6", "#1c5cab"] as const;
+export const TRAMOS_TIEMPO = ["#a9cbf4", "#78aaec", "#4a8be2", "#2670c4"] as const;
 
 export const COLOR_NEURAL: string = CATEGORICO[0];
 export const COLOR_SIES: string = CATEGORICO[1];

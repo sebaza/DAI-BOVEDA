@@ -131,7 +131,7 @@ export function PercepcionEnsayo() {
           <div className="mt-4 rounded-md border border-white/10 bg-white/[0.03] p-4">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="text-xs uppercase tracking-wider text-slate-500">
+                <p className="text-xs text-slate-500">
                   Probabilidad de generar conversación
                 </p>
                 <p className="mt-1 flex items-baseline gap-2">

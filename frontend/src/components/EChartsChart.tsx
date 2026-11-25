@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { PALETA } from "@/lib/paleta";
+import { LINEA, PALETA, SUPERFICIE } from "@/lib/paleta";
 
 // Apache ECharts (open-source) desde el CDN gratuito jsDelivr. Sin npm install.
 // BLINDAJE (Lote C): versión EXACTA (no rango @5) + SRI sha384 + crossorigin. Si jsDelivr
@@ -42,16 +42,16 @@ type WindowWithECharts = Window & { echarts?: EChartsLib };
 const TORRE_THEME: Record<string, unknown> = {
   color: [PALETA.azul, PALETA.adverso, PALETA.serie3, PALETA.azulClaro, PALETA.tierraClara, PALETA.serie4, PALETA.neutro, PALETA.tierra],
   backgroundColor: "transparent",
-  textStyle: { color: PALETA.muted },
+  textStyle: { fontFamily: "Public Sans, system-ui, sans-serif", fontSize: 13, color: PALETA.muted },
   title: { textStyle: { color: PALETA.fg, fontWeight: 600 }, subtextStyle: { color: PALETA.muted } },
   legend: { textStyle: { color: PALETA.muted }, inactiveColor: PALETA.subtle, icon: "roundRect" },
   tooltip: {
-    backgroundColor: "#232528",
-    borderColor: "rgba(201,162,94,0.25)",
+    backgroundColor: SUPERFICIE,
+    borderColor: LINEA,
     borderWidth: 1,
-    borderRadius: 3,
+    borderRadius: 4,
     padding: [8, 12],
-    textStyle: { color: PALETA.fg, fontSize: 12 },
+    textStyle: { color: PALETA.fg, fontSize: 13 },
     axisPointer: { lineStyle: { color: "rgba(237,237,239,0.3)" }, crossStyle: { color: "rgba(237,237,239,0.3)" } },
     // Nunca dejar el tooltip flotando fuera de la caja del gráfico (p.ej. si el
     // canvas quedó a medio redimensionar): se confina al contenedor del chart.

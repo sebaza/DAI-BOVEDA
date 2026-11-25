@@ -110,18 +110,18 @@ export function PercepcionCalendarioDatos() {
 
       <div className="mb-3 flex flex-wrap gap-2">
         <div className="rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Eventos</p>
+          <p className="text-xs text-slate-500">Eventos</p>
           <p className="text-lg font-semibold text-slate-100">{nro(eventos.length)}</p>
         </div>
         <div className="rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
-          <p className="text-xs uppercase tracking-wide text-slate-500">Disruptivos</p>
+          <p className="text-xs text-slate-500">Disruptivos</p>
           <p className="text-lg font-semibold text-ucn-tierra-clara">{nro(resumen.disruptivos)}</p>
           <p className="text-sm text-slate-500">paros, tomas y emergencias</p>
         </div>
         {(["confirmado", "estimado", "planificado"] as const).map((c) =>
           resumen.porConfianza[c] ? (
             <div key={c} className="rounded-md border border-white/10 bg-white/[0.03] px-3 py-2">
-              <p className="text-xs uppercase tracking-wide text-slate-500">{c}</p>
+              <p className="text-xs text-slate-500"><span className="capitalize">{c}</span></p>
               <p className={`text-lg font-semibold ${COLOR_CONFIANZA[c]}`}>
                 {nro(resumen.porConfianza[c])}
               </p>

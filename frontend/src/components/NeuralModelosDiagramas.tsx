@@ -6,7 +6,7 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 
 import type { MallaEjemplo } from "../lib/neural";
-import { PALETA } from "../lib/paleta";
+import { PALETA, SUPERFICIE } from "../lib/paleta";
 import { BOTON } from "./NeuralUI";
 
 const FUENTE = { fontFamily: "inherit" } as const;
@@ -339,7 +339,7 @@ export function DiagramaMLP({ p }: { p: ParamsMLP }) {
                 const color = c === 0 ? PALETA.serie3 : c === columnas.length - 1 ? PALETA.adverso : PALETA.azul;
                 return (
                   <g key={i}>
-                    <circle cx={q.x} cy={q.y} r={sel ? 11 : 9} fill={color} opacity={sel ? 1 : 0.85} stroke="#121314" strokeWidth={1.5} tabIndex={0}
+                    <circle cx={q.x} cy={q.y} r={sel ? 11 : 9} fill={color} opacity={sel ? 1 : 0.85} stroke={SUPERFICIE} strokeWidth={1.5} tabIndex={0}
                       onMouseEnter={() => setActivo({ capa: c, nodo: i })} onMouseLeave={() => setActivo(null)}
                       onFocus={() => setActivo({ capa: c, nodo: i })} onBlur={() => setActivo(null)} style={{ cursor: "pointer", transition: "r .15s" }}>
                       <title>{c === columnas.length - 1 ? `Salida: ${etiquetasSalida[i]}` : `Neurona ${i + 1} de la capa`}</title>
