@@ -7,7 +7,8 @@ Fourteen blocks, each for "Toda la UCN" and for every faculty (by name). The fir
 * ``trayectoria``  the funnel of a generation at a fixed horizon of ``HORIZONTE_SEM`` = 14 semesters (7 years): the episodes of the
   cohorts whose EVERY episode has 14 closed semesters of follow-up (T3 snapshot, k = 0) are classified, in this order, as
   ``egresado``, ``matriculado`` (still enrolled), ``cambio_programa`` (a transfer of ``neural_mart.programa_traslados``, the same
-  definition as the "Traslados" tab), ``dejo_ucn``, ``eliminado`` (the last state is ``E``) or ``sin_informacion``; the parts add up to
+  definition as the "Traslados" tab), ``dejo_ucn``, ``eliminado`` (the last state is ``E`` with an ACADEMIC cause, D125; a last ``E`` closed for an administrative reason is
+  ``dejo_ucn``) or ``sin_informacion``; the parts add up to
   ``n``. Descriptive: no model.
 * ``semestres``  semester of permanence (1-14) in which those same episodes leave: change of program, leave the UCN or eliminated.
   Descriptive: no model.
@@ -17,7 +18,7 @@ Fourteen blocks, each for "Toda la UCN" and for every faculty (by name). The fir
   once, in the last one; with their causes, the Banner enrollment of the year as denominator and, under "Toda la UCN", the
   reconciliation with SIES; ``totales`` repeats the same counts), up to 202520, plus the
   model check, T5 at k = 2: elimination in the two semesters after the 2nd one, by year (cohort + 1 = year of the first
-  semester of the window). Observed in every year with data, expected (kept model ``gru_adm``) only in the test years. Plus the
+  semester of the window). Observed in every year with data, expected (kept model ``lr_umb``, D126) only in the test years. Plus the
   causal of every elimination of undergraduate episodes since 2016, grouped as in P117.
 * ``alcance``    T1 at k = 1 on test: capture curve (share of the students who did not continue that a given share of
   supported students, ordered by predicted risk, would have reached) and the figure for the 10 % of highest risk.
@@ -61,13 +62,14 @@ import pandas as pd
 from evaluation import facultades as FA
 from evaluation import vista_modelo_visible as MVIS
 from evaluation.grupos_facultad import alinear, poner_facultad, sin_nan
+from pipelines.snapshots import rules_causal as RC
 
 RAIZ = Path(__file__).resolve().parents[1]
 UCN = "Toda la UCN"
 HORIZONTE_SEM = 14                    # 7 years from entry: the same horizon for every program (decision 1 of the design)
 CLASES = ("egresado", "matriculado", "cambio_programa", "dejo_ucn", "eliminado", "sin_informacion")
 SALIDAS = ("cambio_programa", "dejo_ucn", "eliminado")
-MODELO_T1, MODELO_T5 = "cb_acad", "gru_adm"
+MODELO_T1, MODELO_T5 = "cb_acad", "lr_umb"          # T5 kept model after D126 (academic target + rule-proximity group): logistic regression, D114
 MODELO_T2 = "cb_c_nuevas"
 ANIO_REGLAMENTO = 2025                # new academic regulation from 202520 (P117 / P118)
 PERIODO_TOTALES_HASTA = "202520"       # last closed period of the yearly totals (2025 is the last full year)
@@ -77,24 +79,21 @@ PASOS_CURVA = 20                      # capture curve: one point every 5 % of su
 FRACCION_APOYO = 0.10
 CLASES_T5 = ("continua", "egreso", "transicion", "eliminacion", "otra_salida")
 
-# P117 grouping of ``neural_core.evento_estado.cod_causal`` (checked against the causal text of ``ban_estados_academicos``):
-# 0x = Art. 50, 2x = Art. 52, 5x = Art. 46 (from 202520), 84 / 5Z = Art. 77 / 51 "Egres.Elim.".
-GRUPOS_CAUSAL = {
-    "tercera": ("3.ª oportunidad", ("0B", "2B", "5B")),
-    "segunda": ("2.ª oportunidad", ("0C", "2A", "5A")),
-    "no_inscribe": ("No inscribe asignaturas", ("0D", "2D", "5I")),
-    "avance": ("Avance o permanencia", ("0A", "2C")),
-    "egresado": ("Egresado sin titularse", ("84", "5Z")),
-    "otras": ("Otras causas", ()),
-}
-_CODIGO_A_GRUPO = {c: g for g, (_, codigos) in GRUPOS_CAUSAL.items() for c in codigos}
+# Grouping of ``neural_core.evento_estado.cod_causal``: ONE definition for the whole module (``pipelines.snapshots.rules_causal``, read
+# from the causal text of ``ban_estados_academicos``: 0x = Art. 50, 2x = Art. 52, 5x = Art. 46 from 202520, 84 / 5Z = "Egres.Elim.").
+GRUPOS_CAUSAL = {g: (etiqueta, tuple(sorted(c for c, gg in RC.TABLA_CAUSAL.items() if gg == g))) for g, etiqueta in RC.GRUPOS_CAUSAL.items()}
+# The yearly elimination series counts ACADEMIC eliminations only: a person is counted once, in the year of the FIRST academic elimination of
+# their whole history. Administrative closures (no inscribe asignaturas, egresado sin titularse) are published apart, never as a rate, and
+# ``otras`` is neither (its own line outside the academic rate).
+GRUPOS_ACADEMICOS = RC.GRUPOS_ACADEMICOS            # tercera, segunda, avance and varias (combined academic causes)
+GRUPOS_ADMINISTRATIVOS = RC.GRUPOS_ADMINISTRATIVOS
+SEMESTRES_REGULARES = ("10", "20")                  # the enrollment of a year is the one of its regular semesters
+grupo_causal = RC.grupo_causal                       # a missing or unknown code is ``otras``; ``00`` ("Apto") is ``RC.APTO``, not an elimination
 
 
-def grupo_causal(cod: Optional[str]) -> str:
-    """Group of an elimination causal code; combined letters, "Otros/Migración", 46-C, Art. 29 and a missing code are ``otras``."""
-    if cod is None or (isinstance(cod, float) and math.isnan(cod)):
-        return "otras"
-    return _CODIGO_A_GRUPO.get(str(cod).strip().upper(), "otras")
+def sin_apto(causas: pd.DataFrame) -> pd.DataFrame:
+    """The ``E`` states without the code ``00`` ("Apto"), which is not an elimination."""
+    return causas.loc[causas["cod_causal"].map(grupo_causal) != RC.APTO]
 
 
 # ----------------------------------------------------------------------------------------------------- helpers
@@ -108,24 +107,37 @@ def _col_bool(d: pd.DataFrame, nombre: str) -> pd.Series:
     return d[nombre].fillna(False).astype(bool) if nombre in d else pd.Series(False, index=d.index)
 
 
-def clasificar(t3: pd.DataFrame) -> pd.Series:
+def clasificar(t3: pd.DataFrame, horizonte: int = HORIZONTE_SEM) -> pd.Series:
     """Class (``CLASES``) of every episode at the horizon, applying these rules in order: (1) egress (``causa == 1``) within
     ``HORIZONTE_SEM``: ``egresado``; (2) definitive exit (``causa == 2``) within it: ``cambio_programa`` if there is a transfer, else
-    ``eliminado`` if the last state is ``E``, else ``dejo_ucn`` (a transfer goes first: whoever is still in the UCN did not leave it);
+    ``eliminado`` if the last state is ``E`` with an academic cause (``eliminado`` column, see ``con_eliminado_academico``), else ``dejo_ucn``
+    (a transfer goes first: whoever is still in the UCN did not leave it; an exit closed by an administrative ``E`` is a departure);
     (3) an event after the horizon, or censored at or after it: ``matriculado``; (4) anything else: ``sin_informacion``.
-    ``t3``: ``tiempo``, ``causa`` and, when present, ``cambio_programa`` and ``eliminado``."""
+    ``t3``: ``tiempo``, ``causa`` and, when present, ``cambio_programa`` and ``eliminado``. ``horizonte`` replaces ``HORIZONTE_SEM``
+    to ask the same question at an earlier point in time (``habitual_a_la_fecha``)."""
     tiempo = t3["tiempo"].astype("float64")
     causa = t3["causa"].astype("float64")
-    dentro = tiempo <= HORIZONTE_SEM
+    dentro = tiempo <= horizonte
     salida = (causa == 2) & dentro
     cambio, elim = _col_bool(t3, "cambio_programa"), _col_bool(t3, "eliminado")
     clase = pd.Series("sin_informacion", index=t3.index, dtype=object)
-    clase[(tiempo > HORIZONTE_SEM) | ((causa == 0) & (tiempo >= HORIZONTE_SEM))] = "matriculado"
+    clase[(tiempo > horizonte) | ((causa == 0) & (tiempo >= horizonte))] = "matriculado"
     clase[salida & ~cambio] = "dejo_ucn"
     clase[salida & ~cambio & elim] = "eliminado"
     clase[salida & cambio] = "cambio_programa"
     clase[(causa == 1) & dentro] = "egresado"
     return clase
+
+
+def con_eliminado_academico(t3: pd.DataFrame) -> pd.DataFrame:
+    """Sets ``eliminado`` of the episodes of ``Q_T3``: the last state is ``E`` AND its cause is ACADEMIC (``rules_causal``). A last ``E``
+    with an administrative cause (no inscribe asignaturas, egresado sin titularse) or an ``otras`` / missing cause is not an elimination:
+    ``clasificar`` then reads that exit as ``dejo_ucn`` (an egress, ``causa == 1``, stays ``egresado``). Without the cause column the
+    frame is returned as it came (``eliminado`` already meaning academic)."""
+    if "ultimo_e" not in t3:
+        return t3.assign(eliminado=t3["eliminado"].astype(bool)) if "eliminado" in t3 else t3
+    academica = t3["ultimo_causal"].map(RC.es_academica).astype(bool) if "ultimo_causal" in t3 else False
+    return t3.assign(eliminado=t3["ultimo_e"].astype(bool) & academica)
 
 
 def cohortes_elegibles(t3: pd.DataFrame) -> List[int]:
@@ -206,23 +218,108 @@ def ventana_primer_anio(periodo_admision: Any) -> List[str]:
     return [f"{i // 2}{'10' if i % 2 == 0 else '20'}" for i in range(sem, sem + SEMESTRES_PRIMER_ANIO)]
 
 
-def _reprobacion_primer_anio(g: pd.DataFrame, primer_anio: Optional[pd.DataFrame], corte: str):
+def _semestres_contados(g: pd.DataFrame, corte: str, solo_primero: bool = False):
+    """``({episodio_id: [periodos]}, pandemia)``: the first-year regular semesters of each episode up to ``corte`` minus
+    ``PERIODOS_SIN_REPROBACION``; ``pandemia`` is True when some episode lost a semester of its window to that exclusion.
+    ``solo_primero`` keeps only the FIRST semester of the window (nothing when that one is a P58 period or not closed yet): the
+    like-for-like base of a cohort whose first year is still incomplete."""
+    contados, pandemia = {}, False
+    for eid, adm in zip(g["episodio_id"], g["periodo_admision"]):
+        ventana = ventana_primer_anio(adm)
+        validos = [p for p in (ventana[:1] if solo_primero else ventana) if p <= corte]
+        cuenta = [p for p in validos if p not in PERIODOS_SIN_REPROBACION]
+        pandemia = pandemia or len(cuenta) < len(validos)
+        contados[eid] = cuenta
+    return contados, pandemia
+
+
+def _ventanas_contadas(contados: Mapping[Any, List[str]]) -> pd.DataFrame:
+    return pd.DataFrame([(e, p) for e, ps in contados.items() for p in ps], columns=["episodio_id", "periodo"])
+
+
+FAMILIAS_BASICAS = ("mat", "fis", "qui")                                          # same keys as ``features_ramos_basicos.NOMBRES``
+
+
+def _ramos_basicos_primer_anio(g: pd.DataFrame, familias: Optional[pd.DataFrame], corte: str, solo_primero: bool = False) -> Optional[Dict[str, Any]]:
+    """``{mat, fis, qui}`` each ``{reprobados, evaluados}`` (``None`` with no evaluated attempt of the family) over the SAME window as
+    ``_reprobacion_primer_anio`` (first two regular semesters up to ``corte``, P58 periods dropped; per course enrolment, not per student),
+    from ``familias`` (``episodio_id``, ``periodo``, ``fam``, ``intentos``, ``reprobados``). ``None`` when the inputs are missing or no
+    semester of the cohort can be counted yet. A family count is a subset of the overall first-year count. ``solo_primero`` restricts it
+    to the first semester of the window (see ``_semestres_contados``)."""
+    if familias is None or not {"episodio_id", "periodo_admision"} <= set(g.columns):
+        return None
+    contados, _ = _semestres_contados(g, corte, solo_primero)
+    if not any(contados.values()):
+        return None
+    a = familias.merge(_ventanas_contadas(contados), on=["episodio_id", "periodo"], how="inner")
+    out: Dict[str, Any] = {}
+    for f in FAMILIAS_BASICAS:
+        x = a.loc[a["fam"] == f]
+        evaluados = int(x["intentos"].sum())
+        out[f] = {"reprobados": int(x["reprobados"].sum()), "evaluados": evaluados} if evaluados > 0 else None
+    return out
+
+
+GRUPOS_TIPO = ("profesional", "basicas", "general", "otras")                     # same keys as ``features_tipo_ramo.GRUPOS``
+MIN_EVALUADOS_DEPTO = 10                  # a department with fewer evaluated attempts in a group is folded into "Otros departamentos"
+OTROS_DEPARTAMENTOS = "Otros departamentos"
+
+
+def _departamentos_primer_anio(a: pd.DataFrame, nombres: Mapping[str, str]) -> List[Dict[str, Any]]:
+    """``{grupo, cod_depto, nombre, reprobados, evaluados}`` per (group, department) of the windowed attempts ``a`` (``grupo``,
+    ``cod_depto``, ``intentos``, ``reprobados``): groups in ``GRUPOS_TIPO`` order, departments by evaluated attempts (descending, ties by
+    code); the departments under ``MIN_EVALUADOS_DEPTO`` evaluated attempts add up to ONE ``Otros departamentos`` line (``cod_depto``
+    ``None``) that closes the group. The lines of a group add up to the group total."""
+    filas: List[Dict[str, Any]] = []
+    sumas = a.assign(cod_depto=a["cod_depto"].fillna("?").astype(str)).groupby(["grupo", "cod_depto"], as_index=False)[["intentos", "reprobados"]].sum()
+    for gr in GRUPOS_TIPO:
+        x = sumas.loc[(sumas["grupo"] == gr) & (sumas["intentos"] > 0)].sort_values(["intentos", "cod_depto"], ascending=[False, True], kind="stable")
+        grandes, chicas = x.loc[x["intentos"] >= MIN_EVALUADOS_DEPTO], x.loc[x["intentos"] < MIN_EVALUADOS_DEPTO]
+        for cod, ev, rep in zip(grandes["cod_depto"], grandes["intentos"], grandes["reprobados"]):
+            filas.append({"grupo": gr, "cod_depto": cod, "nombre": nombres.get(cod, cod), "reprobados": int(rep), "evaluados": int(ev)})
+        if len(chicas):
+            filas.append({"grupo": gr, "cod_depto": None, "nombre": OTROS_DEPARTAMENTOS, "reprobados": int(chicas["reprobados"].sum()),
+                          "evaluados": int(chicas["intentos"].sum())})
+    return filas
+
+
+def _ramos_por_tipo_primer_anio(g: pd.DataFrame, tipos: Optional[pd.DataFrame], corte: str,
+                                nombres: Optional[Mapping[str, str]], solo_primero: bool = False) -> Optional[Dict[str, Any]]:
+    """``{profesional, basicas, general, otras, departamentos}`` over the SAME first-year window as ``_reprobacion_primer_anio`` (first
+    two regular semesters up to ``corte``, P58 periods dropped; per course enrolment, not per student) from ``tipos`` (``episodio_id``,
+    ``periodo``, ``grupo``, ``cod_depto``, ``intentos``, ``reprobados``). Each group is ``{reprobados, evaluados}`` or ``None`` without an
+    evaluated attempt; ``departamentos`` is ``_departamentos_primer_anio``. ``None`` when the input is missing or no semester of the cohort
+    can be counted yet. A group count is a subset of the overall first-year count. ``solo_primero`` restricts it to the first semester of
+    the window and leaves ``departamentos`` empty."""
+    if tipos is None or not {"episodio_id", "periodo_admision"} <= set(g.columns):
+        return None
+    contados, _ = _semestres_contados(g, corte, solo_primero)
+    if not any(contados.values()):
+        return None
+    a = tipos.merge(_ventanas_contadas(contados), on=["episodio_id", "periodo"], how="inner")
+    out: Dict[str, Any] = {}
+    for gr in GRUPOS_TIPO:
+        x = a.loc[a["grupo"] == gr]
+        evaluados = int(x["intentos"].sum())
+        out[gr] = {"reprobados": int(x["reprobados"].sum()), "evaluados": evaluados} if evaluados > 0 else None
+    out["departamentos"] = [] if solo_primero else _departamentos_primer_anio(a, nombres or {})
+    return out
+
+
+def _reprobacion_primer_anio(g: pd.DataFrame, primer_anio: Optional[pd.DataFrame], corte: str, solo_primero: bool = False):
     """``(value, motivo)`` of the first-year course failure of the episodes of ``g`` (one cohort of one filter). ``value`` is
     ``{reprobados, evaluados, semestres_contados}`` over the evaluated attempts of the first two regular semesters of each episode
     (``ventana_primer_anio``) up to ``corte``, minus ``PERIODOS_SIN_REPROBACION``; it counts ATTEMPTS (course enrolments), not students.
     ``semestres_contados`` is the smallest number of counted semesters among the episodes that have at least one (1 or 2).
     ``None`` with ``motivo`` ``pandemia`` (every possible semester is a P58 period), ``sin_observar`` (no regular semester up to
     ``corte``) or ``sin_notas`` (counted semesters but no evaluated attempt); a value with ``motivo`` ``pandemia_parcial`` when a
-    semester of some episode's window was dropped as a P58 period; ``(None, None)`` when the inputs are missing."""
+    semester of some episode's window was dropped as a P58 period; ``(None, None)`` when the inputs are missing. ``hasta`` is the last
+    period counted (it names the observed period of a first year that is still incomplete). ``solo_primero`` counts only the first
+    semester of each window (``reprobacion_primer_semestre``, the usual of an incomplete first year)."""
     if primer_anio is None or not {"episodio_id", "periodo_admision"} <= set(g.columns):
         return None, None
-    contados, pandemia = {}, False
-    for eid, adm in zip(g["episodio_id"], g["periodo_admision"]):
-        validos = [p for p in ventana_primer_anio(adm) if p <= corte]
-        cuenta = [p for p in validos if p not in PERIODOS_SIN_REPROBACION]
-        pandemia = pandemia or len(cuenta) < len(validos)
-        contados[eid] = cuenta
-    ventanas = pd.DataFrame([(e, p) for e, ps in contados.items() for p in ps], columns=["episodio_id", "periodo"])
+    contados, pandemia = _semestres_contados(g, corte, solo_primero)
+    ventanas = _ventanas_contadas(contados)
     con_semestre = [len(ps) for ps in contados.values() if ps]
     if not con_semestre:
         return None, ("pandemia" if pandemia else "sin_observar")
@@ -230,12 +327,35 @@ def _reprobacion_primer_anio(g: pd.DataFrame, primer_anio: Optional[pd.DataFrame
     evaluados = int(a["intentos"].sum())
     if evaluados == 0:
         return None, "sin_notas"
-    valor = {"reprobados": int(a["reprobados"].sum()), "evaluados": evaluados, "semestres_contados": int(min(con_semestre))}
+    valor = {"reprobados": int(a["reprobados"].sum()), "evaluados": evaluados, "semestres_contados": int(min(con_semestre)),
+             "hasta": max(p for ps in contados.values() for p in ps)}
     return valor, ("pandemia_parcial" if pandemia else None)          # some semester of the window is a P58 period
 
 
+HABITUAL_CLAVES = (("egresados", "egresado"), ("cambio_programa", "cambio_programa"), ("dejaron_ucn", "dejo_ucn"), ("eliminados", "eliminado"))
+MIN_CERRADAS = 3                       # closed generations needed to call something "usual" (same rule as the front end)
+
+
+def habitual_a_la_fecha(d: pd.DataFrame, elegibles: Iterable[int], cohorte: int, semestres: int) -> Dict[str, Any]:
+    """The usual of a cohort still being followed, measured at the SAME number of semesters since entry: for every closed cohort of
+    ``elegibles`` except ``cohorte`` (with entries), the share of its entries that had egressed / changed program / left the UCN /
+    been eliminated within ``semestres`` (``clasificar`` with that horizon, so the rule is the funnel's); the usual is the median of
+    those shares. ``{semestres, n_cerradas, egresados, cambio_programa, dejaron_ucn, eliminados}``; each figure is ``None`` with fewer
+    than ``MIN_CERRADAS`` closed cohorts. Aggregates only."""
+    cerradas = {int(e) for e in elegibles}
+    cerr = [g for c, g in d.groupby("cohorte_anio", sort=True) if int(c) in cerradas and int(c) != int(cohorte) and len(g) > 0]
+    out: Dict[str, Any] = {"semestres": int(semestres), "n_cerradas": len(cerr)}
+    clases = [clasificar(g, int(semestres)) for g in cerr]
+    for clave, clase in HABITUAL_CLAVES:
+        out[clave] = float(np.median([float((c == clase).mean()) for c in clases])) if len(cerr) >= MIN_CERRADAS else None
+    return out
+
+
 def bloque_generaciones(d: pd.DataFrame, elegibles: Iterable[int], corte: str,
-                        primer_anio: Optional[pd.DataFrame] = None) -> Optional[Dict[str, Any]]:
+                        primer_anio: Optional[pd.DataFrame] = None, oficial: Optional[Mapping[str, Any]] = None,
+                        filtro: Optional[str] = None, primer_anio_familias: Optional[pd.DataFrame] = None,
+                        primer_anio_tipos: Optional[pd.DataFrame] = None,
+                        nombres_deptos: Optional[Mapping[str, str]] = None) -> Optional[Dict[str, Any]]:
     """``{horizonte_sem, corte, filas}``: one row per entry cohort of ``d`` (ascending), ``None`` when ``d`` is empty. A cohort of
     ``elegibles`` is ``cerrada`` and its ``resultado`` uses ``clasificar`` (the same rule as the funnel, so the closed rows add up to
     ``bloque_trayectoria``); any other is ``en_curso`` and its ``resultado`` uses ``clasificar_en_curso``. Either way ``resultado`` adds
@@ -244,10 +364,16 @@ def bloque_generaciones(d: pd.DataFrame, elegibles: Iterable[int], corte: str,
     cohort (``{reprobados, evaluados, semestres_contados}``, per attempt = course enrolment, not per student; see
     ``_reprobacion_primer_anio``), computed from ``primer_anio`` (``episodio_id``, ``periodo``, ``intentos``, ``reprobados``: evaluated
     attempts aggregated by episode and period) for the SAME episodes of the row; ``None`` when it cannot be observed, and then
-    ``reprobacion_primer_anio_motivo`` says why (``pandemia``, ``sin_observar``, ``sin_notas``). Aggregates only; no model expectation
-    for any cohort."""
+    ``reprobacion_primer_anio_motivo`` says why (``pandemia``, ``sin_observar``, ``sin_notas``). ``retencion_oficial`` is the SIES
+    first-year retention of the cohort for ``filtro`` (``{numerador, denominador}``), read exactly as ``retencion_por_cohorte`` reads
+    it, ``None`` when ``oficial`` or ``filtro`` is missing or SIES has no figure. ``ramos_basicos_primer_anio`` splits that same first-year
+    window by basic-science family (``{mat, fis, qui}``, see ``_ramos_basicos_primer_anio``) from ``primer_anio_familias``; ``None`` without
+    that frame. ``ramos_por_tipo_primer_anio`` splits the same window by course type relative to the program (``profesional``, ``basicas``,
+    ``general``, ``otras``) and lists the departments of each type (see ``_ramos_por_tipo_primer_anio``) from ``primer_anio_tipos`` and the
+    names ``nombres_deptos``; ``None`` without that frame. Aggregates only; no model expectation for any cohort."""
     if d.empty:
         return None
+    cifras = _cifras_retencion_oficial(oficial, filtro) if filtro is not None else {}
     elegibles = {int(c) for c in elegibles}
     d = con_clase(d)
     filas = []
@@ -263,10 +389,17 @@ def bloque_generaciones(d: pd.DataFrame, elegibles: Iterable[int], corte: str,
         if "matriculado_siguiente" in g and observados >= MIN_SEM_SEGUNDO_ANIO:
             siguieron = {"numerador": int(g["matriculado_siguiente"].fillna(False).astype(bool).sum()), "denominador": int(len(g))}
         reprobacion, motivo = _reprobacion_primer_anio(g, primer_anio, corte)
+        primer_semestre, _ = _reprobacion_primer_anio(g, primer_anio, corte, solo_primero=True)
         filas.append({"cohorte": cohorte, "n": int(len(g)), "pocos_casos": bool(len(g) < N_POCOS_CASOS),
                       "estado": "cerrada" if cerrada else "en_curso", "semestres_observados": min(observados, HORIZONTE_SEM),
-                      "resultado": resultado, "siguieron_2do_anio": siguieron,
-                      "reprobacion_primer_anio": reprobacion, "reprobacion_primer_anio_motivo": motivo})
+                      "resultado": resultado, "siguieron_2do_anio": siguieron, "retencion_oficial": _cifra_retencion(cifras.get(str(cohorte))),
+                      "reprobacion_primer_anio": reprobacion, "reprobacion_primer_anio_motivo": motivo,
+                      "ramos_basicos_primer_anio": _ramos_basicos_primer_anio(g, primer_anio_familias, corte),
+                      "ramos_por_tipo_primer_anio": _ramos_por_tipo_primer_anio(g, primer_anio_tipos, corte, nombres_deptos),
+                      "reprobacion_primer_semestre": primer_semestre,
+                      "ramos_basicos_primer_semestre": _ramos_basicos_primer_anio(g, primer_anio_familias, corte, solo_primero=True),
+                      "ramos_por_tipo_primer_semestre": _ramos_por_tipo_primer_anio(g, primer_anio_tipos, corte, nombres_deptos, solo_primero=True),
+                      "habitual_a_la_fecha": None if cerrada else habitual_a_la_fecha(d, elegibles, cohorte, min(observados, HORIZONTE_SEM))})
     return {"horizonte_sem": HORIZONTE_SEM, "corte": str(corte), "filas": filas}
 
 
@@ -327,7 +460,9 @@ def bloque_anios(d: pd.DataFrame) -> List[Dict[str, Any]]:
     d = d.assign(anio=d["cohorte_anio"].astype(int) + 1)
     for anio, g in d.groupby("anio", sort=True):
         obs = g.loc[g["resultado"].isin(CLASES_T5)]
-        n, elim = int(len(obs)), int((obs["resultado"] == "eliminacion").sum())
+        n = int(len(obs))
+        # D125: only the ACADEMIC eliminations are eliminations (an administrative closure is an exit); frames without the column keep the outcome
+        elim = int(((obs["resultado"] == "eliminacion") & obs["eliminacion_academica"].astype(bool)).sum()) if "eliminacion_academica" in obs             else int((obs["resultado"] == "eliminacion").sum())
         if n == 0:
             continue
         fila: Dict[str, Any] = {"anio": int(anio), "n": n, "eliminados": elim, "tasa": elim / n,
@@ -368,6 +503,19 @@ def _causales_anio(cod_causal: pd.Series) -> List[Dict[str, Any]]:
     return [{"grupo": g, "etiqueta": etiqueta, "n": int(grupos.get(g, 0))} for g, (etiqueta, _) in GRUPOS_CAUSAL.items()]
 
 
+def causales_de(grupos: Iterable[str], claves: Iterable[str]) -> List[Dict[str, Any]]:
+    """``[{grupo, etiqueta, n}]`` of ``claves`` (in that order) counting each cause group of ``grupos`` (a column of group names)."""
+    cuenta = pd.Series(list(grupos), dtype=object).value_counts()
+    return [{"grupo": g, "etiqueta": GRUPOS_CAUSAL[g][0], "n": int(cuenta.get(g, 0))} for g in claves]
+
+
+def personas_por_anio(matricula: Optional[pd.DataFrame]) -> Dict[int, set]:
+    """``{year: set of persons}`` enrolled in any program of the frame (any regular semester). In-memory only: it feeds ``volvieron``."""
+    if matricula is None or not len(matricula) or "persona_key" not in matricula:
+        return {}
+    return {int(a): set(g["persona_key"]) for a, g in matricula.groupby("anio")}
+
+
 def _cifra_oficial(oficial: Optional[Mapping[str, Any]], indicador: str, filtro: str, periodo: str) -> Optional[Dict[str, Any]]:
     try:
         return oficial["indicadores"][indicador][filtro][periodo]
@@ -375,42 +523,76 @@ def _cifra_oficial(oficial: Optional[Mapping[str, Any]], indicador: str, filtro:
         return None
 
 
-def bloque_eliminados_anio(elim: pd.DataFrame, matricula: Optional[pd.DataFrame], oficial: Optional[Mapping[str, Any]],
-                           filtro: str) -> List[Dict[str, Any]]:
-    """``[{anio, eliminados, matriculados, pct, fuente_matriculados, causales: [{grupo, etiqueta, n}], cuadre}]`` of one filter.
+def bloque_eliminados_anio(primeras: pd.DataFrame, matricula: Optional[pd.DataFrame], oficial: Optional[Mapping[str, Any]], filtro: str,
+                           cierres: Optional[pd.DataFrame] = None,
+                           matriculados_global: Optional[Mapping[int, Any]] = None) -> List[Dict[str, Any]]:
+    """``[{anio, eliminados, matriculados, pct, fuente_matriculados, causales, volvieron, administrativos, administrativos_causales, otras,
+    cuadre}]`` of one filter: ACADEMIC eliminations by calendar year.
 
-    ``elim``: its eliminations, one per person and year (``una_por_persona_anio`` filtered), with ``anio`` and ``cod_causal``.
-    ``matricula``: ``(anio, cod_programa, persona_key)`` rows of the filter (Banner at the 1st semester of the year); ``matriculados``
-    are its DISTINCT persons. With ``DENOMINADOR_ELIMINADOS == "sies"`` the SIES enrollment of the filter is used instead (Banner when
-    SIES has no figure for it). ``cuadre`` is only under "Toda la UCN" and only when the denominator is Banner: the enrollment of SIES
-    (person-program) against Banner (persons), with ``doble_programa`` = person-program rows minus persons."""
+    * ``eliminados`` (numerator): distinct persons whose FIRST academic elimination ever (``vista_egreso.primera_academica``; ``primeras``
+      is its part of this filter inside the published window) falls in the year. ``causales`` are the academic groups only and add up to it.
+    * ``matriculados`` (denominator): distinct persons with an enrollment state in any regular semester (10 or 20) of the year in the
+      programs of the filter (``matricula``: ``anio``, ``persona_key``, ``cod_programa`` and, when present, ``sem``), united with the
+      numerator persons, so the numerator is always a subset. With ``DENOMINADOR_ELIMINADOS == "sies"`` the SIES enrollment of the filter
+      is used instead (Banner when SIES has no figure for it).
+    * ``volvieron``: of the numerator, the persons enrolled in the next year in ANY program (``matriculados_global``: year -> persons);
+      ``None`` when the next year is not fully observed (after ``PERIODO_TOTALES_HASTA``) or without that frame.
+    * ``administrativos`` / ``administrativos_causales`` / ``otras``: distinct persons with an administrative closure (or an ``otras``
+      cause) in the year who are not in the academic numerator of that year (``cierres``: ``vista_egreso.cierres_por_anio`` of this
+      filter). Apart figures, never a rate and never inside ``causales``.
+    * ``cuadre`` is only under "Toda la UCN" and only when the denominator is Banner: the SIES enrollment (person-program, 1st semester)
+      against Banner, naming what differs (``doble_programa``, ``solo_segundo_semestre``, ``eliminados_sin_matricula``)."""
     from evaluation import vista_oficial as VO
 
-    anios = set(int(a) for a in elim["anio"].unique()) if len(elim) else set()
-    por_persona: Dict[int, int] = {}
-    por_fila: Dict[int, int] = {}
-    if matricula is not None and len(matricula):
-        por_persona = {int(a): int(n) for a, n in matricula.groupby("anio")["persona_key"].nunique().items()}
-        por_fila = {int(a): int(n) for a, n in matricula.drop_duplicates(["anio", "cod_programa", "persona_key"]).groupby("anio").size().items()}
+    anios = set(int(a) for a in primeras["anio"].unique()) if len(primeras) else set()
+    hay_sem = matricula is not None and len(matricula) and "sem" in matricula
+    mat = matricula if matricula is not None and len(matricula) else None
+    por_persona: Dict[int, set] = {}
+    primer_sem: Dict[int, set] = {}
+    segundo_sem: Dict[int, set] = {}
+    filas_primer_sem: Dict[int, int] = {}
+    if mat is not None:
+        for a, g in mat.groupby("anio"):
+            por_persona[int(a)] = set(g["persona_key"])
+            en1 = g.loc[g["sem"] == "10"] if hay_sem else g
+            primer_sem[int(a)] = set(en1["persona_key"])
+            segundo_sem[int(a)] = set(g.loc[g["sem"] == "20", "persona_key"]) if hay_sem else set()
+            filas_primer_sem[int(a)] = int(len(en1.drop_duplicates(["cod_programa", "persona_key"])))
     hasta = int(PERIODO_TOTALES_HASTA[:4])
     anios = {a for a in anios | set(por_persona) if int(PERIODO_CAUSAL_DESDE[:4]) <= a <= hasta}
     filas = []
     for anio in sorted(anios):
-        g = elim.loc[elim["anio"] == anio] if len(elim) else elim
-        n = int(len(g))
-        den, fuente = por_persona.get(anio), ("banner" if anio in por_persona else None)
+        g = primeras.loc[primeras["anio"] == anio] if len(primeras) else primeras
+        numerador = set(g["persona_key"]) if len(g) else set()
+        n = len(numerador)
+        enrolados = por_persona.get(anio, set())
+        den, fuente = (len(enrolados | numerador), "banner") if anio in por_persona else (None, None)
         if VO.DENOMINADOR_ELIMINADOS == "sies":
             sies = _cifra_oficial(oficial, "matricula_pregrado", filtro, str(anio))
             if sies and sies.get("denominador"):
                 den, fuente = int(sies["denominador"]), "sies"
         cuadre = None
         if filtro == UCN and fuente == "banner":
-            dif = [{"concepto": "doble_programa", "n": por_fila.get(anio, 0) - por_persona.get(anio, 0)}]
+            solo_segundo = len(segundo_sem.get(anio, set()) - primer_sem.get(anio, set()))
+            sin_matricula = len(numerador - enrolados)
+            dif = [{"concepto": "doble_programa", "n": filas_primer_sem.get(anio, 0) - len(primer_sem.get(anio, set()))},
+                   {"concepto": "solo_segundo_semestre", "n": -solo_segundo},
+                   {"concepto": "eliminados_sin_matricula", "n": -sin_matricula}]
             ofi = _cifra_oficial(oficial, "matricula_pregrado", filtro, str(anio))
             cuadre = VO.cuadre("matricula_pregrado", str(anio), ofi, {"numerador": None, "denominador": den}, dif if ofi else [],
                                ofi.get("nivel") if ofi else None)
+        volvieron = None
+        if matriculados_global is not None and anio + 1 <= hasta:
+            siguiente = matriculados_global.get(anio + 1, set())
+            volvieron = len(numerador & set(siguiente))
+        c = cierres.loc[cierres["anio"] == anio] if cierres is not None and len(cierres) else None
+        admin = c.loc[c["tipo"] == "administrativo"] if c is not None else None
+        otras = c.loc[c["tipo"] == "otras"] if c is not None else None
         filas.append({"anio": anio, "eliminados": n, "matriculados": den, "pct": _pct(n, den) if den else None, "fuente_matriculados": fuente,
-                      "causales": _causales_anio(g["cod_causal"]) if n else _causales_anio(pd.Series([], dtype=object)), "cuadre": cuadre})
+                      "causales": causales_de(g["grupo"] if n else [], GRUPOS_ACADEMICOS), "volvieron": volvieron,
+                      "administrativos": int(len(admin)) if admin is not None else 0,
+                      "administrativos_causales": causales_de(admin["grupo"] if admin is not None else [], GRUPOS_ADMINISTRATIVOS),
+                      "otras": int(len(otras)) if otras is not None else 0, "cuadre": cuadre})
     return filas
 
 
@@ -478,28 +660,31 @@ def codigos_presentes(*frames: Optional[pd.DataFrame]) -> set:
 
 def lista_programas(programas: Optional[pd.DataFrame], presentes: Iterable[str], facultades: Iterable[str]) -> List[Dict[str, str]]:
     """The program filters: ``{codigo, nombre, facultad}`` of every program of the dictionary (``programas``: index ``cod_programa``,
-    ``nombre_programa``, ``facultad_nombre``) that has data and whose faculty is itself a filter. Ordered by faculty, then name."""
+    ``nombre_programa``, ``facultad_nombre`` and, when present, ``sede``) that has data and whose faculty is itself a filter. The name
+    carries the campus («DERECHO · Coquimbo») because several programs share a name in different campuses. Ordered by faculty, then name."""
     if programas is None:
         return []
+    from evaluation.facultades import nombre_con_sede
     facultades = set(facultades)
     por_codigo = {str(c): c for c in programas.index}
     out = []
     for cod in sorted(set(presentes)):
         if cod in por_codigo and programas.at[por_codigo[cod], "facultad_nombre"] in facultades:
-            out.append({"codigo": cod, "nombre": str(programas.at[por_codigo[cod], "nombre_programa"]),
+            out.append({"codigo": cod, "nombre": nombre_con_sede(programas.at[por_codigo[cod], "nombre_programa"],
+                                                              programas.at[por_codigo[cod], "sede"] if "sede" in programas.columns else None),
                         "facultad": str(programas.at[por_codigo[cod], "facultad_nombre"])})
     return sorted(out, key=lambda p: (p["facultad"], p["nombre"], p["codigo"]))
 
 
-def por_filtro(d: pd.DataFrame, nombres: List[str], f, codigos: Iterable[str] = ()) -> Dict[str, Any]:
-    """``{filtro: f(sub-frame)}`` for "Toda la UCN", every faculty and every program of ``codigos``; ``None`` results are dropped."""
+def por_filtro(d: pd.DataFrame, nombres: List[str], f, codigos: Iterable[str] = (), con_filtro: bool = False) -> Dict[str, Any]:
+    """``{filtro: f(sub-frame)}`` (``f(sub-frame, filtro)`` with ``con_filtro``) for "Toda la UCN", every faculty and every program of ``codigos``; ``None`` results are dropped."""
     codigos = list(codigos)
     t = trozos(d, codigos)
     out = {}
     for filtro in construir_filtros(nombres) + codigos:
         if filtro not in t:
             continue
-        r = f(t[filtro])
+        r = f(t[filtro], filtro) if con_filtro else f(t[filtro])
         if r is not None:
             out[filtro] = r
     return out
@@ -513,23 +698,29 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
                         esperar_semestre: Optional[Mapping[str, Any]] = None,
                         programas: Optional[pd.DataFrame] = None,
                         corte: Optional[str] = None,
-                        primer_anio: Optional[pd.DataFrame] = None) -> Dict[str, Any]:
+                        primer_anio: Optional[pd.DataFrame] = None,
+                        primer_anio_familias: Optional[pd.DataFrame] = None,
+                        primer_anio_tipos: Optional[pd.DataFrame] = None,
+                        nombres_deptos: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """All blocks from the prepared frames (each with a ``facultad`` column).
 
     ``t3`` is every T3 k = 0 episode (``Q_T3`` columns: ``cohorte_anio``, ``seguimiento_max``, ``tiempo``, ``causa``, ``eliminado``,
     ``cambio_programa``, and for the time to graduate ``cod_programa``, ``programa``, ``duracion_nominal_sem``); only the episodes of
     the cohorts of ``cohortes_elegibles`` enter ``trayectoria``, ``semestres`` and ``tiempo_egreso``, so the three share one population.
-    ``t1`` rows align with ``y1`` / ``p1``; ``t5`` has ``cohorte_anio``, ``resultado`` and ``p``; ``causas`` has ``cod_causal``.
+    ``t1`` rows align with ``y1`` / ``p1``; ``t5`` has ``cohorte_anio``, ``resultado`` and ``p``; ``causas`` is the whole history of ``E`` states (``cod_causal``, ``periodo``, ``persona_key``).
     Optional inputs of the course blocks (each with ``facultad``): ``ramos`` (aggregated attempts), ``esperado`` (failures
-    versus expected by window), ``prerreq`` (prerequisite edges). ``matricula`` (``anio``, ``cod_programa``, ``persona_key``,
-    ``facultad``: Banner enrollment at the 1st semester) is the denominator of the eliminations of every year; ``oficial`` is the
+    versus expected by window), ``prerreq`` (prerequisite edges). ``matricula`` (``anio``, ``sem``, ``cod_programa``, ``persona_key``,
+    ``facultad``: Banner enrollment in the regular semesters) is the denominator of the academic eliminations of every year; ``oficial`` is the
     document of ``vista_oficial.cargar_oficial`` (or ``None``) for the SIES reconciliation line.
     ``senales`` and ``esperar_semestre`` are the finished blocks of ``vista_modelo``; they are stored under "Toda la UCN" only.
     ``programas`` (index ``cod_programa``, ``nombre_programa``, ``facultad_nombre``) turns on the program filters: every frame needs
     ``cod_programa`` for its program blocks. ``corte`` is the last closed period read (default ``CORTE_SEGUIMIENTO``); it is
     published in ``generaciones``, which covers every entry cohort of ``t3`` (not only the eligible ones). ``primer_anio`` (``Q_PRIMER_ANIO``:
     ``episodio_id``, ``periodo``, ``intentos``, ``reprobados``) turns on the first-year course failure of each cohort; ``t3`` then needs
-    ``episodio_id`` and ``periodo_admision``."""
+    ``episodio_id`` and ``periodo_admision``. ``primer_anio_familias`` (``episodio_id``, ``periodo``, ``fam``, ``intentos``,
+    ``reprobados``; ``fam`` in mat / fis / qui) adds ``ramos_basicos_primer_anio`` to every ``generaciones`` row. ``primer_anio_tipos``
+    (``episodio_id``, ``periodo``, ``grupo``, ``cod_depto``, ``intentos``, ``reprobados``) with ``nombres_deptos`` (``cod_depto`` -> name)
+    adds ``ramos_por_tipo_primer_anio``."""
     from evaluation import vista_egreso as VE, vista_permanencia as VP, vista_ramos as VR
 
     extra = [x["facultad"] for x in (ramos, esperado) if x is not None]
@@ -547,8 +738,11 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
     elegibles = cohortes_elegibles(t3)
     t3e = t3.loc[t3["cohorte_anio"].isin(elegibles)]                              # ONE population for the funnel, the semesters and the time
     causas_ok = {"episodio_id", "periodo", "cod_programa"} <= set(causas.columns)
-    base_causas = VE.una_por_episodio(causas) if causas_ok else causas            # same window and one per episode as causales_programa
-    anual = VE.una_por_persona_anio(causas) if causas_ok else causas               # one per person and year, computed ONCE for every filter
+    base_causas = VE.una_por_episodio(causas) if causas_ok else causas            # window and one per episode: the inherited whole-period causes
+    # ACADEMIC eliminations only: the first academic elimination ever of each person and the administrative closures apart, both computed ONCE
+    # over the whole undergraduate frame and filtered afterwards, so programs add up to their faculty and faculties to the UCN
+    primeras = VE.primera_academica(causas) if causas_ok else causas
+    cierres = VE.cierres_por_anio(causas, primeras) if causas_ok else causas
     tray = pf(t3e, bloque_trayectoria)
     frames_t3 = trozos(t3e, cods)
     for filtro, bloque in tray.items():                                            # the reconciliation line of each funnel
@@ -559,10 +753,12 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
         "horizonte_sem": HORIZONTE_SEM,
         "trayectoria": tray,
         "semestres": pf(t3e, bloque_semestres),
-        "generaciones": pf(t3, lambda x: bloque_generaciones(x, elegibles, corte or CORTE_SEGUIMIENTO, primer_anio)),
+        "generaciones": por_filtro(t3, nombres, lambda x, f: bloque_generaciones(x, elegibles, corte or CORTE_SEGUIMIENTO, primer_anio, oficial, f,
+                                                                           primer_anio_familias, primer_anio_tipos, nombres_deptos),
+                                   cods, con_filtro=True),
         "siguieron": _siguieron(t1, t3, oficial, nombres, cods),
         "por_facultad": puntos_facultad(t1.reset_index(drop=True), t1["y"].to_numpy(), t1["p"].to_numpy()),
-        "eliminados": _eliminados(t5, base_causas, anual, matricula, oficial, todos, cods),
+        "eliminados": _eliminados(t5, base_causas, primeras, cierres, matricula, oficial, todos, cods),
         "alcance": pf(t1, lambda d: curva_alcance(d["y"].to_numpy(), d["p"].to_numpy())),
         "cohortes": {
             "semestres": _rango(t3e["cohorte_anio"]), "siguieron": _rango(t1["cohorte_anio"]),
@@ -579,11 +775,15 @@ def construir_documento(t3: pd.DataFrame, t1: pd.DataFrame, y1: np.ndarray, p1: 
         "ramos_esperado": sin(esperado, VR.bloque_esperado),
         "cuellos_botella": sin(ramos, lambda d: VR.bloque_cuellos(d, catalogo, deps=deps)),
         "semestre_malla": sin(ramos, VR.bloque_semestre_malla),
-        "causales_programa": _causales_programa(causas, anual, todos, cods, VE) if causas_ok else {},
+        "causales_programa": _causales_programa(primeras, cierres, todos, cods, VE) if causas_ok else {},
         "tiempo_egreso": pf(t3e, VE.bloque_tiempo) if "duracion_nominal_sem" in t3e else {},
         "senales": {UCN: {**senales, "aplica_a_poblacion": False}} if senales else {},
         "esperar_semestre": {UCN: {**esperar_semestre, "aplica_a_poblacion": False}} if esperar_semestre else {},
     })
+    if "duracion_nominal_sem" in t3:                                               # the delay distribution of EVERY cohort, right-censored
+        for filtro, atraso in pf(t3, VE.bloque_atraso).items():
+            if filtro in documento["tiempo_egreso"]:
+                documento["tiempo_egreso"][filtro]["atraso"] = atraso
     _poner_modelos(documento)
     return documento
 
@@ -664,6 +864,19 @@ def _reingresos(d: pd.DataFrame) -> List[Dict[str, Any]]:
     return [{"concepto": "reingreso_otra_carrera", "n": -int(d["reingreso"].fillna(False).astype(bool).sum())}]
 
 
+def _cifras_retencion_oficial(oficial: Optional[Mapping[str, Any]], filtro: str) -> Mapping[str, Any]:
+    """``{cohort: figure}`` of the SIES first-year retention of ``filtro`` (empty when ``oficial`` has none)."""
+    try:
+        return oficial["indicadores"]["retencion_1er_anio"][filtro]
+    except (KeyError, TypeError):
+        return {}
+
+
+def _cifra_retencion(o: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """``{numerador, denominador}`` of one SIES figure, ``None`` without it."""
+    return {"numerador": o["numerador"], "denominador": o["denominador"]} if o else None
+
+
 def retencion_por_cohorte(d: pd.DataFrame, oficial: Optional[Mapping[str, Any]], filtro: str, con_oficial: bool,
                           anios: Optional[Iterable[int]] = None) -> List[Dict[str, Any]]:
     """The first-year retention of ``d`` split by entry cohort: ``[{cohorte, oficial, neural}]`` ordered by cohort, so the chart can draw
@@ -673,10 +886,7 @@ def retencion_por_cohorte(d: pd.DataFrame, oficial: Optional[Mapping[str, Any]],
     entries nor a figure gets no row. Empty without ``matriculado_siguiente`` (the Neural count would be another definition)."""
     if "matriculado_siguiente" not in d:
         return []
-    try:
-        cifras = oficial["indicadores"]["retencion_1er_anio"][filtro]
-    except (KeyError, TypeError):
-        cifras = {}
+    cifras = _cifras_retencion_oficial(oficial, filtro)
     grupos = {int(c): g for c, g in d.groupby("cohorte_anio", sort=True)}
     cohortes = set(grupos)
     if con_oficial:
@@ -686,7 +896,7 @@ def retencion_por_cohorte(d: pd.DataFrame, oficial: Optional[Mapping[str, Any]],
         o = cifras.get(str(c)) if con_oficial else None
         g = grupos.get(c)
         filas.append({"cohorte": c,
-                      "oficial": {"numerador": o["numerador"], "denominador": o["denominador"]} if o else None,
+                      "oficial": _cifra_retencion(o),
                       "neural": {"numerador": int(g["matriculado_siguiente"].sum()), "denominador": int(len(g))} if g is not None
                       else {"numerador": 0, "denominador": 0}})
     return filas
@@ -842,12 +1052,25 @@ def verificar_conciliacion(doc: Mapping[str, Any]) -> List[str]:
         for a in el.get("por_anio") or []:
             if sum(c["n"] for c in a["causales"]) != a["eliminados"]:
                 falla("las causales del año no suman los eliminados", "eliminados", f)
+            if sum(c["n"] for c in a.get("administrativos_causales") or []) != a.get("administrativos", 0):
+                falla("los cierres administrativos del año no suman su total", "eliminados", f)
+            if a.get("fuente_matriculados") == "banner" and a.get("matriculados") is not None and a["eliminados"] > a["matriculados"]:
+                falla("los eliminados superan a los matriculados del año", "eliminados", f)
+            if a.get("volvieron") is not None and a["volvieron"] > a["eliminados"]:
+                falla("los que volvieron superan a los eliminados del año", "eliminados", f)
             if _cuadre_roto(a.get("cuadre")):
                 falla("el cuadre no cierra", "eliminados", f)
         anios = {a["anio"]: a["eliminados"] for a in el.get("por_anio") or []}
         for a in ((doc.get("causales_programa") or {}).get(f) or {}).get("anios") or []:
             if anios.get(a["anio"]) != a["total"] or sum(x["total"] for x in a["filas"]) != a["total"]:
                 falla("las causales por programa no igualan al año", "causales_programa", f)
+            if any(sum(c["n"] for c in x["causales"]) != x["total"] for x in a["filas"]):
+                falla("las causales de un programa no suman su total", "causales_programa", f)
+            fila_anio = next((r for r in el.get("por_anio") or [] if r["anio"] == a["anio"]), None)
+            aparte = {g: sum(c["n"] for x in a["filas"] for c in x.get("aparte", []) if c["grupo"] == g) for g in ("no_inscribe", "egresado", "otras")}
+            if fila_anio is not None and (aparte["no_inscribe"] + aparte["egresado"] != fila_anio.get("administrativos", 0)
+                                          or aparte["otras"] != fila_anio.get("otras", 0)):
+                falla("las causas aparte por programa no igualan al año", "causales_programa", f)
     for f, s in (doc.get("siguieron") or {}).items():
         for c in s.get("cuadre") or []:
             if _cuadre_roto(c):
@@ -913,45 +1136,50 @@ def _poner_modelos(doc: Dict[str, Any]) -> None:
                       "senales": MVIS.distintos(senales), "esperar_semestre": MVIS.distintos(esperar)}
 
 
-def _eliminados(t5: pd.DataFrame, base_causas: pd.DataFrame, anual: pd.DataFrame, matricula: Optional[pd.DataFrame],
+def _eliminados(t5: pd.DataFrame, base_causas: pd.DataFrame, primeras: pd.DataFrame, cierres: pd.DataFrame, matricula: Optional[pd.DataFrame],
                 oficial: Optional[Mapping[str, Any]], filtros: List[str], codigos: List[str]) -> Dict[str, Any]:
     """Block "eliminados" of every filter: the model check by year (T5), the causes (one per episode, inherited) and the yearly figures
-    (one per person and year, with their causes and the Banner enrollment of the year)."""
-    a, b, c = trozos(t5, codigos), trozos(base_causas, codigos), trozos(anual, codigos)
+    (ACADEMIC eliminations: first academic elimination of each person, with the Banner enrollment of the year and the closures apart)."""
+    a, b, c = trozos(t5, codigos), trozos(base_causas, codigos), trozos(primeras, codigos)
+    cs = trozos(cierres, codigos) if "anio" in cierres else {}
     m = trozos(matricula, codigos) if matricula is not None else {}
-    vacio = anual.iloc[0:0] if "anio" in anual else pd.DataFrame({"anio": [], "cod_causal": []})
+    global_mat = personas_por_anio(matricula)
+    vacio = primeras.iloc[0:0] if "anio" in primeras else pd.DataFrame({"anio": [], "persona_key": [], "grupo": []})
     out = {}
     for f in filtros:
-        por_anio = bloque_eliminados_anio(c.get(f, vacio), m.get(f), oficial, f) if "anio" in anual else []
+        por_anio = (bloque_eliminados_anio(c.get(f, vacio), m.get(f), oficial, f, cs.get(f), global_mat if matricula is not None else None)
+                    if "anio" in primeras else [])
         bloque = bloque_eliminados(bloque_anios(a[f]) if f in a else [],
                                    bloque_causales(b[f]["cod_causal"]) if f in b else None,
-                                   None if "anio" in anual else (bloque_totales(c[f]) if f in c else []), por_anio)
+                                   None if "anio" in primeras else (bloque_totales(c[f]) if f in c else []), por_anio)
         if bloque is not None:
             out[f] = bloque
     return out
 
 
-def _causales_programa(causas: pd.DataFrame, anual: pd.DataFrame, filtros: List[str], codigos: List[str], VE) -> Dict[str, Any]:
-    """Rows are faculties under "Toda la UCN", programs under a faculty and the program itself under a program."""
-    if "programa" not in causas:
-        causas = causas.assign(programa=causas["cod_programa"])
-        anual = anual.assign(programa=anual["cod_programa"])
-    t = trozos(causas, codigos)
-    ta = trozos(anual, codigos)
+def _causales_programa(primeras: pd.DataFrame, cierres: pd.DataFrame, filtros: List[str], codigos: List[str], VE) -> Dict[str, Any]:
+    """Rows are faculties under "Toda la UCN", programs under a faculty and the program itself under a program. Academic causes only; the
+    administrative closures and ``otras`` of each row are its ``aparte``."""
+    if "programa" not in primeras:
+        primeras = primeras.assign(programa=primeras["cod_programa"])
+    if "programa" not in cierres:
+        cierres = cierres.assign(programa=cierres["cod_programa"])
+    t = trozos(primeras, codigos)
+    ta = trozos(cierres, codigos)
     out = {}
     for filtro in filtros:
         if filtro not in t:
             continue
-        sub = ta.get(filtro, anual.iloc[0:0])
-        b = (VE.bloque_causales_programa(t[filtro], por="facultad", anual=sub) if filtro == UCN
-             else VE.bloque_causales_programa(t[filtro], anual=sub))
+        sub = ta.get(filtro, cierres.iloc[0:0])
+        b = (VE.bloque_causales_programa(t[filtro], sub, por="facultad") if filtro == UCN
+             else VE.bloque_causales_programa(t[filtro], sub))
         if b is not None:
             out[filtro] = b
     return out
 
 
 def _anios_totales(causas: pd.DataFrame) -> Optional[List[int]]:
-    a = [x["anio"] for x in bloque_totales(causas)]
+    a = [x["anio"] for x in bloque_totales(causas.loc[causas["periodo"] >= PERIODO_CAUSAL_DESDE] if "periodo" in causas else causas)]       # the history is not cut at the window: cut it here
     return [min(a), max(a)] if a else None
 
 
@@ -961,12 +1189,13 @@ def _rango(s: pd.Series) -> Optional[List[int]]:
 
 # --------------------------------------------------------------------------------------------------- database
 Q_T3 = """
-WITH ult AS (SELECT DISTINCT ON (episodio_id) episodio_id, cod_estado FROM neural_core.evento_estado
+WITH ult AS (SELECT DISTINCT ON (episodio_id) episodio_id, cod_estado, cod_causal FROM neural_core.evento_estado
              WHERE episodio_id IS NOT NULL AND NOT es_correccion_sistema ORDER BY episodio_id, orden_canonico DESC)
 SELECT s.episodio_id, s.cod_programa, p.nombre_programa AS programa, p.sede AS sede, s.cohorte_anio, s.periodo_admision, s.tiempo, s.causa, s.seguimiento_max,
-       s.duracion_nominal AS duracion_nominal_sem, s.tiempo_titulacion, COALESCE(u.cod_estado = 'E', false) AS eliminado,
+       s.duracion_nominal AS duracion_nominal_sem, s.tiempo_titulacion, COALESCE(u.cod_estado = 'E', false) AS ultimo_e, u.cod_causal AS ultimo_causal,
        EXISTS (SELECT 1 FROM neural_mart.programa_traslados t
-               WHERE t.origen_episodio_id IN (s.episodio_id, s.episodio_especialidad_id)) AS cambio_programa,
+               WHERE t.origen_episodio_id IN (s.episodio_id, s.episodio_especialidad_id)
+                 AND t.cuenta_abandono) AS cambio_programa,          -- the Plan Comun -> specialty choice is not a change (T4 rule)
        EXISTS (SELECT 1 FROM neural_core.episodio_programa e2 JOIN neural_core.programa p2 ON p2.cod_programa = e2.cod_programa
                WHERE e2.persona_key = s.persona_key AND p2.id_nivel = 1 AND e2.episodio_id <> s.episodio_id
                  AND e2.periodo_admision < s.periodo_admision) AS reingreso,
@@ -983,13 +1212,14 @@ WHERE s.k = 0
 # as ``Q_CAUSAS`` (undergraduate, same admission exclusions, no system correction). One row per (year, program, person). The state ``J``
 # ("Matrícula en Trámite", a pending enrollment) is NOT an enrollment: with it the count is 15-19 % above SIES every year (2025: 13,380
 # persons against 11,645), without it within 1-2 % (11,598 persons, 11,612 person-programs).
+# enrollment of a calendar year = an enrollment state in ANY regular semester (10 or 20) of it; ``sem`` lets the SIES line (1st semester) be named
 Q_MATRICULA = """
-SELECT DISTINCT substr(e.periodo, 1, 4)::int AS anio, ep.cod_programa, ep.persona_key
+SELECT DISTINCT substr(e.periodo, 1, 4)::int AS anio, substr(e.periodo, 5, 2) AS sem, ep.cod_programa, ep.persona_key
 FROM neural_core.evento_estado e
 JOIN neural_meta.dic_estado de ON de.cod_estado = e.cod_estado AND de.clase_estado = 'matricula' AND de.cod_estado <> 'J'
 JOIN neural_core.episodio_programa ep ON ep.episodio_id = e.episodio_id
 JOIN neural_core.programa p ON p.cod_programa = ep.cod_programa
-WHERE substr(e.periodo, 5, 2) = '10' AND substr(e.periodo, 1, 4)::int BETWEEN %s AND %s
+WHERE substr(e.periodo, 5, 2) IN ('10', '20') AND substr(e.periodo, 1, 4)::int BETWEEN %s AND %s
   AND NOT e.es_correccion_sistema AND p.id_nivel = 1 AND ep.cod_admision NOT IN ('IN', 'PE', 'IE')
 """
 # ``reingreso``: the person already entered another undergraduate program of the UCN earlier. SIES counts a person once per cohort (in the
@@ -1000,13 +1230,15 @@ Q_T1 = ("SELECT s.episodio_id, s.cod_programa, s.cohorte_anio, s.continua, s.via
         "AND e2.periodo_admision < s.periodo_admision) AS reingreso "
         "FROM neural_mart.snapshot_t1 s "
         "WHERE s.k = 1 AND s.split = 'test' AND s.estado_muestra = 'observada' AND s.continua IS NOT NULL")
-Q_T5 = "SELECT episodio_id, cod_programa, cohorte_anio, split, resultado FROM neural_mart.snapshot_t45 WHERE k = 2"
+Q_T5 = "SELECT episodio_id, cod_programa, cohorte_anio, split, resultado, eliminacion_academica FROM neural_mart.snapshot_t45 WHERE k = 2"
+# EVERY ``E`` state of the undergraduate episodes, with no lower bound: the yearly series counts the FIRST academic elimination of a person
+# over their whole history, so the window of the view (``PERIODO_CAUSAL_DESDE`` .. ``PERIODO_TOTALES_HASTA``) is applied afterwards
 Q_CAUSAS = """
 SELECT DISTINCT e.episodio_id, ep.persona_key, e.periodo, e.cod_programa, p.nombre_programa AS programa, e.cod_causal
 FROM neural_core.evento_estado e
 JOIN neural_core.episodio_programa ep ON ep.episodio_id = e.episodio_id
 JOIN neural_core.programa p ON p.cod_programa = ep.cod_programa
-WHERE e.cod_estado = 'E' AND NOT e.es_correccion_sistema AND e.periodo >= %s
+WHERE e.cod_estado = 'E' AND NOT e.es_correccion_sistema
   AND p.id_nivel = 1 AND ep.cod_admision NOT IN ('IN', 'PE', 'IE')
 """
 # aggregated evaluated attempts of the last five complete years by student program x course x curriculum semester of the
@@ -1028,6 +1260,24 @@ FROM neural_core.intento_asignatura i
 JOIN neural_mart.snapshot_t3 s ON s.episodio_id = i.episodio_id AND s.k = 0
 WHERE i.es_intento_evaluado AND i.periodo <= %s AND substr(i.periodo, 5, 2) IN ('10', '20') AND i.periodo >= s.periodo_admision
 GROUP BY 1, 2
+"""
+# the same attempts of the first-year frame, kept per course so the family of each one is read from the shared mapping
+# (``features_ramos_basicos``); only the courses of the three families are selected
+Q_PRIMER_ANIO_CURSOS = """
+SELECT i.episodio_id, i.periodo, i.codigo_asignatura, count(*) AS intentos, count(*) FILTER (WHERE NOT i.aprobado_curricular) AS reprobados
+FROM neural_core.intento_asignatura i
+JOIN neural_mart.snapshot_t3 s ON s.episodio_id = i.episodio_id AND s.k = 0
+WHERE i.es_intento_evaluado AND i.periodo <= %s AND substr(i.periodo, 5, 2) IN ('10', '20') AND i.periodo >= s.periodo_admision
+  AND i.codigo_asignatura = ANY(%s)
+GROUP BY 1, 2, 3
+"""
+# the same attempts, per course and with the program of the attempt, to classify each one by course type (``features_tipo_ramo``)
+Q_PRIMER_ANIO_TIPOS = """
+SELECT i.episodio_id, i.periodo, i.cod_carrera, i.codigo_asignatura, count(*) AS intentos, count(*) FILTER (WHERE NOT i.aprobado_curricular) AS reprobados
+FROM neural_core.intento_asignatura i
+JOIN neural_mart.snapshot_t3 s ON s.episodio_id = i.episodio_id AND s.k = 0
+WHERE i.es_intento_evaluado AND i.periodo <= %s AND substr(i.periodo, 5, 2) IN ('10', '20') AND i.periodo >= s.periodo_admision
+GROUP BY 1, 2, 3, 4
 """
 Q_NOMBRES = """
 SELECT DISTINCT ON (codigo_asignatura) codigo_asignatura AS codigo, nombre_asignatura AS nombre, depto, depto_desc
@@ -1069,7 +1319,7 @@ def preparar_t5(snap: pd.DataFrame, preds: Mapping[str, np.ndarray], programas: 
 def construir(conn, artefactos: Path) -> Dict[str, Any]:
     programas = FA.cargar_programas(conn)
     t3 = poner_facultad(_leer(conn, Q_T3), programas)
-    t3["eliminado"] = t3["eliminado"].astype(bool)
+    t3 = con_eliminado_academico(t3)
     t3["cambio_programa"] = t3["cambio_programa"].astype(bool)
     t3["reingreso"] = t3["reingreso"].astype(bool)
     t3["matriculado_siguiente"] = t3["matriculado_siguiente"].astype(bool)
@@ -1077,19 +1327,59 @@ def construir(conn, artefactos: Path) -> Dict[str, Any]:
     t1, y1, p1 = preparar_t1(_leer(conn, Q_T1), {n: z1[n] for n in z1.files}, programas)
     z5 = np.load(artefactos / "preds" / "t45_k2_test.npz")
     t5 = preparar_t5(_leer(conn, Q_T5), {n: z5[n] for n in z5.files}, programas)
-    causas = poner_facultad(_leer(conn, Q_CAUSAS, (PERIODO_CAUSAL_DESDE,)), programas)
+    causas = poner_facultad(sin_apto(_leer(conn, Q_CAUSAS)), programas)
     matricula = poner_facultad(_leer(conn, Q_MATRICULA, (int(PERIODO_CAUSAL_DESDE[:4]), int(PERIODO_TOTALES_HASTA[:4]))), programas)
     from evaluation import vista_modelo as VM
     from evaluation import vista_oficial as VO
 
     primer_anio = _leer(conn, Q_PRIMER_ANIO, (CORTE_SEGUIMIENTO,))
+    primer_anio_familias = _primer_anio_familias(conn)
+    primer_anio_tipos, nombres_deptos = _primer_anio_tipos(conn)
     doc = construir_documento(t3, t1, y1, p1, t5, causas, **_entradas_nuevas(conn, artefactos, programas), programas=programas,
-                              primer_anio=primer_anio,
+                              primer_anio=primer_anio, primer_anio_familias=primer_anio_familias,
+                              primer_anio_tipos=primer_anio_tipos, nombres_deptos=nombres_deptos,
                               matricula=matricula, oficial=VO.cargar_oficial(artefactos),
                               senales=VM.calcular_senales(conn, artefactos, log=lambda m: print(m, flush=True)),
                               esperar_semestre=VM.calcular_esperar(conn, artefactos))
     doc["periodo_causales_desde"] = PERIODO_CAUSAL_DESDE
     return doc
+
+
+def _primer_anio_familias(conn) -> pd.DataFrame:
+    """First-year evaluated attempts per (episode, period, family) for ``bloque_generaciones``; the family of a course comes from the
+    mapping of ``pipelines.snapshots.features_ramos_basicos`` (read from the grade history, as the model signals do)."""
+    from pipelines.snapshots import features_ramos_basicos as RB
+    from pipelines.snapshots.ramos_basicos import Q_DEPTOS_CONTEOS, Q_TITULOS_CONTEOS
+
+    familia = RB.familia_por_curso(RB.departamento_por_curso(_leer(conn, Q_DEPTOS_CONTEOS.format(stg="neural_stg"))),
+                                   _leer(conn, Q_TITULOS_CONTEOS.format(stg="neural_stg")))
+    cursos = _leer(conn, Q_PRIMER_ANIO_CURSOS, (CORTE_SEGUIMIENTO, list(familia.index)))
+    cursos["fam"] = cursos["codigo_asignatura"].map(familia)
+    return cursos.groupby(["episodio_id", "periodo", "fam"], as_index=False)[["intentos", "reprobados"]].sum()
+
+
+def agregar_primer_anio_tipos(cursos: pd.DataFrame, tabla: pd.DataFrame, deptos: pd.DataFrame) -> pd.DataFrame:
+    """Per-course first-year attempts (``episodio_id``, ``periodo``, ``cod_carrera``, ``codigo_asignatura``, ``intentos``, ``reprobados``)
+    -> ``episodio_id``, ``periodo``, ``grupo``, ``cod_depto``, ``intentos``, ``reprobados``: the group of each attempt comes from the
+    (program, course) table of ``features_tipo_ramo`` and its department from ``deptos`` (``codigo_asignatura``, ``cod_depto``); the
+    excluded courses (convalidations, no department) and the pairs outside the table are dropped."""
+    from pipelines.snapshots import features_tipo_ramo as TR
+
+    c = cursos.assign(grupo=TR.grupo_de_intentos(cursos, tabla))
+    c = c.loc[c["grupo"].isin(TR.GRUPOS)]
+    c = c.merge(deptos.drop_duplicates("codigo_asignatura")[["codigo_asignatura", "cod_depto"]], on="codigo_asignatura", how="left")
+    return c.groupby(["episodio_id", "periodo", "grupo", "cod_depto"], as_index=False, dropna=False)[["intentos", "reprobados"]].sum()
+
+
+def _primer_anio_tipos(conn):
+    """``(first-year attempts per (episode, period, group, department), {cod_depto: name})`` from the course-type map of
+    ``pipelines.snapshots.tipo_ramo`` (the same source as the model signals)."""
+    from pipelines.snapshots import tipo_ramo as TRB
+
+    mapa = TRB.construir_mapa(conn, {"core": "neural_core", "mart": "neural_mart", "meta": "neural_meta", "stg": "neural_stg"})
+    cursos = _leer(conn, Q_PRIMER_ANIO_TIPOS, (CORTE_SEGUIMIENTO,))
+    cursos["cod_carrera"] = cursos["cod_carrera"].astype(str)
+    return agregar_primer_anio_tipos(cursos, mapa["tabla"], mapa["deptos"]), mapa["nombres"]
 
 
 def _entradas_nuevas(conn, artefactos: Path, programas: pd.DataFrame) -> Dict[str, pd.DataFrame]:
@@ -1130,7 +1420,8 @@ def _titulares(doc: Mapping[str, Any]) -> List[str]:
     out.append("primer_semestre: " + ("; ".join(f"{f['reprobaciones']} reprob.: {f['pct_siguieron']:.0%} siguieron" if f["pct_siguieron"] is not None
                                               else f"{f['reprobaciones']} reprob.: n={f['n']}" for f in b["filas"]) if b else "sin datos"))
     b = uno("ramos_reprobados")
-    out.append("ramos_reprobados: " + (f"{b['desde']}-{b['hasta']}, mayor tasa {b['por_tasa'][0]['nombre']} ({b['por_tasa'][0]['tasa']:.0%}), "
+    out.append("ramos_reprobados: " + (f"{b['desde']}-{b['hasta']}, mayor tasa (desde {b.get('minimo_intentos')} inscripciones) "
+                                       + (f"{b['por_tasa'][0]['nombre']} ({b['por_tasa'][0]['tasa']:.0%})" if b["por_tasa"] else "ninguno") + ", "
                                        f"mayor volumen {b['por_volumen'][0]['nombre']} ({b['por_volumen'][0]['reprobados']})" if b else "sin datos"))
     b = uno("ramos_esperado")
     out.append("ramos_esperado: " + ("; ".join(f"{v}: {w['ramos'][0]['nombre']} {w['ramos'][0]['diferencia']:+.0f} ({w['ramos'][0]['lo']:.0f} a {w['ramos'][0]['hi']:.0f})"

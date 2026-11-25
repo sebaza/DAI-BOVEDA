@@ -273,7 +273,8 @@ BLOQUES_T45 = {"T4": ("t4", "todo"), "T5": ("reg_alc", "todo")}
 FAMILIAS_EXTRA = (("lr_agg", "lr", "adm+agg"), ("cb_agg", "cb", "adm+agg"))
 
 
-def _entrenar_t45(familia: str, num: List[str], cat: List[str], parts, sem, k: int, col: str, seeds, dev) -> Dict[str, np.ndarray]:
+def _entrenar_t45(familia: str, num: List[str], cat: List[str], parts, sem, k: int, col: str, seeds, dev,
+                  con_umbral: bool = False) -> Dict[str, np.ndarray]:
     from models import catboost_modelo, gru as G, logistica
     from models import t45_data as TD
 
@@ -291,7 +292,7 @@ def _entrenar_t45(familia: str, num: List[str], cat: List[str], parts, sem, k: i
             av.append(catboost_modelo.predecir(cb, Cva, cat))
             at.append(catboost_modelo.predecir(cb, Cte, cat))
         return {"valid": np.mean(av, axis=0), "test": np.mean(at, axis=0)}
-    seqs = [TD.construir_secuencias_t45(x, sem, k) for x in (tr, va, te)]
+    seqs = [TD.construir_secuencias_t45(x, sem, k, con_umbral=con_umbral) for x in (tr, va, te)]
     conj = [G.Conjunto(s_, prep.transform_num(x), prep.transform_cat_codes(x), x[col].to_numpy()) for s_, x in zip(seqs, (tr, va, te))]
     av, at = [], []
     for s in seeds:
@@ -378,6 +379,100 @@ def ablacion_t45(conn, boot: int, seeds, log: Callable[[str], None], bloques: Op
         for s in ("valid", "test"):
             _guardar(f"t45_{tgt}_k{k}_{s}", ids[s], {n: preds[s][n] for n in nombres}, salida)
         log(f"{tgt} k={k}: adopta={res[f'{tgt}_k{k}']['adopta']}")
+    return res
+
+
+# ---------------------------------------------------------------------------------------------
+# T5 on the academic target (D126): how much every feature group adds, per family and cut
+# ---------------------------------------------------------------------------------------------
+FAMILIAS_T5 = ("lr", "cb", "gru")
+
+
+def variantes_t5() -> Dict[str, Dict]:
+    """Nested / additive variants of the T5 inputs, in the vocabulary of the report. ``base`` is the group each one is compared with."""
+    from pipelines.snapshots import features_umbral as FU
+
+    um = list(FU.UMBRAL_MODELO)
+    p58 = list(FU.COLS_P58)
+    return {
+        "adm": {"grupo": "adm", "extra": [], "seq": False},
+        "adm+agg": {"grupo": "adm+agg", "extra": [], "seq": False},
+        "+umbral_conteos": {"grupo": "adm+agg", "extra": ["um_pend_1ra", "um_pend_2da", "um_rep2_total", "um_rep3_cursos", "um_max_fallas_curso"], "seq": False},
+        "+umbral_ultimo_semestre": {"grupo": "adm+agg", "extra": ["um_fallas_ult_sem"], "seq": False},
+        "+umbral_avance": {"grupo": "adm+agg", "extra": ["um_avance_ult", "um_consec_avance_lt50", "um_dist_avance", "um_bajo_avance"], "seq": False},
+        "+umbral_distancia": {"grupo": "adm+agg", "extra": ["um_distancia"], "seq": False},
+        "+umbral_sin_p58": {"grupo": "adm+agg", "extra": [c for c in um if c not in p58], "seq": False},
+        "+umbral_estatico": {"grupo": "adm+agg", "extra": um, "seq": False},
+        "+umbral": {"grupo": "adm+agg", "extra": um, "seq": True},
+        "+reg_alc": {"grupo": "adm+agg", "extra": "reg_alc", "seq": False},
+    }
+
+
+def ablacion_t5(conn, boot: int, seeds, log: Callable[[str], None], ks: Optional[Sequence[int]] = None, muestra: Optional[int] = None,
+                salida: Optional[str] = None) -> Dict:
+    """Retrains, per cut and family, the variants of ``variantes_t5`` on the academic target and reports every paired difference against
+    ``adm+agg`` of the same family (valid decides, test confirms; 1,000-resample person bootstrap) and against ``adm``. ``+reg_alc`` is the
+    older side-table block of P117 / P118 (migration 031), shown only as a reference. ``+umbral`` gives the GRU the failures and the P58 flag of
+    every semester in its sequence; ``+umbral_estatico`` leaves its sequence as it was (for LR and CatBoost both are the same inputs)."""
+    import torch
+
+    from models import t45_data as TD
+
+    snap, sem = TD.cargar(conn)
+    v3, _ = VD.cargar_nuevas(conn)
+    snap = VD.unir(snap, v3)
+    dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    col = TD.TARGETS["T5"][0]
+    res: Dict = {}
+    for k in (ks or (2, 4)):
+        parts = submuestra_train(TD.particion(snap, k), muestra)
+        va, te = parts["valid"], parts["test"]
+        y = {"valid": va[col].to_numpy(), "test": te[col].to_numpy()}
+        ids = {"valid": va["episodio_id"].to_numpy(), "test": te["episodio_id"].to_numpy()}
+        limpio = {s: parts[s]["n_sem_sin_reprobacion"].to_numpy() == 0 for s in ("valid", "test")}
+        idx = {s: M45.remuestreos(parts[s]["persona_key"].to_numpy(), boot, seed=7) for s in ("valid", "test")}
+        res[f"k{k}"] = {"n": {s: {"n": int(len(parts[s])), "eventos": int(parts[s][col].sum())} for s in ("train", "valid", "test")}, "familias": {}}
+        for fam in FAMILIAS_T5:
+            t0 = time.perf_counter()
+            preds: Dict[str, Dict[str, np.ndarray]] = {"valid": {}, "test": {}}
+            info: Dict[str, Dict] = {}
+            for nombre, v in variantes_t5().items():
+                num, cat = TD.GRUPOS[v["grupo"]]
+                extra = VD.columnas_validas(parts["train"], VD.BLOQUES["reg_alc"]) if v["extra"] == "reg_alc" else list(v["extra"])
+                if fam != "gru" and nombre == "+umbral_estatico":
+                    continue                                    # identical inputs to ``+umbral`` for the non-sequence families
+                TD.verificar_sin_fuga([*num, *[c for c in extra if c.startswith("um_")]], cat)
+                F = _entrenar_t45(fam, [*num, *extra], list(cat), parts, sem, k, col, seeds, dev, con_umbral=bool(v["seq"]) and fam == "gru")
+                for s in ("valid", "test"):
+                    preds[s][nombre] = F[s]
+                info[nombre] = {"n_columnas_nuevas": len(extra), "columnas": extra, "secuencia_ampliada": bool(v["seq"]) and fam == "gru"}
+            nombres = list(preds["valid"])
+            ev, ev_l = {}, {}
+            for s in ("valid", "test"):
+                pares = [(n, "adm+agg") for n in nombres if n != "adm+agg"] + [("adm+agg", "adm")]
+                ev[s] = M45.bootstrap_agrupado(y[s], preds[s], idx[s], pares)
+            if limpio["valid"].sum() >= 100 and y["valid"][limpio["valid"]].sum() >= 10:
+                m_ = limpio["valid"]
+                idx_l = M45.remuestreos(va["persona_key"].to_numpy()[m_], boot, seed=13)
+                ev_l = M45.bootstrap_agrupado(y["valid"][m_], {n: preds["valid"][n][m_] for n in nombres}, idx_l,
+                                              [(n, "adm+agg") for n in nombres if n != "adm+agg"])
+            filas = {}
+            for n in nombres:
+                f = {"valid": {m: ev["valid"][n][m] for m in ("ap", "roc_auc", "brier", "ece")},
+                     "test": {m: ev["test"][n][m] for m in ("ap", "roc_auc", "brier", "ece")}, **info[n]}
+                if n != "adm+agg":
+                    key = f"{n}__vs__adm+agg"
+                    f["delta_vs_agg"] = {"valid": {m: ev["valid"][key][m] for m in ("ap", "roc_auc")},
+                                         "test": {m: ev["test"][key][m] for m in ("ap", "roc_auc")},
+                                         "valid_sin_p58": None if not ev_l else {m: ev_l[key][m] for m in ("ap", "roc_auc")}}
+                    f["gana_d114"] = bool(decidir_ap(ev["valid"][key]["ap"]))
+                filas[n] = f
+            filas["adm+agg"]["delta_vs_adm"] = {"valid": {m: ev["valid"]["adm+agg__vs__adm"][m] for m in ("ap", "roc_auc")},
+                                                "test": {m: ev["test"]["adm+agg__vs__adm"][m] for m in ("ap", "roc_auc")}}
+            res[f"k{k}"]["familias"][fam] = {"variantes": filas, "segundos": time.perf_counter() - t0}
+            for s in ("valid", "test"):
+                _guardar(f"t5_{fam}_k{k}_{s}", ids[s], {n: preds[s][n] for n in nombres}, salida)
+            log(f"T5 k={k} {fam}: {len(nombres)} variantes ({time.perf_counter() - t0:.0f} s)")
     return res
 
 
@@ -527,7 +622,7 @@ def ablacion_t6(conn, boot: int, log: Callable[[str], None], bloques: Sequence[s
 
 def parsear(argv=None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Ablation of the new variables under D114.")
-    ap.add_argument("--tarea", choices=("t3", "t45", "t45-final", "t6"), required=True)
+    ap.add_argument("--tarea", choices=("t3", "t45", "t45-final", "t6", "t5"), required=True)
     ap.add_argument("--boot", type=int, default=BOOT)
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--sin-publicar", action="store_true", help="t45-final: decide but do not write the adopted predictions")
@@ -555,6 +650,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 out = ablacion_t3(conn, args.boot, seeds, log, bloques=args.bloques or BLOQUES_T3, ks=args.k, **extra)
             elif args.tarea == "t45":
                 out = ablacion_t45(conn, args.boot, seeds, log, bloques=args.bloques, ks=args.k, **extra)
+            elif args.tarea == "t5":
+                out = ablacion_t5(conn, args.boot, seeds, log, ks=args.k, **extra)
             elif args.tarea == "t45-final":
                 if args.salida or args.muestra or args.bloques:
                     raise ValueError("t45-final publishes next to the kept models: no --salida / --muestra / --bloques")

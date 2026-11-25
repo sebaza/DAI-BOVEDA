@@ -225,6 +225,7 @@ Surgen de la aplicación de las respuestas P40–P83 (D72–D80). P84–P88 fuer
 | P125 | ¿Dónde se registra la nota de título y la práctica cuando no hay Capstone? | Respondida (18-11-2026) | En `ban_notas` (historia de notas), como ramos con nombres propios: Capstone Project, Proyecto de Título, Examen de Grado, etc. Se identifican por nombre. |
 | P126 | ¿En qué unidad están los créditos de la malla y por qué hay totales atípicos? | Parcialmente respondida | La DAI indica que no debería haber totales atípicos. El estudio de viabilidad encontró totales de 7 a 3.385 (mediana 317); falta verificar si es un problema de cálculo (por ejemplo, sumar varios catálogos o electivos) antes de usar «créditos restantes». |
 | P127 | ¿Existe en Banner un estado de «situación crítica» (condicionalidad, advertencia)? | Respondida (18-11-2026) | Confirmado: no existe. «Períodos en situación crítica» se tendría que derivar de las reglas del reglamento (P117). |
+| P128 | ¿Qué significa la letra C del Art. 46 (códigos `5D`, `5E` y `5F`, reglamento 2025)? | Abierta | Se asumió «avance o permanencia» (igual que la C del Art. 52) para clasificar esos códigos como eliminación académica (D125). Si no lo es, `5D` (24 personas en 2025) pasaría a otra causa y `5E`/`5F` a un grupo distinto. Con D126 el modelo de T5 usa la distancia al umbral; para el reglamento 2025 no hay umbral de avance documentado y esas filas no se observan en entrenamiento. |
 
 ## H. Trazabilidad supuesto → pregunta
 

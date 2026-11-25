@@ -20,7 +20,9 @@ import pandas as pd
 
 from . import features as F
 from . import features_t3 as F3
+from . import features_umbral as FU
 from . import rules as R
+from . import rules_causal as RC
 from . import rules_t3 as R3
 from . import rules_t45 as R45
 
@@ -32,12 +34,15 @@ KEYS = ["episodio_id", "k", "persona_key", "cod_programa", "periodo_admision", "
 LABELS = ["seguimiento_max", "resultado", "otra_salida_tipo", "hubo_transicion_en_horizonte",
           "hubo_eliminacion_en_horizonte",
           # P72 / P75: an E inside the horizon followed (or not) by I/Y inside it; the horizon touches periods >= 202420
-          "eliminacion_con_reintegro", "eliminacion_efectiva", "horizonte_e_dudoso"]
+          "eliminacion_con_reintegro", "eliminacion_efectiva", "horizonte_e_dudoso",
+          # D125: the outcome is an ``eliminacion`` whose first academic ``E`` (cause code, ``rules_causal``) is inside the horizon
+          "eliminacion_academica"]
 AUDIT = ["episodio_especialidad_id"]       # the Plan Comun link is decided with the future: never a feature
 LABEL_COLS_T45 = set(LABELS + AUDIT)
 _NO_FEATURE = {*KEYS, *F3.LABEL_COLS}
 FEATURE_COLS_T45: List[str] = [c for c in F3.SNAPSHOT_COLS_T3 if c not in _NO_FEATURE]
-SNAPSHOT_COLS_T45: List[str] = KEYS + LABELS + AUDIT + FEATURE_COLS_T45
+# D126: rule-proximity columns (migration 040), appended after every earlier column so the earlier ones keep their values
+SNAPSHOT_COLS_T45: List[str] = KEYS + LABELS + AUDIT + FEATURE_COLS_T45 + FU.UMBRAL_COLS
 
 
 # ---------------------------------------------------------------------------------------------
@@ -126,6 +131,7 @@ def etiquetar_t45(filas: pd.DataFrame, pop: pd.DataFrame, est: pd.DataFrame, h: 
     base = pd.Series(F.base_ordinales(pop["periodo_admision"]).to_numpy(), index=pop["episodio_id"].to_numpy())
     e = _estados_con_slot(est, base)
     elim = e.loc[e["cod_estado"].isin(R45.CODIGOS_ELIMINACION)]
+    elim_acad = elim.loc[elim["cod_causal"].map(RC.es_academica).astype(bool)] if "cod_causal" in elim else elim   # no cause column: every E counts
     explicita = e.loc[(e["clase"] == "salida") & ~e["cod_estado"].isin(R45.CODIGOS_ELIMINACION)]
     interr = e.loc[e["clase"] == "interrupcion"]
     reint = e.loc[e["cod_estado"].isin(R45.CODIGOS_REINTEGRO)]
@@ -154,6 +160,7 @@ def etiquetar_t45(filas: pd.DataFrame, pop: pd.DataFrame, est: pd.DataFrame, h: 
     out["t_max"] = h["t_max"].reindex(f["episodio_id"]).to_numpy("float64")
     out["k"] = f["k"].to_numpy()
     out["t_eliminacion"] = _minimo_en_horizonte(f, elim)
+    out["t_eliminacion_academica"] = _minimo_en_horizonte(f, elim_acad)
     out["t_transicion"] = _minimo_en_horizonte(f, ciertas)
     out["t_ambigua"] = _minimo_en_horizonte(f, ambiguas)
     out["t_salida_explicita"] = _minimo_en_horizonte(f, explicita)
@@ -173,6 +180,7 @@ def etiquetar_t45(filas: pd.DataFrame, pop: pd.DataFrame, est: pd.DataFrame, h: 
     observable = out["resultado"] != "censurado"
     out["hubo_transicion_en_horizonte"] = observable & out["t_transicion"].notna()
     out["hubo_eliminacion_en_horizonte"] = observable & out["t_eliminacion"].notna()
+    out["eliminacion_academica"] = (out["resultado"] == "eliminacion") & out["t_eliminacion_academica"].notna()
     con = _con_reintegro(f, elim, reint)
     out["eliminacion_con_reintegro"] = out["hubo_eliminacion_en_horizonte"].to_numpy() & con
     out["eliminacion_efectiva"] = out["hubo_eliminacion_en_horizonte"].to_numpy() & ~con
@@ -217,10 +225,14 @@ def construir_snapshot_t45(
     traslados: pd.DataFrame,
     latest: str,
     ks: Sequence[int] = R45.KS,
+    intentos_x: pd.DataFrame = None,
+    malla_x: pd.DataFrame = None,
 ) -> Tuple[pd.DataFrame, pd.DataFrame, List[Dict]]:
     """Full snapshot: ``(snapshot_t45, snapshot_t45_semestre, embudo)``.
 
-    ``traslados`` has the columns ``COLS_TRASLADOS`` (``neural_mart.programa_traslados``).
+    ``traslados`` has the columns ``COLS_TRASLADOS`` (``neural_mart.programa_traslados``). ``intentos_x`` (``features_umbral.COLS_INTENTOS_X``:
+    the opportunity number, program and catalogue of every attempt, by ``intento_id``) and ``malla_x`` (``COLS_MALLA_X``: the malla with
+    its cycle text) feed the rule-proximity columns of D126; without them those columns are missing (unit-test worlds only).
     """
     snap3, sem, emb3 = F3.construir_snapshot_t3(episodios, estados, intentos, via, egreso_titulacion, malla, prog_cat,
                                                 latest, ks)
@@ -234,9 +246,15 @@ def construir_snapshot_t45(
     snap = snap3.drop(columns=[c for c in F3.LABEL_COLS if c in snap3.columns and c != "episodio_especialidad_id"]).copy()
     snap = snap.drop(columns=["split"])
     for c in ("resultado", "otra_salida_tipo", "hubo_transicion_en_horizonte", "hubo_eliminacion_en_horizonte", "seguimiento_max",
-              "eliminacion_con_reintegro", "eliminacion_efectiva", "horizonte_e_dudoso"):
+              "eliminacion_con_reintegro", "eliminacion_efectiva", "horizonte_e_dudoso", "eliminacion_academica"):
         snap[c] = etq[c].to_numpy()
     snap["split"] = snap["cohorte_anio"].map(R45.split_cohorte)
+    if intentos_x is not None and malla_x is not None:
+        um = FU.construir_umbral(snap3[["episodio_id", "k", "periodo_admision"]], pop, FU.intentos_por_unidad(intentos, intentos_x, u.vinculos), malla_x)
+    else:
+        um = FU.sin_detalle(snap3[["episodio_id", "k"]])
+    for c in FU.UMBRAL_COLS:
+        snap[c] = um[c].to_numpy()
     snap = snap.loc[~etq["transicion_iniciada"].to_numpy()].reset_index(drop=True)
     snap = snap[SNAPSHOT_COLS_T45].copy()
     sem = sem.loc[sem["episodio_id"].isin(snap["episodio_id"].unique())].copy()

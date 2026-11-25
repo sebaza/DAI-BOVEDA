@@ -40,6 +40,8 @@ VISTA = {"retencion_1er_anio": "mv_retencion_carrera", "matricula_1er_anio": "mv
          "matricula_pregrado": "mv_matricula_carrera", "titulacion_oportuna": "mv_titulacion_oportuna_carrera"}
 ETIQUETAS = {"salieron_primer_semestre": "Estudiantes que salieron en el 1.er semestre",
              "doble_programa": "Personas matriculadas en dos programas",
+             "solo_segundo_semestre": "Personas que se matricularon solo en el 2.º semestre (SIES mide el 1.º)",
+             "eliminados_sin_matricula": "Personas eliminadas en el año sin matrícula registrada en él",
              "definicion_distinta": "SIES cuenta titulación; Neural mide egreso",
              "programa_fuera_del_indicador": "Ingresos en carreras que SIES no incluye en este indicador",
              "programas_sin_cifra_oficial": "Ingresos en carreras sin cifra SIES propia (sin código o compartidas)",

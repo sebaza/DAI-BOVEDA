@@ -17,33 +17,53 @@ def _causas(pequenos=(6, 7)):
     return pd.DataFrame(filas)
 
 
+def _bloque(d, **kw):
+    """The block of the academic eliminations of ``d`` (``primera_academica`` + ``cierres_por_anio``), as the view builds it."""
+    primeras = VE.primera_academica(d)
+    return VE.bloque_causales_programa(primeras, VE.cierres_por_anio(d, primeras), **kw)
+
+
+def _academicas(n):
+    """Academic eliminations among ``n`` rows of one program: ``0D`` (no inscribe) is administrative, the other causes academic."""
+    return sum(1 for j in range(n) if not (j % 5 and ["0B", "0C", "0D", "0A"][j % 4] == "0D"))
+
+
 def test_small_program_is_published_with_its_exact_counts():
-    b = VE.bloque_causales_programa(_causas())
+    b = _bloque(_causas())
     assert [f["programa"] for f in b["filas"]] == ["Prog uno", "Prog dos", "Prog tres", "Prog cuatro"]
-    assert [f["total"] for f in b["filas"]] == [60, 40, 6, 7] and (b["desde"], b["hasta"]) == ("201610", "202520")
-    assert all(f["cod_programa"] is not None for f in b["filas"])
+    assert [f["total"] for f in b["filas"]] == [_academicas(60), _academicas(40), _academicas(6), _academicas(7)]
+    assert (b["desde"], b["hasta"]) == ("201610", "202520") and all(f["cod_programa"] is not None for f in b["filas"])
 
 
 def test_no_size_based_otros_row_anywhere():
-    b = VE.bloque_causales_programa(_causas(pequenos=(1, 2)))
+    b = _bloque(_causas(pequenos=(1, 2)))
     assert all("otros" not in f["programa"].lower() and f["cod_programa"] for f in b["filas"])
     for f in b["filas"]:
         assert all(c["grupo"] != "otros" for c in f["causales"])
     assert "OTROS_PROGRAMAS" not in dir(VE)
 
 
-def test_causales_publish_every_cause_with_its_exact_count_in_each_row():
-    b = VE.bloque_causales_programa(_causas(pequenos=(4, 5)))
+def test_causales_publish_every_academic_cause_with_its_exact_count_in_each_row():
+    b = _bloque(_causas(pequenos=(4, 5)))
     for f in b["filas"]:
-        assert [c["grupo"] for c in f["causales"]] == list(VE.GRUPOS_CAUSAL)
+        assert [c["grupo"] for c in f["causales"]] == list(VE.GRUPOS_ACADEMICOS)
         assert sum(c["n"] for c in f["causales"]) == f["total"]
+        assert [c["grupo"] for c in f["aparte"]] == list(VE.APARTE)                       # administrative closures and otras, apart
     d = _causas()
-    assert VE.bloque_causales_programa(d[d["periodo"] < "201610"]) is None    # outside the window nothing remains
-    assert VE.bloque_causales_programa(d[d["cod_programa"] == "P3"])["filas"][0]["total"] == 6
+    assert _bloque(d[d["periodo"] < "201610"]) is None                                    # outside the window nothing remains
+    assert _bloque(d[d["cod_programa"] == "P3"])["filas"][0]["total"] == _academicas(6)
+
+
+def test_aparte_lleva_los_cierres_administrativos_y_no_entran_en_el_total():
+    b = _bloque(_causas())
+    f = b["filas"][0]                                                                     # Prog uno: 60 rows, the 0D ones are administrative
+    admin = {c["grupo"]: c["n"] for c in f["aparte"]}
+    assert admin["no_inscribe"] == 60 - _academicas(60) and admin["egresado"] == 0 and admin["otras"] == 0
+    assert f["total"] + admin["no_inscribe"] == 60
 
 
 def test_causales_by_faculty_rows_are_faculties():
-    b = VE.bloque_causales_programa(_causas(pequenos=(20, 20)), por="facultad")
+    b = _bloque(_causas(pequenos=(20, 20)), por="facultad")
     assert b["nivel"] == "facultad" and [f["programa"] for f in b["filas"]] == ["F1", "F2"]
     assert all(f["cod_programa"] is None for f in b["filas"])
 
@@ -118,8 +138,67 @@ def test_tiempo_vacio_es_none():
 def test_zero_n_group_has_null_pct():
     assert VE._pct_acumulado(0, 0) is None and VE._pct_acumulado(0, 5) == 0.0
     # real blocks: a cause with n = 0 inside a program row carries its count and no percentage; a program nobody graduates from has 0 %
-    f = VE.bloque_causales_programa(_causas(pequenos=(3, 3)))["filas"][2]
+    f = _bloque(_causas(pequenos=(3, 3)))["filas"][2]
     cero = [c for c in f["causales"] if c["n"] == 0]
     assert cero and all("pct" not in c for c in f["causales"]) and sum(c["n"] for c in f["causales"]) == f["total"]
     r = VE.bloque_tiempo(_d(tiempo=[30] * 4, causa=2))["filas"][0]
     assert r["n"] == 4 and (r["pct_a_tiempo"], r["pct_mas_1"], r["pct_mas_2"]) == (0.0, 0.0, 0.0)
+
+
+# ---------------------------------------------------------------------------------- full delay distribution (right-censored)
+def _atraso_d(**col):
+    return _d(**{"causa": 1, **col})
+
+
+def test_atraso_lists_every_year_of_delay_up_to_the_end_of_follow_up():
+    # nominal duration 10: bands are <=10, 11-12, 13-14, 15-16, 17-18, 19-20 semesters; follow-up of 22 covers all of them
+    d = _atraso_d(duracion_nominal_sem=10, seguimiento_max=22, tiempo=[10, 10, 12, 13, 16, 19, 20], causa=[1, 1, 1, 1, 1, 1, 2])
+    b = VE.bloque_atraso(d)
+    assert [f["anios"] for f in b["filas"]] == [0, 1, 2, 3, 4, 5, 6]
+    assert [f["egresados"] for f in b["filas"]] == [2, 1, 1, 1, 0, 1, 0]
+    assert all(f["observados"] == 7 for f in b["filas"]) and b["n"] == 7
+    assert [f["hasta_aqui"] for f in b["filas"]] == [2, 3, 4, 5, 5, 6, 6]
+    assert b["filas"][5]["pct_acumulado"] == pytest.approx(6 / 7) and b["filas"][1]["pct"] == pytest.approx(1 / 7)
+
+
+def test_atraso_does_not_count_unobserved_cohorts_as_not_graduated():
+    # cohort A has 12 semesters of follow-up (covers delay years 0 and 1 only), cohort B has 16 (covers up to year 3)
+    a = _atraso_d(duracion_nominal_sem=10, seguimiento_max=12, cohorte_anio=2022, tiempo=[10, 12, 12, 12], causa=[1, 1, 0, 0])
+    c = _atraso_d(duracion_nominal_sem=10, seguimiento_max=16, cohorte_anio=2020, tiempo=[10, 14, 16, 16], causa=[1, 1, 0, 0])
+    b = VE.bloque_atraso(pd.concat([a, c], ignore_index=True))
+    f = {x["anios"]: x for x in b["filas"]}
+    assert sorted(f) == [0, 1, 2, 3]
+    assert (f[0]["observados"], f[1]["observados"]) == (8, 8)
+    assert (f[2]["observados"], f[3]["observados"]) == (4, 4)                    # only cohort B is observed that long
+    assert f[2]["sin_seguimiento"] == 4 and f[0]["sin_seguimiento"] == 0
+    assert f[2]["cohortes"] == [2020, 2020] and f[0]["cohortes"] == [2020, 2022]
+    assert f[2]["egresados"] == 1 and f[2]["pct"] == pytest.approx(1 / 4)       # the 4 of cohort A are neither graduated nor "not graduated"
+
+
+def test_atraso_oportuna_is_the_nominal_duration_plus_one_year():
+    d = _atraso_d(duracion_nominal_sem=10, seguimiento_max=20, tiempo=[10, 11, 12, 13, 14], causa=1)
+    b = VE.bloque_atraso(d)
+    assert b["oportuna"] == {"plazo_sem": 2, "observados": 5, "egresados": 3, "pct": pytest.approx(3 / 5)}     # <= 12 semesters
+    assert b["oportuna"]["egresados"] == b["filas"][1]["hasta_aqui"]
+
+
+def test_atraso_oportuna_is_missing_when_the_second_band_is_not_observed():
+    d = _atraso_d(duracion_nominal_sem=10, seguimiento_max=11, tiempo=[10, 11], causa=[1, 0])
+    b = VE.bloque_atraso(d)
+    assert [f["anios"] for f in b["filas"]] == [0] and b["oportuna"] is None
+
+
+def test_atraso_uses_each_programs_own_duration_and_skips_unknown_ones():
+    d = pd.concat([_atraso_d(duracion_nominal_sem=10, seguimiento_max=14, tiempo=[10, 13]),
+                   _atraso_d(cod_programa="P2", duracion_nominal_sem=12, seguimiento_max=14, tiempo=[12, 14]),
+                   _atraso_d(cod_programa="P3", duracion_nominal_sem=np.nan, seguimiento_max=14, tiempo=[5])], ignore_index=True)
+    b = VE.bloque_atraso(d)
+    f = {x["anios"]: x for x in b["filas"]}
+    assert b["sin_duracion"] == 1 and b["n"] == 4
+    assert (f[0]["egresados"], f[1]["egresados"], f[2]["egresados"]) == (2, 1, 1) and f[2]["observados"] == 2     # year 2 only for P1
+
+
+def test_atraso_empty_is_none_and_has_no_person_level_keys():
+    assert VE.bloque_atraso(_d(tiempo=[], causa=[]).iloc[0:0]) is None
+    txt = str(VE.bloque_atraso(_atraso_d(tiempo=[10, 12])))
+    assert "episodio" not in txt and "persona" not in txt

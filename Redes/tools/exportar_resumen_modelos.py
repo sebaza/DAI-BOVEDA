@@ -39,7 +39,7 @@ def cargar_beneficios(artefactos: Path, nombre: str = "resultados_t1_beneficios.
 BLOQUE_DE_CLAVE = {("t1", 1, "cb_acad"): ("t1", "base"), ("t1", 1, "cb_ben_pit"): ("t1", "beneficios_corte"),
                    ("t1", 2, "lr_acad"): ("t1", "base"), ("t2", 0, "cb_c_nuevas"): ("t2", "base"),
                    ("t3", 0, "dt_lr_adm"): ("t3", "base"), ("t3", 2, "nn_gru"): ("t3", "base"), ("t3", 4, "nn_gru"): ("t3", "base"),
-                   ("t5", 2, "gru_adm"): ("t5", "actual"), ("t5", 4, "gru_agg"): ("t5", "actual")}
+                   ("t5", 2, "lr_umb"): ("t5", "actual"), ("t5", 4, "lr_umb"): ("t5", "actual")}
 
 
 def cargar_grupos_todos(artefactos: Path):
@@ -69,11 +69,11 @@ def validar_grupos_todos(doc) -> None:
 
 
 def diccionario_programas(conn):
-    """``cod_programa -> (program name, faculty name)`` from ``neural_core`` (faculty names, never codes: D82)."""
+    """``cod_programa -> (program name, faculty name, campus code)`` from ``neural_core`` (faculty names, never codes: D82)."""
     from evaluation.facultades import cargar_programas
 
     d = cargar_programas(conn)
-    return {str(cod): (r["nombre_programa"], r["facultad_nombre"]) for cod, r in d.iterrows()}
+    return {str(cod): (r["nombre_programa"], r["facultad_nombre"], r["sede"]) for cod, r in d.iterrows()}
 
 
 def main(argv=None) -> int:

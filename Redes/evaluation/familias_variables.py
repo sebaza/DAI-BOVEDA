@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Dict, List
 
 from pipelines.snapshots import features_ramos_basicos as _RB
+from pipelines.snapshots import features_umbral as _FU
 from pipelines.snapshots import features_tipo_ramo as _TR
 
 ETIQUETA_FAMILIA: Dict[str, str] = {
@@ -31,6 +32,7 @@ ETIQUETA_FAMILIA: Dict[str, str] = {
     "prerrequisitos": "Prerrequisitos del ramo",
     "posicion_malla": "Posición en la malla de la carrera",
     "ramos_basicos": "Notas y reprobaciones en Matemáticas, Física y Química",
+    "cercania_reglamento": "Cercanía a la regla de eliminación (ramos en el borde de la 2.ª y 3.ª oportunidad, distancia al umbral y avance)",
     "tipo_ramo": "Notas y reprobaciones por tipo de ramo (formación profesional, ciencias básicas, formación general y otras disciplinas)",
 }
 
@@ -59,6 +61,8 @@ _POR_FAMILIA: Dict[str, List[str]] = {
     "posicion_malla": ["k", "sem_malla", "en_malla", "desfase"],
     # candidate signals of 24-11-2026 (pipelines/snapshots/features_ramos_basicos.py): per cut and per T2 attempt
     "ramos_basicos": [*_RB.COLS_CORTE, *_RB.COLS_T2],
+    # rule-proximity columns of T5 (D126, pipelines/snapshots/features_umbral.py)
+    "cercania_reglamento": [*_FU.UMBRAL_COLS],
     # course-type groups of 24-11-2026 (pipelines/snapshots/features_tipo_ramo.py): per cut and per T2 attempt
     "tipo_ramo": [*_TR.COLS_CORTE, *_TR.COLS_T2],
 }

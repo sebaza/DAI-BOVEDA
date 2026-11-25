@@ -1,11 +1,11 @@
 # DAI Neural — Benchmark T4 y T5: transición real de programa y eliminación
 
-**Versión:** 0.5 · 18-11-2026 (§13.6: calibración de los candidatos de T5 sobre validación; empeora la calibración en prueba y se conservan las GRU, D120) · 0.4 · 18-11-2026 (§13: variables nuevas del estudio de viabilidad, regla D114; el desempate deja candidatos clásicos en T5 y no adopta T4) · 0.3 · 16-11-2026 (D114: el modelo conservado de T5 se elige con el IC pareado de validación y pasa a ser la GRU en `k` = 2 y 4) · 0.2 · 13-11-2026 (reconstrucción consolidada, etapa B: variables de admisión `mm_*` + prueba, momento del traslado P71, reintegro P88, T5 con tres evaluaciones) · 0.1 · 13-11-2026 · Fase 4, benchmark T4 y T5. Base: `PROMPT_MAESTRO.md` (secciones «Predicción experimental», «Evaluación» y «Fase 4»), `00_plan.md` (D23–D63 y D81–D88), `10_benchmark_t3.md` (población y atributos) y el mart de traslados (D48–D51). Versión del código: `4518dbc652eb4003d8a1a75888a68da0f38444daedcddac8d2ef2da4d0ef8d18`; huella de los datos del snapshot: `beea8a43a033d62b83e9cff75d6a79eaa30acb5b669606e144f9221f82310a4d`.
+**Versión:** 0.6 · 25-11-2026 (§14 eliminación académica, D125; §15 cercanía a la regla de eliminación y modelo conservado `lr_umb`, D126) · 0.5 · 18-11-2026 (§13.6: calibración de los candidatos de T5 sobre validación; empeora la calibración en prueba y se conservan las GRU, D120) · 0.4 · 18-11-2026 (§13: variables nuevas del estudio de viabilidad, regla D114; el desempate deja candidatos clásicos en T5 y no adopta T4) · 0.3 · 16-11-2026 (D114: el modelo conservado de T5 se elige con el IC pareado de validación y pasa a ser la GRU en `k` = 2 y 4) · 0.2 · 13-11-2026 (reconstrucción consolidada, etapa B: variables de admisión `mm_*` + prueba, momento del traslado P71, reintegro P88, T5 con tres evaluaciones) · 0.1 · 13-11-2026 · Fase 4, benchmark T4 y T5. Base: `PROMPT_MAESTRO.md` (secciones «Predicción experimental», «Evaluación» y «Fase 4»), `00_plan.md` (D23–D63 y D81–D88), `10_benchmark_t3.md` (población y atributos) y el mart de traslados (D48–D51). Versión del código: `4518dbc652eb4003d8a1a75888a68da0f38444daedcddac8d2ef2da4d0ef8d18`; huella de los datos del snapshot: `beea8a43a033d62b83e9cff75d6a79eaa30acb5b669606e144f9221f82310a4d`.
 **Estado:** informe técnico completo; **el uso de predicciones individuales no está aprobado** (Gate 4: benchmark técnico completo, pendiente la revisión institucional y la aprobación de uso). Solo agregados: ninguna fila individual, RUT ni predicción por persona figura en este documento ni en el repositorio; las predicciones viven en `artefactos/preds/` (ignorado por git). Los pronósticos por programa y facultad de §8 son **agregados** (tasa esperada de un grupo), no individuales, y se publican solo con n ≥ 100 y al menos 10 eventos.
 
 ## 1. Definición de las tareas
 
-**T4, «transición real de programa».** Dada una trayectoria de pregrado que sigue matriculada al cierre del `k`-ésimo semestre regular, ¿pasa a otro programa de pregrado (cambio de carrera, traslado de sede u otro traslado) dentro de los dos semestres regulares siguientes? **T5, «eliminación».** ¿Recibe en esos dos semestres un estado de eliminación académica? Son dos objetivos binarios distintos, evaluados por separado, sobre **un mismo resultado mutuamente excluyente** en el horizonte (§3), de modo que los resultados competidores (egreso, otra salida, el otro evento) son explícitos y no se confunden con «continúa».
+**T4, «transición real de programa».** Dada una trayectoria de pregrado que sigue matriculada al cierre del `k`-ésimo semestre regular, ¿pasa a otro programa de pregrado (cambio de carrera, traslado de sede u otro traslado) dentro de los dos semestres regulares siguientes? **T5, «eliminación».** ¿Recibe en esos dos semestres un estado de eliminación por una causa académica (D125: el cierre administrativo, p. ej. no inscribir asignaturas, no cuenta)? Son dos objetivos binarios distintos, evaluados por separado, sobre **un mismo resultado mutuamente excluyente** en el horizonte (§3), de modo que los resultados competidores (egreso, otra salida, el otro evento) son explícitos y no se confunden con «continúa».
 
 | Elemento | Definición |
 |---|---|
@@ -909,3 +909,86 @@ Métricas (AP / ROC-AUC / Brier / ECE). Validación: ajuste cruzado; el conserva
 | 4 | `lr_agg+reg_alc` calibrado | 0,764 / 0,923 / 0,077 / 0,013 | 0,306 / 0,911 / 0,118 / 0,182 |
 
 **Lectura.** La calibración funciona dentro de validación (el ECE baja de 0,032 a 0,014 y de 0,071 a 0,013; el Brier mejora), y el orden se conserva (en Platt el AP y el ROC-AUC no cambian; la isotónica de `k` = 4 los reduce por los empates: AP de prueba 0,344 a 0,306). **Pero en prueba la calibración empeora**: Brier 0,062 a 0,074 (`k` = 2) y 0,077 a 0,118 (`k` = 4), y el ECE 0,032 a 0,074 y 0,132 a 0,182; el modelo calibrado queda claramente peor calibrado que el conservado (ECE 0,011 y 0,091). La causa es el cambio entre validación y prueba, no el calibrador: en `k` = 2 el candidato subpredice en validación (riesgo medio 0,072 frente a 0,099 observado) y sobrepredice en prueba (0,128 frente a 0,097), de modo que el ajuste que corrige lo primero agrava lo segundo; en `k` = 4 la tasa observada cae de 0,177 (validación) a 0,052 (prueba), en parte por el subregistro de `E` desde 202420 (P75). Una calibración elegida solo con validación no puede corregir ese cambio. **Decisión (D120, 18-11-2026):** se conservan las GRU (`gru_adm` en `k` = 2 y `gru_agg` en `k` = 4). La Bóveda publica conteos agregados, que dependen de la calibración, y la ventaja de orden de los candidatos solo serviría para listas por estudiante, que esperan el Gate 4. Se reevalúa con etiquetas del reglamento 2025 y con P75 resuelta.
+
+
+## 14. T5 con eliminación académica (25-11-2026, D125)
+
+**Pregunta.** Hasta ahora T5 aprendía de todo estado `E` del horizonte. Una parte grande de esos `E` no es académica: se cierran por no inscribir asignaturas o por egresar sin titularse (códigos `0D`, `2D`, `5I`, `84`, `5Z`), o tienen una causa «otras» o ninguna. D125 alinea T5 con Histórico y Cohortes: el evento es la **eliminación académica**. Solo agregados.
+
+**Etiqueta.** Nueva columna `neural_mart.snapshot_t45.eliminacion_academica` (migración `039_t45_eliminacion_academica.sql`; `pipelines/snapshots/features_t45.py`, regla de causales en `pipelines/snapshots/rules_causal.py`): la fila tiene resultado `eliminacion` y el primer `E` de causa académica cae en los semestres `k + 1 .. k + 2`. El resultado excluyente (`resultado`), la población, las particiones y todas las columnas anteriores no cambian: el hash del rótulo de T4 por partición y el de toda la tabla previa son idénticos antes y después de reconstruir. Un `E` administrativo o de causa «otras» dentro del horizonte es un negativo. `y5` = esa columna; `y5e` (sin reintegro) exige además `eliminacion_efectiva`.
+
+| k | Partición | Filas | Eventos antes → después | Tasa antes → después |
+|---|---|---|---|---|
+| 2 | entrenamiento | 11.084 | 1.509 → 708 | 13,6 % → 6,4 % |
+| 2 | validación | 4.040 | 399 → 102 | 9,9 % → 2,5 % |
+| 2 | prueba | 4.688 | 456 → 184 | 9,7 % → 3,9 % |
+| 2 | posterior | 2.555 | 135 → 0 | 5,3 % → 0 % |
+| 4 | entrenamiento | 8.832 | 1.226 → 904 | 13,9 % → 10,2 % |
+| 4 | validación | 3.324 | 588 → 480 | 17,7 % → 14,4 % |
+| 4 | prueba | 3.885 | 201 → 111 | 5,2 % → 2,9 % |
+
+**Reentrenamiento.** `python -m evaluation.run_t45 --objetivos T5 T5E` (mismas familias, semillas 0-2, particiones y bootstrap por persona de 1.000 remuestreos que la corrida oficial; solo se reemplazan los arreglos `T5__*` y `T5E__*` de `artefactos/preds/t45_k{2,4}_{valid,test}.npz`, los de T4 y la vista multiclase quedan iguales y los anteriores se guardan como `antes_d125__*`; `resultados_t45.json` conserva T4 y guarda los bloques anteriores en `antes_d125`).
+
+| k | Modelo conservado (antes → después) | Valid AP | Prueba AP | Prueba ROC-AUC | Prueba Brier | Prueba ECE |
+|---|---|---|---|---|---|---|
+| 2 | `gru_adm` → `lr_agg` | 0,556 → 0,221 | 0,566 → 0,299 | 0,908 → 0,907 | 0,059 → 0,032 | 0,011 → 0,006 |
+| 4 | `gru_agg` → `lr_agg` | 0,663 → 0,542 | 0,312 → 0,144 | 0,877 → 0,867 | 0,058 → 0,038 | 0,091 → 0,073 |
+
+En validación (antes → después): ROC-AUC k = 2 0,901 → 0,869, k = 4 0,899 → 0,885; Brier 0,060 → 0,023 y 0,101 → 0,104; ECE 0,022 → 0,013 y 0,064 → 0,083. El AP baja sobre todo porque la tasa base baja (la referencia, la tasa histórica por programa, da AP 0,048 en validación k = 2); frente a ella el modelo suma +0,237 [+0,187; +0,303] en prueba k = 2 y +0,099 [+0,063; +0,151] en k = 4.
+
+**Selección (D114 y regla de confirmación).** Validación, AP: k = 2 mejor clásico `lr_agg` 0,221, mejor red `gru_agg` 0,191, diferencia red − clásico −0,030 [−0,071; +0,015]; k = 4 `lr_agg` 0,542 y `gru_agg` 0,543, +0,001 [−0,012; +0,014]. La red no mejora con un intervalo que excluye el cero, así que se conserva el clásico más simple, `lr_agg`, en ambos cortes. Confirmación (la prueba no puede mostrar una pérdida significativa del elegido frente al modelo anterior reentrenado, `gru_adm` en k = 2 y `gru_agg` en k = 4): prueba −0,009 [−0,036; +0,019] y +0,008 [−0,013; +0,025]; en validación +0,076 [+0,036; +0,112] y −0,001 [−0,014; +0,012]. La partición posterior no tiene positivos (k = 2: 0 de 2.555 filas observadas; k = 4: ninguna fila observada), así que no puede contradecir. La eliminación efectiva (T5E) conserva `cb_agg` en k = 2 (prueba AP 0,160, 71 eventos) y `lr_agg` en k = 4 (0,125, 47 eventos).
+
+**Alcance y límites.** `modelos_conservados.py` cambia solo en T5 (T2 y T6 sin tocar); `python -m evaluation.modelos_conservados --verificar-todo --tareas t5` reconstruye y verifica `lr_agg` (|dp| máximo 3e-8). Las secciones 3 a 13 describen la etiqueta anterior (todo `E`). Las ablaciones de variables, la calibración de D120 y el ajuste de hiperparámetros de T5 se hicieron con esa etiqueta y no se reevaluaron. La partición posterior (cohortes 2024 en adelante) no tiene eliminaciones académicas observables porque el reglamento 2025 y el subregistro de `E` (P75) dejan casi todos los `E` recientes fuera de la causa académica o sin registrar. La letra C del Art. 46 (`5D`, `5E`, `5F`) se leyó como avance o permanencia, supuesto pendiente de la DAI (P128).
+
+
+## 15. T5 con cercanía a la regla de eliminación (25-11-2026, D126)
+
+**Pregunta.** Tras D125 el AP de T5 cayó porque la tasa base cayó y el modelo no conocía la regla que define la eliminación académica. D126 agrega variables de **cercanía a la regla**, medidas en el corte, y repite la comparación. Solo agregados.
+
+**Variables nuevas** (14 columnas en `neural_mart.snapshot_t45`, migración `040_t45_umbral.sql`; `pipelines/snapshots/features_umbral.py`; T4 y todas las columnas previas quedan idénticas, hash de T4 `81d028f86c89bb04` igual al de referencia). Todas son punto en el tiempo: usan solo intentos hasta el corte `k` y la malla vigente; el reglamento aplicable es el del periodo del corte (Art. 50/52 antes de 202520; Art. 46 desde 202520).
+
+| Bloque | Columnas |
+|---|---|
+| Conteos de ramos | `um_pend_1ra`, `um_pend_2da`, `um_rep2_total`, `um_rep3_cursos`, `um_max_fallas_curso` |
+| Último semestre regular | `um_fallas_ult_sem` |
+| Avance frente al requisito | `um_avance_ult`, `um_consec_avance_lt50`, `um_dist_avance`, `um_bajo_avance` |
+| Distancia al umbral | `um_distancia` (mismo significado que `vista_proyeccion.distancia_umbral`: mínimo entre la distancia por 2.ª y por 3.ª oportunidad, con cada ramo pendiente contado según sus fallas) |
+| Reglamento y P58 | `um_reglamento_nuevo` (solo auditoría, prohibida como variable), `um_p58`, `um_ult_p58` |
+
+Los periodos 201920 y 202010 no tienen fallas registradas (P58): los conteos son cotas inferiores. En vez de una copia `_p58` por conteo (serían idénticas) se agregan dos banderas compartidas (`um_p58`, `um_ult_p58`). Grupo nuevo `adm+agg+umbral` (`models/t45_data.py`) con pruebas de fuga y de perturbación punto en el tiempo (`tests/unit/test_features_umbral.py`, `test_models_t45.py`). La GRU recibe dos canales extra por semestre (fallas / 5 y la bandera P58 del semestre) con `con_umbral=True`. El Art. 46 no tiene umbral documentado de avance (P128 sigue abierta): las filas del reglamento nuevo no se observan en entrenamiento, así que sus ramas se extrapolan.
+
+**Qué hizo bien el modelo anterior (GRU previa a D125, evaluada con la etiqueta nueva).** `python -m evaluation.comparar_t5_anterior` (`artefactos/comparacion_t5_modelo_anterior.json`). Prueba, AP / ROC-AUC: k = 2 0,174 / 0,861 contra 0,299 / 0,907 de `lr_agg` (ΔAP −0,125 [−0,172; −0,086]); k = 4 0,124 / 0,844 contra 0,144 / 0,867 (ΔAP −0,020 [−0,051; +0,011]). Precisión en el 10 % superior: 0,162 contra 0,260 (k = 2) y 0,126 contra 0,131 (k = 4). **El modelo anterior no hizo nada mejor con la etiqueta nueva.** Lo que sostenía su ranking, medido permutando bloques de entrada en prueba: el canal de créditos de la secuencia (créditos aprobados y acumulados), con una caída de AP de 0,453 en la etiqueta anterior (k = 2) y 0,120 en la nueva; matrícula e interrupciones y convalidaciones/verano aportan poco. La GRU reentrenada con la etiqueta nueva y sin variables de umbral empata con `lr_agg` (prueba k = 2 AP 0,308 contra 0,299; k = 4 0,136 contra 0,144). El desglose por facultad, vía, cohorte, reglamento y P58 está en el mismo JSON.
+
+**Ablación** (`python -m evaluation.ablacion_variables --tarea t5`, `artefactos/ablacion_variables_t5.json`; diferencia de AP frente a `adm+agg` en la regresión logística; CatBoost y GRU en el JSON):
+
+| Variante | k = 2 valid | k = 2 prueba | k = 4 valid | k = 4 prueba |
+|---|---|---|---|---|
+| `adm+agg` (AP) | 0,221 | 0,299 | 0,542 | 0,144 |
+| `+ conteos` | +0,215 | +0,204 | +0,234 | +0,080 |
+| `+ último semestre` | +0,007 | +0,001 | +0,004 | +0,006 |
+| `+ avance` | +0,064 | +0,066 | +0,085 | +0,035 |
+| `+ distancia` | +0,176 | +0,228 | +0,219 | +0,032 |
+| `+ umbral` (todo) | +0,227 | +0,213 | +0,244 | +0,077 |
+| `+ umbral` sin P58 | +0,218 | +0,212 | +0,244 | +0,078 |
+| `+ reg_alc` (referencia) | +0,209 | +0,149 | +0,228 | +0,103 |
+
+Los conteos de ramos en el borde de la 2.ª y la 3.ª oportunidad y la distancia al umbral explican casi toda la mejora; el último semestre solo no suma y el avance suma poco. Las banderas P58 no cambian el resultado. Las tres familias suben de forma parecida (en la GRU, +0,274 y +0,240 en validación).
+
+**Benchmark oficial** (`run_t45 --objetivos T5 T5E`, semillas 0 a 2, 1.000 remuestreos por persona; solo se agregan los arreglos `T5__*_umb`, el resto de `preds/t45_k{2,4}_*.npz` es idéntico arreglo por arreglo). AP de validación, k = 2: `lr_agg` 0,221, `lr_umb` 0,447, `cb_umb` 0,447, `gru_umb` 0,465; k = 4: 0,542, 0,786, 0,769, 0,784.
+
+**Selección (D114 y confirmación).** Se conserva **`lr_umb`** (regresión logística con ingreso, agregados y variables de umbral) en ambos cortes: la GRU no mejora al mejor clásico con un intervalo que excluye el cero (red − clásico, validación: +0,018 [−0,012; +0,051] en k = 2 y −0,003 [−0,012; +0,006] en k = 4). Frente a `lr_agg`, validación +0,227 [+0,161; +0,299] (k = 2) y +0,244 [+0,211; +0,277] (k = 4); prueba +0,213 [+0,140; +0,274] y +0,077 [+0,047; +0,121]: la confirmación no lo rechaza. Una mezcla simple (promedio de `lr_umb` y `gru_umb`) tampoco mejora con un intervalo que excluye el cero (validación ΔAP +0,011 [−0,004; +0,027] en k = 2 y +0,002 [−0,003; +0,007] en k = 4), así que no se adopta.
+
+**Antiguo, D125 y nuevo** (intervalos de 95 % por persona en `artefactos/comparacion_t5_final_k{2,4}.json`):
+
+| k | Partición | Tasa base | Antiguo AP | `lr_agg` AP | `lr_umb` AP | Antiguo AUC | `lr_agg` AUC | `lr_umb` AUC |
+|---|---|---|---|---|---|---|---|---|
+| 2 | validación | 0,025 | 0,091 | 0,221 | 0,447 [0,357; 0,547] | 0,799 | 0,869 | 0,936 [0,916; 0,954] |
+| 2 | prueba | 0,039 | 0,174 | 0,299 | 0,512 [0,441; 0,584] | 0,861 | 0,907 | 0,944 [0,929; 0,955] |
+| 4 | validación | 0,144 | 0,495 | 0,542 | 0,786 [0,757; 0,815] | 0,872 | 0,885 | 0,936 [0,926; 0,946] |
+| 4 | prueba | 0,029 | 0,124 | 0,144 | 0,221 [0,172; 0,297] | 0,844 | 0,867 | 0,927 [0,913; 0,942] |
+
+Brier / ECE / precisión al 10 % de `lr_umb`: k = 2 validación 0,018 / 0,008 / 0,200, prueba 0,028 / 0,021 / 0,299; k = 4 validación 0,063 / 0,044 / 0,796, prueba 0,087 / 0,153 / 0,216. Para comparar, en prueba (k = 2 y k = 4): `lr_agg` Brier 0,032 y 0,038, ECE 0,006 y 0,072, precisión al 10 % 0,260 y 0,131; antiguo Brier 0,048 y 0,057, ECE 0,048 y 0,114, precisión al 10 % 0,162 y 0,126.
+
+**Ajuste de hiperparámetros** (`ajuste_hiperparametros --tarea t5`, `ajuste_t5_d126_k{k}_{modelo}.json`): `lr_umb` se conserva con C = 0,01 en ambos cortes; `lr_agg` y las GRU de k = 2 se conservan; las GRU de k = 4 cambian de configuración en el ajuste (ΔAP de validación +0,004 y +0,009) pero no son el modelo conservado; `cb_umb` ajustado llega a AP de validación 0,463 (k = 2, se conserva) y 0,785 (k = 4), sin superar a `lr_umb` (0,447 y 0,786). El ajuste de `cb_agg` no se corrió (no es candidato a modelo conservado).
+
+**Alcance y límites.** (1) La mejora viene de que las variables describen casi la propia regla: el modelo identifica a quien está cerca de ella, no anticipa otros motivos. (2) La calibración **empeora en prueba**, sobre todo en k = 4 (Brier 0,087 contra 0,038 y ECE 0,153 contra 0,072): la tasa base de entrenamiento (10,2 %) es mucho mayor que la de prueba (2,9 %) y `lr_umb` sin calibrar sobreestima; el ranking sí mejora (AP sobre tasa 7,7 contra 5,0). La calibración de D120 no se rehízo. (3) Las filas del reglamento nuevo (desde 202520) casi no existen en entrenamiento y la partición posterior no tiene positivos. (4) P58 (201920 y 202010) deja los conteos como cotas inferiores. (5) La selección y el modelo conservado son los de T5 (`y5`); la eliminación efectiva (T5E) no se reselecciona en esta entrega. Las secciones 3 a 14 describen la etiqueta o el modelo anterior de T5; el modelo conservado de T5 es el de esta sección.

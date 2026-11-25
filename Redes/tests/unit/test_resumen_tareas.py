@@ -566,6 +566,6 @@ def test_without_the_cargas_file_there_is_no_official_cut_variant(resumen_ben):
     assert not filas(resumen_ben, "vista", tarea="t1", variante="beneficios_corte")
 
 
-def test_t5_verdict_says_the_gru_is_kept_per_d114(resumen):
+def test_t5_verdict_says_the_logistic_regression_is_kept_per_d114_with_the_rule_proximity_columns(resumen):
     t5 = [f for f in resumen["tarea"] if f["tarea"] == "t5"][0]
-    assert "se conserva la GRU" in t5["veredicto_redes"] and "modelo clásico en las tres" not in t5["veredicto_redes"]
+    assert "D126" in t5["veredicto_redes"] and "regresión logística" in t5["veredicto_redes"] and "se conserva la GRU" not in t5["veredicto_redes"]

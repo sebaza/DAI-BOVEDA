@@ -5,7 +5,7 @@
 
 ## 1. Definición de las tareas
 
-**T4, «transición real de programa».** Dada una trayectoria de pregrado que sigue matriculada al cierre del `k`-ésimo semestre regular, ¿pasa a otro programa de pregrado (cambio de carrera, traslado de sede u otro traslado) dentro de los dos semestres regulares siguientes? **T5, «eliminación».** ¿Recibe en esos dos semestres un estado de eliminación académica? Son dos objetivos binarios distintos, evaluados por separado, sobre **un mismo resultado mutuamente excluyente** en el horizonte (§3), de modo que los resultados competidores (egreso, otra salida, el otro evento) son explícitos y no se confunden con «continúa».
+**T4, «transición real de programa».** Dada una trayectoria de pregrado que sigue matriculada al cierre del `k`-ésimo semestre regular, ¿pasa a otro programa de pregrado (cambio de carrera, traslado de sede u otro traslado) dentro de los dos semestres regulares siguientes? **T5, «eliminación».** ¿Recibe en esos dos semestres un estado de eliminación por una causa académica (D125: el cierre administrativo, p. ej. no inscribir asignaturas, no cuenta)? Son dos objetivos binarios distintos, evaluados por separado, sobre **un mismo resultado mutuamente excluyente** en el horizonte (§3), de modo que los resultados competidores (egreso, otra salida, el otro evento) son explícitos y no se confunden con «continúa».
 
 | Elemento | Definición |
 |---|---|

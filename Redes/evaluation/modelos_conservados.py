@@ -10,7 +10,8 @@ the validated configuration (same training window, same seeds ``(0, 1, 2)``, pre
 ``python -m evaluation.modelos_conservados --verificar-todo`` does it for every key and prints ``tarea k nombre max|dp|=...``.
 
 Kept models (docs/00_plan.md): T1 ``cb_acad`` (k=1), ``cb_ben_pit`` (k=1, cohorts >= 2024), ``lr_acad`` (k=2); T2 ``cb_c_nuevas``;
-T3 ``dt_lr_adm`` (k=0), ``nn_gru`` (k=2, 4); T5 ``gru_adm`` (k=2), ``gru_agg`` (k=4). Models are fitted by the same primitives the
+T3 ``dt_lr_adm`` (k=0), ``nn_gru`` (k=2, 4); T5 ``lr_umb`` (k=2, 4; D126: logistic regression on profile + aggregates + rule-proximity columns; before it ``lr_agg``, D125: the target became the academic elimination, and D114 on the
+new label keeps the logistic regression; the previous GRUs ``gru_adm`` / ``gru_agg`` are still rebuildable). Models are fitted by the same primitives the
 runners call (``run_beneficios_cargas_t1.ajustar_modelos``, ``run_t2.cb_ajustar``, ``t3_discreto``, ``t3_redes``, ``gru``).
 """
 from __future__ import annotations
@@ -33,12 +34,13 @@ SEMILLAS = (0, 1, 2)
 TOL = 1e-4
 CLAVES: Tuple[Tuple[str, int, str], ...] = (
     ("t1", 1, "cb_acad"), ("t1", 1, "cb_ben_pit"), ("t1", 2, "lr_acad"), ("t2", 0, "cb_c_nuevas"),
-    ("t3", 0, "dt_lr_adm"), ("t3", 2, "nn_gru"), ("t3", 4, "nn_gru"), ("t5", 2, "gru_adm"), ("t5", 4, "gru_agg"))
+    ("t3", 0, "dt_lr_adm"), ("t3", 2, "nn_gru"), ("t3", 4, "nn_gru"), ("t5", 2, "lr_umb"), ("t5", 4, "lr_umb"))
 TIPO_DE = {("t1", "cb_acad"): "t1_cb", ("t1", "cb_ben_pit"): "t1_cb", ("t1", "lr_acad"): "t1_lr", ("t2", "cb_c_nuevas"): "t2_cb",
-           ("t3", "dt_lr_adm"): "t3_lr", ("t3", "nn_gru"): "t3_nn", ("t5", "gru_adm"): "t5_gru", ("t5", "gru_agg"): "t5_gru"}
+           ("t3", "dt_lr_adm"): "t3_lr", ("t3", "nn_gru"): "t3_nn", ("t5", "gru_adm"): "t5_gru", ("t5", "gru_agg"): "t5_gru",
+           ("t5", "lr_agg"): "t5_lr", ("t5", "lr_umb"): "t5_lr"}
 TIPOS_TORCH = ("t3_nn", "t5_gru")
 GRUPO_T3_NN = "adm+agg"
-GRUPO_T5 = {"gru_adm": "adm", "gru_agg": "adm+agg"}
+GRUPO_T5 = {"gru_adm": "adm", "gru_agg": "adm+agg", "lr_agg": "adm+agg", "lr_umb": "adm+agg+umbral"}      # D126: lr_umb = rule-proximity group
 OBJETIVO_T5 = "y5"                                          # T5 (eliminacion)
 
 
@@ -87,6 +89,8 @@ class ModeloConservado:
             return self._predecir_red_t3(filas, sem)
         if self.tipo == "t5_gru":
             return self._predecir_gru_t5(filas, sem, secuencias)
+        if self.tipo == "t5_lr":
+            return c["lr"].predict_proba(c["prep"].transform(filas))[:, 1]
         raise ValueError(f"unknown model type {self.tipo!r}")
 
     # -- networks ------------------------------------------------------------------------------------------------
@@ -332,6 +336,11 @@ def _ajustar_t5(conn, k: int, nombre: str) -> ModeloConservado:
     num, cat = TD45.GRUPOS[GRUPO_T5[nombre]]
     TD45.verificar_sin_fuga(num, cat)
     prep = D.Preprocesador(num, cat).fit(tr)
+    if nombre in ("lr_agg", "lr_umb"):                                         # the logistic regression of run_t45 (C chosen on validation)
+        from models import logistica
+
+        lr, _ = logistica.ajustar(prep.transform(tr), tr[OBJETIVO_T5].to_numpy(), prep.transform(va), va[OBJETIVO_T5].to_numpy())
+        return ModeloConservado("t5", k, nombre, "t5_lr", {"prep": prep, "lr": lr})
 
     def conj(d):
         return G.Conjunto(TD45.construir_secuencias_t45(d, sem, k), prep.transform_num(d), prep.transform_cat_codes(d), d[OBJETIVO_T5].to_numpy())
@@ -455,12 +464,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap = argparse.ArgumentParser(description="Rebuild, persist and verify the kept models.")
     ap.add_argument("--verificar-todo", action="store_true", required=True)
     ap.add_argument("--artefactos", default=str(S.ARTEFACTOS))
+    ap.add_argument("--tareas", nargs="*", default=None, choices=sorted({c[0] for c in CLAVES}),
+                    help="only the kept models of these tasks (the other models are neither loaded nor refitted)")
     args = ap.parse_args(argv)
+    claves = tuple(c for c in CLAVES if args.tareas is None or c[0] in args.tareas)
     from pipelines.common.db import dev_connection
 
     try:
         with dev_connection() as conn:
-            ok = verificar_todo(conn, Path(args.artefactos), log=lambda m: print(m, flush=True))
+            ok = verificar_todo(conn, Path(args.artefactos), log=lambda m: print(m, flush=True), claves=claves)
     except Exception as exc:
         import traceback
         traceback.print_exc()

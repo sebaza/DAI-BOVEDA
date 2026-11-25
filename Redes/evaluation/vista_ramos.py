@@ -21,6 +21,7 @@ PERIODOS_P58 = ("201920", "202010")                        # not a failure count
 VENTANAS_ESPERADO = {"prueba": ("202310", "202420"), "posterior": ("202510", "202520")}
 SEMESTRES_MALLA = range(1, 13)
 Z95 = 1.96
+MIN_INTENTOS_TASA = 100                                      # a course ranks by failure percentage only with at least this many evaluated enrolments
 
 
 def _listable(intentos: Any) -> bool:
@@ -46,11 +47,12 @@ def wilson(k: float, n: float) -> Tuple[float, float]:
 
 # --------------------------------------------------------------------------------------------- most failed courses
 def bloque_reprobados(a: pd.DataFrame, top: int = 15) -> Optional[Dict[str, Any]]:
-    """``{desde, hasta, por_tasa, por_volumen}``: the courses with the highest failure rate and with the most failures.
+    """``{desde, hasta, minimo_intentos, por_tasa, por_volumen}``: the courses with the highest failure rate and with the most failures.
 
-    ``por_tasa`` is ordered by the lower bound of the 95 % Wilson interval of the rate (ties: more attempts), so a course with one
-    attempt cannot outrank a course with a high rate over many; every course with at least one attempt stays eligible. Each row
-    carries the rate, its attempts, failures and the interval ``lo`` / ``hi``."""
+    ``por_volumen`` lists every course with at least one attempt by number of failures. ``por_tasa`` ranks by the failure PERCENTAGE
+    (ties: more attempts) only the courses with at least ``minimo_intentos`` (``MIN_INTENTOS_TASA``) evaluated enrolments, so a course
+    with a handful of attempts cannot lead; it is empty when no course reaches the minimum. Each row carries the rate, its attempts,
+    failures and the 95 % interval ``lo`` / ``hi`` of the rate."""
     if a.empty:
         return None
     c = _por_curso(a)
@@ -65,8 +67,9 @@ def bloque_reprobados(a: pd.DataFrame, top: int = 15) -> Optional[Dict[str, Any]
                  "reprobados": int(r.reprobados), "tasa": float(r.tasa), "lo": round(float(r.lo), 4), "hi": round(float(r.hi), 4)}
                 for r in d.head(top).itertuples()]
 
-    return {"desde": VENTANA_DESDE, "hasta": VENTANA_HASTA,
-            "por_tasa": filas(c.sort_values(["lo", "intentos", "codigo"], ascending=[False, False, True])),
+    grandes = c.loc[c["intentos"] >= MIN_INTENTOS_TASA]
+    return {"desde": VENTANA_DESDE, "hasta": VENTANA_HASTA, "minimo_intentos": MIN_INTENTOS_TASA,
+            "por_tasa": filas(grandes.sort_values(["tasa", "intentos", "codigo"], ascending=[False, False, True])),
             "por_volumen": filas(c.sort_values(["reprobados", "tasa", "codigo"], ascending=[False, False, True]))}
 
 
@@ -92,7 +95,9 @@ def bloque_esperado(a: pd.DataFrame, top: int = 10) -> Optional[Dict[str, Any]]:
     """Courses and departments that failed more than the kept model expected, by window (``ventana``: prueba / posterior).
 
     ``a`` has one row per window x program x course with ``intentos``, ``observados`` (failures), ``esperados`` (sum of p) and
-    ``varianza`` (sum of p (1 - p)). The interval is ``diferencia`` +/- 1.96 sqrt(variance)."""
+    ``varianza`` (sum of p (1 - p)). The interval is ``diferencia`` +/- 1.96 sqrt(variance). Each window also carries ``total``
+    (``intentos``, ``observados``, ``esperados`` over EVERY course of the window, not only the listed ones): the overall gap between what
+    the model expected and what happened, so the reader can tell how much of each excess is a general under-estimate."""
     ventanas: Dict[str, Any] = {}
     for nombre, (desde, hasta) in VENTANAS_ESPERADO.items():
         w = a.loc[a["ventana"] == nombre]
@@ -102,7 +107,9 @@ def bloque_esperado(a: pd.DataFrame, top: int = 10) -> Optional[Dict[str, Any]]:
         w2 = w.loc[w["depto"].notna()].assign(depto_desc=lambda x: x["depto_desc"].fillna(x["depto"]))
         deptos = _tabla_esperado(w2, ["depto", "depto_desc"], top) if len(w2) else []
         if ramos or deptos:
-            ventanas[nombre] = {"desde": desde, "hasta": hasta, "ramos": ramos, "deptos": deptos}
+            ventanas[nombre] = {"desde": desde, "hasta": hasta, "ramos": ramos, "deptos": deptos,
+                                "total": {"intentos": int(w["intentos"].sum()), "observados": int(w["observados"].sum()),
+                                          "esperados": round(float(w["esperados"].sum()), 1)}}
     return {"ventanas": ventanas} if ventanas else None
 
 

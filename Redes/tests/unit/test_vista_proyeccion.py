@@ -24,8 +24,8 @@ def poblacion(inicio, n, cohorte, k, modelo, corte, horizonte, p, facultad="Inge
 
 
 def eliminacion(n25=30, n24=25, facultad="Ingeniería"):
-    return pd.concat([poblacion(1, n25, 2025, 2, "gru_adm", "202520", "202620", 0.1, facultad, obs=3),
-                      poblacion(1000, n24, 2024, 4, "gru_agg", "202520", "202620", 0.2, facultad, obs=2)], ignore_index=True)
+    return pd.concat([poblacion(1, n25, 2025, 2, "lr_umb", "202520", "202620", 0.1, facultad, obs=3),
+                      poblacion(1000, n24, 2024, 4, "lr_umb", "202520", "202620", 0.2, facultad, obs=2)], ignore_index=True)
 
 
 PER_ATT = {"202610": "202610", "202620": "202620"}
@@ -62,8 +62,8 @@ def test_poblaciones_match_the_spec_table():
     assert VP.POBLACIONES == (
         {"bloque": "continuidad", "tarea": "t1", "k": 1, "modelo": "cb_ben_pit", "cohorte": 2026},
         {"bloque": "continuidad", "tarea": "t1", "k": 2, "modelo": "lr_acad", "cohorte": 2025},
-        {"bloque": "eliminacion", "tarea": "t5", "k": 2, "modelo": "gru_adm", "cohorte": 2025},
-        {"bloque": "eliminacion", "tarea": "t5", "k": 4, "modelo": "gru_agg", "cohorte": 2024},
+        {"bloque": "eliminacion", "tarea": "t5", "k": 2, "modelo": "lr_umb", "cohorte": 2025},
+        {"bloque": "eliminacion", "tarea": "t5", "k": 4, "modelo": "lr_umb", "cohorte": 2024},
         {"bloque": "egreso", "tarea": "t3", "k": 0, "modelo": "dt_lr_adm", "cohorte": 2026},
         {"bloque": "egreso", "tarea": "t3", "k": 2, "modelo": "nn_gru", "cohorte": 2025},
         {"bloque": "egreso", "tarea": "t3", "k": 4, "modelo": "nn_gru", "cohorte": 2024})
@@ -171,13 +171,13 @@ def test_elimination_reports_what_already_happened_apart_and_never_adds_it_to_th
 def test_every_cohort_entry_carries_its_cut_and_horizon():
     c = VP.bloque_eliminacion(eliminacion())["por_cohorte"]
     assert {(e["cohorte"], e["k"], e["modelo"]["modelo"], e["corte"], e["horizonte"]) for e in c} == {
-        (2025, 2, "gru_adm", "202520", "202620"), (2024, 4, "gru_agg", "202520", "202620")}
+        (2025, 2, "lr_umb", "202520", "202620"), (2024, 4, "lr_umb", "202520", "202620")}
 
 
 def test_small_cohort_groups_are_listed_one_by_one_without_otros():
-    d = pd.concat([poblacion(1, 30, 2025, 2, "gru_adm", "202520", "202620", 0.1),
-                   poblacion(1000, 4, 2024, 4, "gru_agg", "202520", "202620", 0.2),
-                   poblacion(2000, 6, 2023, 4, "gru_agg", "202510", "202610", 0.2)], ignore_index=True)
+    d = pd.concat([poblacion(1, 30, 2025, 2, "lr_umb", "202520", "202620", 0.1),
+                   poblacion(1000, 4, 2024, 4, "lr_umb", "202520", "202620", 0.2),
+                   poblacion(2000, 6, 2023, 4, "lr_umb", "202510", "202610", 0.2)], ignore_index=True)
     b = VP.bloque_eliminacion(d)
     assert b["n"] == 40 and sum(c["n"] for c in b["por_cohorte"]) == 40
     assert [(c["cohorte"], c["n"]) for c in b["por_cohorte"]] == [(2025, 30), (2024, 4), (2023, 6)]
@@ -556,7 +556,7 @@ def test_projection_cohorts_each_declare_task_model_and_cut():
         assert (cont[2025]["tarea"], cont[2025]["k"], cont[2025]["modelo"], cont[2025]["corte"]) == ("T1", 2, "lr_acad", "2.º semestre")
     elim = {c["cohorte"]: c["modelo"] for c in d["eliminacion"][VP.UCN]["por_cohorte"]}
     assert [(elim[2025]["tarea"], elim[2025]["modelo"], elim[2025]["k"]), (elim[2024]["tarea"], elim[2024]["modelo"], elim[2024]["k"])] == \
-        [("T5", "gru_adm", 2), ("T5", "gru_agg", 4)]
+        [("T5", "lr_umb", 2), ("T5", "lr_umb", 4)]
     egr = d["egreso"][VP.UCN]["por_cohorte"][0]["modelo"]
     assert (egr["tarea"], egr["modelo"], egr["k"], egr["corte"], egr["tipo"]) == ("T3", "dt_lr_adm", 0, "ingreso", "proyeccion")
     for m in (cont[2026], cont[2025], elim[2024], egr):
@@ -570,3 +570,57 @@ def test_projection_blocks_list_their_models_and_the_threshold_is_observed():
         assert b["modelo"] is None and {m["modelo"] for m in b["modelos"]} == {c["modelo"]["modelo"] for c in b["por_cohorte"]}
     assert d["umbral"]["P1"]["modelo"] is None and "modelos" not in d["umbral"]["P1"]
     assert d["modelos"]["umbral"] is None and {m["modelo"] for m in d["modelos"]["continuidad"]} == {"cb_ben_pit", "lr_acad"}
+
+
+# ------------------------------------------------------------------------------------------------ dispersion
+def _admitidos(*admisiones, duracion=10):
+    return pd.DataFrame({"episodio_id": range(1, len(admisiones) + 1), "periodo_admision": list(admisiones),
+                         "duracion_nominal_sem": duracion})
+
+
+def test_dispersion_counts_more_than_the_duration_plus_four_regular_semesters_since_entry():
+    # corte 202610; nominal duration 10: entry 202010 -> 13 regular semesters elapsed (> 14? no), 201910 -> 15 (> 14: yes)
+    adm = _admitidos("202110", "202020", "202010", "201920", "201910", "201510")
+    r = VP.marcar_dispersion(adm)
+    assert list(r["semestres_desde_ingreso"]) == [11, 12, 13, 14, 15, 23]
+    assert list(r["dispersion"]) == [False, False, False, False, True, True]               # exactly duration + 4 is not dispersion
+
+
+def test_dispersion_uses_the_programs_own_duration_and_counts_interruptions_as_elapsed_time():
+    adm = pd.DataFrame({"episodio_id": [1, 2], "periodo_admision": ["201910", "201910"], "duracion_nominal_sem": [12, 10]})
+    assert list(VP.marcar_dispersion(adm)["dispersion"]) == [False, True]                  # 15 semesters: not > 16, but > 14
+
+
+def test_dispersion_without_a_duration_is_not_counted_and_is_reported():
+    adm = pd.DataFrame({"episodio_id": [1, 2], "periodo_admision": ["201510", "201510"], "duracion_nominal_sem": [np.nan, 10]})
+    r = VP.marcar_dispersion(adm)
+    assert list(r["dispersion"]) == [False, True] and list(r["sin_duracion"]) == [True, False]
+
+
+def test_umbral_block_carries_the_dispersion_count_with_the_same_population_and_scopes():
+    intentos, actuales, _ = intentos_y_actuales()
+    adm = pd.DataFrame({"episodio_id": actuales["episodio_id"], "periodo_admision": "202110", "duracion_nominal_sem": 10})
+    adm.loc[adm["episodio_id"] <= 7, "periodo_admision"] = "201510"                          # 7 students far beyond duration + 2 years
+    adm.loc[adm["episodio_id"] == 8, "duracion_nominal_sem"] = float("nan")
+    pob = {"continuidad": poblacion(5000, 40, 2026, 1, "cb_ben_pit", "202610", "202710", 0.9), "eliminacion": eliminacion(),
+           "egreso": poblacion(7000, 40, 2026, 0, "dt_lr_adm", "202610", "202820", 0.0, p2=0.05)}
+    d = VP.construir_documento(actuales, intentos, pob, dispersion=VP.marcar_dispersion(adm))
+    u = d["umbral"][VP.UCN]
+    assert u["n"] == 58 and u["dispersion"] == 7 and u["dispersion_sin_duracion"] == 1
+    assert u["en_umbral"] == 12 and "distancia" not in u                                      # the threshold keeps its name and meaning
+    assert d["umbral"]["Ingeniería"]["dispersion"] == 7
+
+
+def test_document_without_the_durations_has_no_dispersion_key():
+    assert "dispersion" not in documento()["umbral"][VP.UCN]
+
+
+def test_a_unit_without_its_own_duration_uses_the_most_frequent_one_of_its_program():
+    snap = pd.DataFrame({"cod_programa": ["P1"] * 5 + ["P2"] * 2, "duracion_nominal_sem": [10, 10, 12, 10, 12, 8, 8]})
+    moda = VP.duracion_modal(snap)
+    assert moda["P1"] == 10 and moda["P2"] == 8
+    d = pd.DataFrame({"episodio_id": [1, 2, 3, 4], "cod_programa": ["P1", "P1", "P2", "P9"], "periodo_admision": "201210",
+                      "duracion_nominal_sem": [12.0, np.nan, np.nan, np.nan]})
+    r = VP.completar_duracion(d, moda)
+    assert list(r["duracion_nominal_sem"].iloc[:3]) == [12.0, 10.0, 8.0] and np.isnan(r["duracion_nominal_sem"].iloc[3])   # P9: unknown
+    assert list(VP.marcar_dispersion(r)["sin_duracion"]) == [False, False, False, True]

@@ -1,7 +1,7 @@
 """Blocks "Cómo decide el modelo" of the view "Lo que pasó" (plan 2026-11-18, Task 5). Aggregates only; "Toda la UCN" only.
 
 * ``senales``           the five families of inputs that weigh the most in each kept model (T1 ``cb_acad`` at k = 1, T2 ``cb_c_nuevas``,
-  T5 ``gru_adm`` at k = 2), by permutation importance on the model's test set: the drop in average precision when a family is
+  T5 ``lr_umb`` at k = 2), by permutation importance on the model's test set: the drop in average precision when a family is
   shuffled across students (5 repetitions, fixed seed). ``peso_pct`` is the share of the positive drops. Associations of the model,
   not causes. A large test set may be subsampled with a fixed seed; the block states ``n_muestra``.
 * ``esperar_semestre``  how many of every 10 students who leave the model reaches by supporting the 10 % of highest risk, one cut
@@ -28,13 +28,13 @@ SEMILLA = 0
 TOP = 5
 MAX_FILAS = 60000                     # permutation scores the model (families x repetitions) times: cap the rows, fixed seed
 PREFIJO_SEQ = "seq:"
-MODELOS_SENALES = (("t1", 1, "cb_acad"), ("t2", 0, "cb_c_nuevas"), ("t5", 2, "gru_adm"))
+MODELOS_SENALES = (("t1", 1, "cb_acad"), ("t2", 0, "cb_c_nuevas"), ("t5", 2, "lr_umb"))
 OBJETIVO = {"t1": "y", "t2": "y", "t5": "y5"}
 PARES_ESPERAR = (
     {"tarea": "t1", "k_antes": 1, "k_despues": 2, "npz_antes": "t1_k1.npz", "col_antes": "test__cb_acad", "ids_antes": "episodio_test",
      "npz_despues": "t1_nuevas_k2.npz", "col_despues": "test__lr_acad", "ids_despues": "episodio_test"},
-    {"tarea": "t5", "k_antes": 2, "k_despues": 4, "npz_antes": "t45_k2_test.npz", "col_antes": "T5__gru_adm", "ids_antes": "episodio_id",
-     "npz_despues": "t45_k4_test.npz", "col_despues": "T5__gru_agg", "ids_despues": "episodio_id"},
+    {"tarea": "t5", "k_antes": 2, "k_despues": 4, "npz_antes": "t45_k2_test.npz", "col_antes": "T5__lr_umb", "ids_antes": "episodio_id",
+     "npz_despues": "t45_k4_test.npz", "col_despues": "T5__lr_umb", "ids_despues": "episodio_id"},
 )
 
 
@@ -126,7 +126,7 @@ def bloque_esperar(pares: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
 # ------------------------------------------------------------------------------------------------ database / artefacts
 Q_T1_K = ("SELECT episodio_id, continua FROM neural_mart.snapshot_t1 "
           "WHERE k = %s AND split = 'test' AND estado_muestra = 'observada' AND continua IS NOT NULL")
-Q_T5_K = "SELECT episodio_id, resultado FROM neural_mart.snapshot_t45 WHERE k = %s AND split = 'test'"
+Q_T5_K = "SELECT episodio_id, resultado, eliminacion_academica FROM neural_mart.snapshot_t45 WHERE k = %s AND split = 'test'"
 
 
 def _etiquetas(conn, tarea: str, k: int) -> pd.DataFrame:
@@ -136,7 +136,7 @@ def _etiquetas(conn, tarea: str, k: int) -> pd.DataFrame:
     else:
         d = VH._leer(conn, Q_T5_K, (k,))
         d = d.loc[d["resultado"].isin(VH.CLASES_T5)].reset_index(drop=True)
-        d["y"] = (d["resultado"] == "eliminacion").astype("int8")
+        d["y"] = ((d["resultado"] == "eliminacion") & d["eliminacion_academica"].astype(bool)).astype("int8")      # D125: academic only
     return d
 
 

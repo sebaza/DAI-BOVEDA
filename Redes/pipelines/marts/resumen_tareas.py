@@ -29,6 +29,10 @@ T45_MODELOS = {
     "cb_agg": ("CatBoost (ingreso + agregados)", "arboles", 2, "+ agregados académicos al corte"),
     "gru_adm": ("GRU (ingreso + secuencia)", "red", 3, "+ secuencia por semestre (GRU)"),
     "gru_agg": ("GRU (ingreso + agregados + secuencia)", "red", 3, "+ secuencia por semestre (GRU)"),
+    # D126 (T5): the same three families with the columns of closeness to the elimination rule
+    "lr_umb": ("Logística (ingreso + agregados + cercanía a la regla)", "regresion", 4, "+ cercanía a la regla de eliminación"),
+    "cb_umb": ("CatBoost (ingreso + agregados + cercanía a la regla)", "arboles", 4, "+ cercanía a la regla de eliminación"),
+    "gru_umb": ("GRU (ingreso + agregados + cercanía a la regla + secuencia)", "red", 4, "+ cercanía a la regla de eliminación"),
 }
 T6_MODELOS = {
     "baseline_programa": ("Incidencia histórica por programa", "referencia", 0, "Solo el programa"),
@@ -110,16 +114,14 @@ FICHAS = {
     },
     "t5": {
         "orden": 5, "nombre": "T5 · Eliminación", "estado": "dato_en_revision", "estado_etiqueta": "Con dato en revisión",
-        "pregunta": ("¿La persona recibe un estado de eliminación académica (E) dentro de los dos semestres regulares "
-                     "siguientes al corte?"),
+        "pregunta": ("¿La persona es eliminada por una causa académica (estado E con causal de tercera oportunidad, segunda "
+                     "oportunidad o avance; no cuenta el cierre por no inscribir asignaturas ni el de egresado sin titularse) "
+                     "dentro de los dos semestres regulares siguientes al corte?"),
         "poblacion": ("La misma población y las mismas particiones que T4 (k = 2 o 4; prueba 2022-2023). Se evalúa de tres "
                       "maneras: con la etiqueta actual, con la eliminación efectiva (sin reintegro) y sin los años de registro "
                       "dudoso."),
         "evento": "eliminación académica",
-        "veredicto_redes": ("La red supera a los clásicos: en validación la GRU mejora el AP del mejor clásico con un "
-                            "intervalo que excluye el cero (D114), por lo que se conserva la GRU en k = 2 y k = 4 en las "
-                            "tres evaluaciones. Las variables reglamentarias nuevas ordenan mejor el riesgo, pero calibran "
-                            "peor en prueba y no se adoptan (D120)."),
+        "veredicto_redes": ("Con la cercanía a la regla de eliminación (D126) el modelo mejora de forma clara: en validación la regresión logística con el perfil de ingreso, los agregados académicos y las columnas de cercanía (ramos en el borde de la segunda y la tercera oportunidad, distancia al umbral del reglamento vigente, avance frente al mínimo) supera a la logística anterior con un intervalo que excluye el cero, y la prueba lo confirma en k = 2 y k = 4. CatBoost y la GRU con las mismas columnas no se separan de la logística, por lo que se conserva la más simple (D114). La mejora viene de las columnas, no de la familia."),
         "metrica_titular": "ap", "metrica_secundaria": "roc_auc",
     },
     "t6": {
@@ -171,6 +173,8 @@ NOTAS = {
                    "modelo conservado sobreestima en unos siete puntos la tasa de traslado. Solo se muestra la tasa observada."),
     ],
     "t5": [
+        ("dato", "D125: el evento es solo la eliminación académica. Un estado E cuyo código de causa es administrativo (no inscribe "
+                 "asignaturas, egresado sin titularse) u otro no cuenta: esas filas quedan en la población como no eliminadas."),
         ("dato", "P75: desde 202420 el estado E está subregistrado: baja a una cuarta parte o menos de lo habitual mientras los "
                  "traslados se mantienen. No se corrigió en las etiquetas."),
         ("dato", "Tres evaluaciones: la etiqueta actual, la eliminación efectiva (un E seguido de reintegro no cuenta) y sin las "
@@ -301,8 +305,12 @@ def _vista(tarea, variante, k, principal, conservado, referencia, concluyente=Tr
 
 # ----------------------------------------------------------------------------------------------- groups
 def _nombre_programa(grupo: str, fila: Mapping, programas: Mapping) -> Tuple[str, Optional[str]]:
-    nom, fac = programas.get(grupo, (None, None))
-    return (fila.get("nombre") or nom or grupo), (fila.get("facultad") or fac)
+    nom, fac, *resto = programas.get(grupo, (None, None))
+    nombre = fila.get("nombre") or nom or grupo
+    if resto and resto[0] is not None:                       # the dictionary may carry the campus as a third element
+        from evaluation.facultades import nombre_con_sede
+        nombre = nombre_con_sede(nombre, resto[0])
+    return nombre, (fila.get("facultad") or fac)
 
 
 def _fila_grupo(tarea, variante, k, nivel, categoria, fila, programas, observada, esperada, referencia, eventos, n=None,

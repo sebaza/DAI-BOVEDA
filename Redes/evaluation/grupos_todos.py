@@ -257,10 +257,10 @@ def bloque_t3(snap: pd.DataFrame, preds: Mapping[str, np.ndarray], k: int, progr
 
 
 def etiqueta_t45(d: pd.DataFrame, objetivo: str) -> np.ndarray:
-    """T4 = transicion, T5 = eliminacion, T5E = eliminacion efectiva (the rule of ``models.t45_data.seleccionar``)."""
+    """T4 = transicion, T5 = ACADEMIC eliminacion (D125), T5E = academic eliminacion efectiva (the rule of ``models.t45_data.seleccionar``)."""
     if objetivo == "T4":
         return (d["resultado"] == "transicion").astype("int8").to_numpy()
-    eliminada = d["resultado"] == "eliminacion"
+    eliminada = (d["resultado"] == "eliminacion") & d["eliminacion_academica"].astype(bool)
     if objetivo == "T5":
         return eliminada.astype("int8").to_numpy()
     return (eliminada & d["eliminacion_efectiva"].astype(bool)).astype("int8").to_numpy()
@@ -300,7 +300,7 @@ _COLS = "persona_key, cod_programa, split, sexo_equidad, via_clase, tipo_colegio
 Q_T1 = f"SELECT episodio_id, k, estado_muestra, continua, {_COLS} FROM neural_mart.snapshot_t1 WHERE split = 'test'"
 Q_T2 = f"SELECT intento_id, y, banda_nota, {_COLS} FROM neural_mart.snapshot_t2 WHERE split = 'test'"
 Q_T3 = f"SELECT episodio_id, k, tiempo, causa, seguimiento_max, {_COLS} FROM neural_mart.snapshot_t3 WHERE split = 'test'"
-Q_T45 = (f"SELECT episodio_id, k, resultado, eliminacion_efectiva, {_COLS} FROM neural_mart.snapshot_t45 WHERE split = 'test' "
+Q_T45 = (f"SELECT episodio_id, k, resultado, eliminacion_efectiva, eliminacion_academica, {_COLS} FROM neural_mart.snapshot_t45 WHERE split = 'test' "
          "AND resultado IN ('continua', 'egreso', 'transicion', 'eliminacion', 'otra_salida')")
 # the benchmark of T6 (run_t6) takes the event and time from the postgraduate-status source (P80, P86)
 Q_T6 = (f"SELECT episodio_id, tiempo_estados AS tiempo, evento_estados AS evento, seguimiento, {_COLS} "
@@ -387,6 +387,7 @@ def construir(conn, artefactos: Path, n_boot: int = N_BOOT, log=print) -> Dict:
         listo(f"T3 k={k}", t0, b)
     t45 = _leer(conn, Q_T45)
     t45["eliminacion_efectiva"] = t45["eliminacion_efectiva"].astype("boolean").fillna(False)
+    t45["eliminacion_academica"] = t45["eliminacion_academica"].astype("boolean").fillna(False)
     for objetivo, tarea, variante in (("T4", "t4", "base"), ("T5", "t5", "actual"), ("T5E", "t5", "efectiva")):
         for k in (2, 4):
             modelo = kept["t45"].get((objetivo, k))

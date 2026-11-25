@@ -32,6 +32,29 @@ def test_ddl_columns_equal_the_builder_columns_and_the_outcomes_are_the_rule_one
     from tests.unit.ddl_etapa_a import columnas_020
 
     cols |= columnas_020("snapshot_t45")                                                  # + 020 (P47, P72, P75)
+    cols |= {"eliminacion_academica"}                                                     # + 039 (D125), checked below
+    from pipelines.snapshots import features_umbral as FU
+
+    cols |= set(FU.UMBRAL_COLS)                                                           # + 040 (D126), checked below
     assert cols == set(F45.SNAPSHOT_COLS_T45)
     check = re.search(r"resultado\s+text\s+NOT NULL CHECK \(resultado IN \(([^)]*)\)", text, re.S).group(1)
     assert set(re.findall(r"'(\w+)'", check)) == set(R45.RESULTADOS)
+
+
+def test_migration_039_adds_only_the_academic_label_column():
+    ddl = DDL.parent / "039_t45_eliminacion_academica.sql"
+    statements = validate_sql(ddl.read_text(encoding="utf-8"), ddl.name)
+    assert len(statements) == 1 and statements[0].upper().startswith("ALTER TABLE NEURAL_MART.SNAPSHOT_T45 ADD COLUMN IF NOT EXISTS ELIMINACION_ACADEMICA BOOLEAN")
+
+
+def test_migration_040_adds_exactly_the_rule_proximity_columns_and_nothing_else():
+    from pipelines.snapshots import features_umbral as FU
+
+    ddl = DDL.parent / "040_t45_umbral.sql"
+    statements = validate_sql(ddl.read_text(encoding="utf-8"), ddl.name)
+    assert len(statements) == 1 and statements[0].upper().startswith("ALTER TABLE NEURAL_MART.SNAPSHOT_T45")
+    anadidas = re.findall(r"ADD COLUMN IF NOT EXISTS (\w+)", ddl.read_text(encoding="utf-8"))
+    assert anadidas == FU.UMBRAL_COLS
+    tipos = dict(re.findall(r"ADD COLUMN IF NOT EXISTS (\w+) ([a-z ]+?)(?: NOT NULL DEFAULT false)?[,;]", ddl.read_text(encoding="utf-8")))
+    assert {c for c, t in tipos.items() if t == "boolean"} == set(FU.UMBRAL_BOOL)
+    assert {c for c, t in tipos.items() if t == "integer"} == set(FU.UMBRAL_ENTERAS)

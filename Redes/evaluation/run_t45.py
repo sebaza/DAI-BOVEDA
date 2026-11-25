@@ -36,14 +36,19 @@ from pipelines.snapshots import rules_t45 as R45
 SEMILLAS = (0, 1, 2)
 EXPERIMENTO_T45 = "t45_transicion_eliminacion"
 KS = R45.KS
-BINARIOS = ("baseline_tasa", "lr_adm", "lr_agg", "cb_adm", "cb_agg", "gru_adm", "gru_agg")
-CLASICOS = ("lr_adm", "lr_agg", "cb_adm", "cb_agg")
-REDES = ("gru_adm", "gru_agg")
+# D126: the ``umb`` families (group ``adm+agg+umbral``) exist for T5 and T5E only; the T4 benchmark keeps its seven models
+BINARIOS = ("baseline_tasa", "lr_adm", "lr_agg", "cb_adm", "cb_agg", "gru_adm", "gru_agg", "lr_umb", "cb_umb", "gru_umb")
+CLASICOS = ("lr_adm", "lr_agg", "cb_adm", "cb_agg", "lr_umb", "cb_umb")
+REDES = ("gru_adm", "gru_agg", "gru_umb")
 GRUPO_DE = {"lr_adm": "adm", "cb_adm": "adm", "gru_adm": "adm", "lr_agg": "adm+agg", "cb_agg": "adm+agg",
-            "gru_agg": "adm+agg"}
+            "gru_agg": "adm+agg", "lr_umb": TD.GRUPO_UMBRAL, "cb_umb": TD.GRUPO_UMBRAL, "gru_umb": TD.GRUPO_UMBRAL}
+GRUPOS_ENTRENAMIENTO = (("adm", "adm"), ("adm+agg", "agg"), (TD.GRUPO_UMBRAL, "umb"))
+SOLO_T5 = ("umb",)
 PARES_BASE = [("lr_adm", "baseline_tasa"), ("cb_adm", "baseline_tasa"), ("lr_agg", "lr_adm"), ("cb_agg", "cb_adm"),
               ("cb_adm", "lr_adm"), ("cb_agg", "lr_agg"), ("gru_adm", "cb_adm"), ("gru_agg", "cb_agg"),
-              ("gru_agg", "lr_agg"), ("gru_adm", "lr_adm"), ("gru_agg", "gru_adm"), ("cb_agg", "baseline_tasa")]
+              ("gru_agg", "lr_agg"), ("gru_adm", "lr_adm"), ("gru_agg", "gru_adm"), ("cb_agg", "baseline_tasa"),
+              ("lr_umb", "lr_agg"), ("cb_umb", "cb_agg"), ("gru_umb", "gru_agg"), ("cb_umb", "lr_umb"), ("gru_umb", "lr_umb"),
+              ("gru_umb", "cb_umb"), ("lr_umb", "baseline_tasa")]
 PARES_MC = [("mc_lr_agg", "mc_base"), ("mc_cb_agg", "mc_base"), ("mc_cb_agg", "mc_lr_agg")]
 
 
@@ -52,7 +57,8 @@ def version_codigo_t45() -> str:
 
     raiz = Path(S.RAIZ)
     h = hashlib.sha256(S.version_codigo().encode())
-    for p in sorted([raiz / "pipelines" / "snapshots" / n for n in ("rules_t3.py", "features_t3.py", "rules_t45.py", "features_t45.py")]
+    for p in sorted([raiz / "pipelines" / "snapshots" / n for n in ("rules_t3.py", "features_t3.py", "rules_t45.py", "features_t45.py", "rules_causal.py")]
+                    + [raiz / "pipelines" / "snapshots" / "features_umbral.py", raiz / "pipelines" / "snapshots" / "rules_variables.py"]
                     + [raiz / "pipelines" / "marts" / "rules_traslados.py"]
                     + [raiz / "models" / n for n in ("t3_data.py", "t45_data.py", "t45_multiclase.py")]):
         h.update(p.name.encode())
@@ -63,7 +69,9 @@ def version_codigo_t45() -> str:
 # ---------------------------------------------------------------------------------------------
 # training of one cut
 # ---------------------------------------------------------------------------------------------
-def entrenar_k(snap: pd.DataFrame, sem: pd.DataFrame, k: int, seeds, log, solo=None) -> Dict:
+def entrenar_k(snap: pd.DataFrame, sem: pd.DataFrame, k: int, seeds, log, solo=None, objetivos=None) -> Dict:
+    """``objetivos`` (e.g. ``("T5", "T5E")``) trains only those targets and skips the multiclass view (D125 re-run of T5: T4 is untouched);
+    ``None`` trains everything as the official benchmark does."""
     import torch
 
     parts = TD.particion(snap, k)
@@ -82,8 +90,11 @@ def entrenar_k(snap: pd.DataFrame, sem: pd.DataFrame, k: int, seeds, log, solo=N
     for g, prep in preps.items():
         mats[g] = {"lr": [prep.transform(x) for x in (tr, va, te)], "cb": [prep.transform_catboost(x) for x in (tr, va, te)]}
     seqs = [TD.construir_secuencias_t45(x, sem, k) for x in (tr, va, te)]
+    seqs_umb = [TD.construir_secuencias_t45(x, sem, k, con_umbral=True) for x in (tr, va, te)]
 
     for tgt, (col, _) in TD.TARGETS.items():
+        if objetivos is not None and tgt not in objetivos:
+            continue
         ytr, yva, yte = tr[col].to_numpy(), va[col].to_numpy(), te[col].to_numpy()
         pv, pt, ti, inf = preds[tgt]["valid"], preds[tgt]["test"], tiempos[tgt], info[tgt]
 
@@ -94,7 +105,9 @@ def entrenar_k(snap: pd.DataFrame, sem: pd.DataFrame, k: int, seeds, log, solo=N
         b = baseline.TasaHistorica().fit(tr.assign(y=ytr))
         pv["baseline_tasa"], pt["baseline_tasa"] = b.predict(va), b.predict(te)
         ti["baseline_tasa"] = time.perf_counter() - t0
-        for g, suf in (("adm", "adm"), ("adm+agg", "agg")):
+        for g, suf in GRUPOS_ENTRENAMIENTO:
+            if suf in SOLO_T5 and tgt == "T4":
+                continue
             num, cat = TD.GRUPOS[g]
             if quiere(f"lr_{suf}"):
                 t0 = time.perf_counter()
@@ -122,7 +135,7 @@ def entrenar_k(snap: pd.DataFrame, sem: pd.DataFrame, k: int, seeds, log, solo=N
             if quiere(f"gru_{suf}"):
                 prep = preps[g]
                 conj = [G.Conjunto(s_, prep.transform_num(x), prep.transform_cat_codes(x), x[col].to_numpy())
-                        for s_, x in zip(seqs, (tr, va, te))]
+                        for s_, x in zip(seqs_umb if suf == "umb" else seqs, (tr, va, te))]
                 av, at, ind, runs = [], [], [], []
                 for s in seeds:
                     r = G.entrenar(conj[0], conj[1], prep.cardinalidades(), seed=s, device=dev)
@@ -141,6 +154,8 @@ def entrenar_k(snap: pd.DataFrame, sem: pd.DataFrame, k: int, seeds, log, solo=N
                                      "n_variables_estaticas": int(conj[0].num.shape[1]), "d_secuencia": int(conj[0].seq.shape[2]),
                                      "gpu_pico_mb": max(r_["gpu_pico_mb"] for r_ in runs)}
 
+    if objetivos is not None:
+        return {"parts": parts, "preds": preds, "tiempos": tiempos, "info": info, "por_semilla": por_semilla, "mc": None}
     # multiclass view (profile + aggregates)
     mc_p: Dict[str, Dict[str, np.ndarray]] = {"valid": {}, "test": {}}
     mc_t: Dict[str, float] = {}
@@ -320,7 +335,11 @@ def descriptivo(snap: pd.DataFrame) -> Dict:
         t.setdefault(str(r.k), {}).setdefault(r.split, {})[r.otra_salida_tipo] = int(r.n)
     solap = snap.loc[snap["split"].isin(TD.SPLITS)].groupby(["k", "split"]).apply(
         lambda d: int((d["hubo_transicion_en_horizonte"] & d["hubo_eliminacion_en_horizonte"]).sum()), include_groups=False)
-    return {"cuentas": cuentas, "otra_salida_tipos": t,
+    ac = snap.loc[snap["eliminacion_academica"].astype(bool)].groupby(["k", "split"]).size() if "eliminacion_academica" in snap else []
+    academica: Dict = {}
+    for (k_, s_), v in (ac.items() if len(ac) else []):
+        academica.setdefault(str(k_), {})[s_] = int(v)
+    return {"cuentas": cuentas, "eliminacion_academica": academica, "otra_salida_tipos": t,
             "eliminacion_y_transicion": {f"{k}.{s}": int(v) for (k, s), v in solap.items()}}
 
 
@@ -345,12 +364,51 @@ def causales_eliminacion(conn) -> List[Dict]:
     return out
 
 
-def guardar_preds(parts, preds, mc, k):
+def guardar_preds(parts, preds, mc, k, objetivos=None):
+    """Writes ``artefactos/preds/t45_k{k}_{valid,test}.npz``. With ``objetivos`` only those targets are replaced: the other arrays (T4,
+    multiclass) are carried over unchanged, same rows (checked by episode id), and the replaced ones are kept under
+    ``antes_d125__<key>`` so the previous label's predictions are never confused with the new ones."""
     (S.ARTEFACTOS / "preds").mkdir(parents=True, exist_ok=True)
     for sp in ("valid", "test"):
-        datos = {f"{t}__{n}": p.astype("float32") for t in TD.TARGETS for n, p in preds[t][sp].items()}
-        datos |= {n: p.astype("float32") for n, p in mc["preds"][sp].items()}
-        np.savez_compressed(S.ARTEFACTOS / "preds" / f"t45_k{k}_{sp}.npz", episodio_id=parts[sp]["episodio_id"].to_numpy(), **datos)
+        ids = parts[sp]["episodio_id"].to_numpy()
+        ruta = S.ARTEFACTOS / "preds" / f"t45_k{k}_{sp}.npz"
+        datos = {f"{t}__{n}": p.astype("float32") for t in TD.TARGETS if objetivos is None or t in objetivos for n, p in preds[t][sp].items()}
+        if mc is not None:
+            datos |= {n: p.astype("float32") for n, p in mc["preds"][sp].items()}
+        previo = {}
+        if objetivos is not None and ruta.exists():
+            z = np.load(ruta)
+            if not np.array_equal(z["episodio_id"], ids):
+                raise RuntimeError(f"{ruta.name}: the rows of the saved predictions differ from the snapshot rows; nothing was written")
+            prefijos = tuple(f"{t}__" for t in objetivos)
+            for c in z.files:
+                if c == "episodio_id":
+                    continue
+                if c.startswith("antes_d125__") or c not in datos and not c.startswith(prefijos):
+                    previo[c] = z[c]                                        # T4 / multiclass / an earlier "before": carried over as is
+                elif f"antes_d125__{c}" not in z.files:
+                    previo[f"antes_d125__{c}"] = z[c]                       # the first re-run keeps the original label's array
+        np.savez_compressed(ruta, episodio_id=ids, **{**previo, **datos})
+
+
+def fusionar_resultados(previo: Dict, nuevo: Dict, objetivos) -> Dict:
+    """``previo`` (the official ``resultados_t45.json``) with the blocks of ``objetivos`` replaced by those of ``nuevo`` (a re-run of only those
+    targets, D125): every other target and the multiclass view stay as they were. The old blocks are kept under ``antes_d125``."""
+    out = json.loads(json.dumps(previo))
+    out.setdefault("antes_d125", {})
+    for ks, bloque in nuevo["por_k"].items():
+        for t in objetivos:
+            if t in bloque["targets"]:
+                out["antes_d125"].setdefault(ks, {}).setdefault(t, out["por_k"][ks]["targets"].get(t))
+                out["por_k"][ks]["targets"][t] = bloque["targets"][t]
+                for clave in ("tiempos_s", "info", "semillas"):
+                    if t in nuevo[clave].get(ks, {}):
+                        out[clave].setdefault(ks, {})[t] = nuevo[clave][ks][t]
+    out["descriptivo"] = nuevo["descriptivo"]
+    out["causales_eliminacion"] = nuevo["causales_eliminacion"]
+    out["d125"] = {"objetivos": list(objetivos), "snapshot_hash": nuevo["snapshot_hash"], "version_codigo": nuevo["version_codigo"],
+                   "n_boot": nuevo["n_boot"], "semillas": SEMILLAS[: len(SEMILLAS)]}
+    return out
 
 
 def registrar_mlflow(k: int, res: Dict, ev: Dict, snapshot_hash: str, etiqueta: str) -> None:
@@ -358,6 +416,8 @@ def registrar_mlflow(k: int, res: Dict, ev: Dict, snapshot_hash: str, etiqueta: 
     mlflow.set_experiment(EXPERIMENTO_T45)
     codigo = version_codigo_t45()
     for tgt in TD.TARGETS:
+        if tgt not in ev["targets"]:
+            continue
         for nombre in res["preds"][tgt]["test"]:
             met = {}
             for m_, v in ev["targets"][tgt]["test"][nombre].items():
@@ -371,7 +431,7 @@ def registrar_mlflow(k: int, res: Dict, ev: Dict, snapshot_hash: str, etiqueta: 
             S.registrar(mlflow, f"{etiqueta}_{tgt}_k{k}_{nombre}", params, met,
                         {"hash_snapshot": snapshot_hash, "version_codigo": codigo, "tarea": tgt,
                          "evento": TD.TARGETS[tgt][1]})
-    for nombre in res["mc"]["preds"]["test"]:
+    for nombre in (res["mc"]["preds"]["test"] if res["mc"] is not None else []):
         met = {f"test_{m_}": v["punto"] for m_, v in ev["multiclase"]["test"][nombre].items()}
         met["segundos_entrenamiento"] = res["mc"]["tiempos"].get(nombre, 0.0)
         S.registrar(mlflow, f"{etiqueta}_multiclase_k{k}_{nombre}", {"modelo": nombre, "k": k, "tarea": "multiclase", "n_train": len(res["parts"]["train"])},
@@ -385,6 +445,9 @@ def parsear(argv=None) -> argparse.Namespace:
     ap.add_argument("--boot", type=int, default=1000)
     ap.add_argument("--salida", default="resultados_t45")
     ap.add_argument("--solo", nargs="*", default=None, help="subset of models (development only)")
+    ap.add_argument("--objetivos", nargs="*", default=None, choices=list(TD.TARGETS),
+                    help="train and evaluate only these targets, no multiclass view, and replace only their arrays in the saved predictions "
+                         "(D125: the T5 re-run keeps T4 untouched)")
     return ap.parse_args(argv)
 
 
@@ -412,13 +475,14 @@ def main(argv: Optional[List[str]] = None) -> int:
                "descriptivo": descriptivo(snap), "causales_eliminacion": causales, "registro_e": registro_e, "por_k": {}, "tiempos_s": {}, "info": {},
                "semillas": {}, "ks": args.k, "n_boot": args.boot}
         for k in args.k:
-            res = entrenar_k(snap, sem, k, SEMILLAS[: args.seeds], lambda m: print(m, flush=True), args.solo)
-            ev = evaluar_k(res, k, args.boot, lambda m: print(m, flush=True), programas)
+            res = entrenar_k(snap, sem, k, SEMILLAS[: args.seeds], lambda m: print(m, flush=True), args.solo, args.objetivos)
+            ev = evaluar_k(res, k, args.boot, lambda m: print(m, flush=True), programas, objetivos=args.objetivos,
+                           multiclase=args.objetivos is None)
             out["por_k"][str(k)] = ev
-            out["tiempos_s"][str(k)] = {**res["tiempos"], "multiclase": res["mc"]["tiempos"]}
-            out["info"][str(k)] = {**res["info"], "multiclase": res["mc"]["info"]}
+            out["tiempos_s"][str(k)] = {**res["tiempos"], **({"multiclase": res["mc"]["tiempos"]} if res["mc"] else {})}
+            out["info"][str(k)] = {**res["info"], **({"multiclase": res["mc"]["info"]} if res["mc"] else {})}
             out["semillas"][str(k)] = res["por_semilla"]
-            guardar_preds(res["parts"], res["preds"], res["mc"], k)
+            guardar_preds(res["parts"], res["preds"], res["mc"], k, args.objetivos)
             if not args.solo:
                 registrar_mlflow(k, res, ev, snapshot_hash, args.salida)
             del res
@@ -426,7 +490,13 @@ def main(argv: Optional[List[str]] = None) -> int:
         out["gpu"] = torch.cuda.get_device_name(0) if torch.cuda.is_available() else None
         out["segundos_totales"] = time.perf_counter() - t_ini
         S.ARTEFACTOS.mkdir(exist_ok=True)
-        (S.ARTEFACTOS / f"{args.salida}.json").write_text(json.dumps(out, indent=1, default=float), encoding="utf-8")
+        destino = S.ARTEFACTOS / f"{args.salida}.json"
+        if args.objetivos and destino.exists():
+            antes = S.ARTEFACTOS / f"{args.salida}_antes_d125.json"
+            if not antes.exists():
+                antes.write_text(destino.read_text(encoding="utf-8"), encoding="utf-8")
+            out = fusionar_resultados(json.loads(destino.read_text(encoding="utf-8")), json.loads(json.dumps(out, default=float)), args.objetivos)
+        destino.write_text(json.dumps(out, indent=1, default=float), encoding="utf-8")
         print(f"escrito artefactos/{args.salida}.json ({out['segundos_totales']:.0f} s, RAM pico {out['ram_pico_mb']} MB)")
         print("FIN")
     except Exception as exc:

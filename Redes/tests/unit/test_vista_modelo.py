@@ -97,3 +97,13 @@ def test_document_stores_the_model_blocks_under_ucn_only():
     assert {"senales", "esperar_semestre"} <= set(MV.BLOQUES)
     assert {b for b, f, _ in MV.filas(doc) if b in ("senales", "esperar_semestre")} == {"senales", "esperar_semestre"}
     assert VH.construir_documento(t3, t1, (rng.random(n) < 0.2).astype(int), rng.random(n), t5, causas)["senales"] == {}
+
+
+def test_the_rule_proximity_columns_of_the_t5_model_have_their_own_plain_language_family():
+    from evaluation import familias_variables as FAM
+    from models import t45_data as TD45
+    from pipelines.snapshots import features_umbral as FU
+
+    num, cat = TD45.GRUPOS[TD45.GRUPO_UMBRAL]
+    grupos = FAM.agrupar([*num, *cat])                      # raises when a column has no family
+    assert set(FU.UMBRAL_MODELO) <= set(grupos["cercania_reglamento"]) and "cercania_reglamento" in FAM.ETIQUETA_FAMILIA

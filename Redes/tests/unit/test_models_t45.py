@@ -20,7 +20,8 @@ def _snap():
             (2, "test", "egreso"), (2, "test", "censurado"), (2, "posterior", "continua"), (2, "train", "transicion_ambigua"),
             (4, "train", "continua")]):
         filas.append({"episodio_id": i, "k": k, "split": split, "resultado": res, "persona_key": f"p{i}", "cod_programa": "C1",
-                      "eliminacion_con_reintegro": False, "eliminacion_efectiva": res == "eliminacion", "horizonte_e_dudoso": False})
+                      "eliminacion_con_reintegro": False, "eliminacion_efectiva": res == "eliminacion", "horizonte_e_dudoso": False,
+                      "eliminacion_academica": res == "eliminacion"})
     return pd.DataFrame(filas)
 
 
@@ -94,16 +95,28 @@ def test_the_effective_elimination_target_is_an_elimination_without_reintegro():
     s["eliminacion_efectiva"] = False
     extra = pd.DataFrame([{"episodio_id": 90, "k": 2, "split": "train", "resultado": "eliminacion", "persona_key": "p90",
                            "cod_programa": "C1", "eliminacion_con_reintegro": False, "eliminacion_efectiva": True,
-                           "horizonte_e_dudoso": False}])
+                           "horizonte_e_dudoso": False, "eliminacion_academica": True}])
     d = TD.seleccionar(pd.concat([s, extra], ignore_index=True), 2)
     assert d["y5"].sum() == 2 and d["y5e"].sum() == 1
     assert (d["y5e"] <= d["y5"]).all()                                  # an effective elimination is always an elimination
     assert d.loc[d["y5e"] == 1, "episodio_id"].tolist() == [90]
-    assert TD.TARGETS["T5E"] == ("y5e", "eliminacion_efectiva")
+    assert TD.TARGETS["T5E"][0] == "y5e"
+
+
+def test_the_t5_target_is_the_academic_elimination_and_an_administrative_closure_is_a_negative():
+    s = _snap()
+    admin = pd.DataFrame([{"episodio_id": 91, "k": 2, "split": "train", "resultado": "eliminacion", "persona_key": "p91", "cod_programa": "C1",
+                           "eliminacion_con_reintegro": False, "eliminacion_efectiva": True, "horizonte_e_dudoso": False,
+                           "eliminacion_academica": False}])
+    s = pd.concat([s, admin], ignore_index=True)
+    d = TD.seleccionar(s, 2)
+    assert len(d) == 6 and d["y5"].sum() == 1 and d.set_index("episodio_id").loc[91, "y5"] == 0       # same rows, one fewer positive
+    assert d.set_index("episodio_id").loc[91, "yc"] == TD.CLASES.index("eliminacion")                 # the outcome (and T4) are untouched
+    assert d["y5e"].sum() == 1 and TD.TARGETS["T5"][0] == "y5"
 
 
 def test_the_new_labels_and_flags_are_never_features():
-    for malo in ("y5e", "eliminacion_con_reintegro", "eliminacion_efectiva", "horizonte_e_dudoso"):
+    for malo in ("y5e", "eliminacion_con_reintegro", "eliminacion_efectiva", "horizonte_e_dudoso", "eliminacion_academica"):
         with pytest.raises(ValueError):
             TD.verificar_sin_fuga([malo], [])
     for num, cat in TD.GRUPOS.values():
@@ -123,3 +136,43 @@ def test_the_doubtful_horizon_sensitivity_drops_exactly_the_flagged_rows():
     assert "delta_ap_vs_base" in out
     todas = te.assign(horizonte_e_dudoso=True)
     assert R.sensibilidad_horizonte_dudoso(todas, y, {"m": p, "baseline_tasa": p}, "m", 100)["evaluado"] is False
+
+
+def test_the_umbral_group_adds_only_the_rule_proximity_inputs_and_t3_keeps_its_two_groups():
+    from models import t3_data as TD3
+    from pipelines.snapshots import features_umbral as FU
+
+    num, cat = TD.GRUPOS[TD.GRUPO_UMBRAL]
+    num0, cat0 = TD.GRUPOS["adm+agg"]
+    assert cat == cat0 and list(num[:len(num0)]) == list(num0) and set(num) - set(num0) == set(FU.UMBRAL_MODELO)
+    assert len(num) == len(set(num))
+    TD.verificar_sin_fuga(num, cat)
+    assert set(TD3.GRUPOS) == {"adm", "adm+agg"}                 # the shared dictionary of T3 is not mutated
+    for audit in ("um_reglamento_nuevo", "eliminacion_academica", "y5"):
+        with pytest.raises(ValueError):
+            TD.verificar_sin_fuga([*num, audit], cat)
+
+
+def _semestres(n, k, base=100):
+    filas = []
+    for e in range(1, n + 1):
+        for j in range(1, k + 4):
+            filas.append({"episodio_id": e, "j": j, "matriculado": True, "interrupcion": False, "creditos_aprobados": 6.0 + j,
+                          "creditos_acumulados": 6.0 * j, "convalidaciones": 0, "cursos_verano_invierno": 0, "reprobados": (e + j) % 3})
+    return pd.DataFrame(filas)
+
+
+def test_umbral_sequence_adds_failures_and_the_p58_flag_of_every_slot_and_reads_only_slots_up_to_k():
+    k = 6
+    snap = pd.DataFrame({"episodio_id": [1, 2], "periodo_admision": ["201710", "201910"]})      # 201920 and 202010 are the P58 periods
+    sem = _semestres(2, k)
+    base = TD.construir_secuencias_t45(snap, sem, k)
+    ext = TD.construir_secuencias_t45(snap, sem, k, con_umbral=True)
+    assert base.shape == (2, k, 6) and ext.shape == (2, k, 8)
+    np.testing.assert_array_equal(ext[:, :, :6], base)                         # the T3 channels are untouched
+    np.testing.assert_allclose(ext[0, :, 6], [(1 + j) % 3 / 5.0 for j in range(1, k + 1)])
+    assert ext[0, :, 7].tolist() == [0, 0, 0, 0, 0, 1]                         # 201710 + 5 semesters = 201920
+    assert ext[1, :, 7].tolist() == [0, 1, 1, 0, 0, 0]                         # 201910: slot 2 = 201920 and slot 3 = 202010
+    sem2 = sem.copy()
+    sem2.loc[sem2["j"] > k, "reprobados"] = 9                                  # facts after the cut
+    np.testing.assert_array_equal(TD.construir_secuencias_t45(snap, sem2, k, con_umbral=True), ext)

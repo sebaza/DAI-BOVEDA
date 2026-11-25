@@ -17,21 +17,39 @@ import pandas as pd
 
 from ..migrate import ALLOWED_SCHEMAS
 from . import features_t45 as F45
+from . import features_umbral as FU
 from . import rules_t3 as R3
 from . import t1 as T1
 from . import t3 as T3
 
+# the cause code of every state: read apart (the shared state loader of T1 / T3 does not carry it) and merged by key; only T4 / T5 need it
+Q_CAUSAL = "SELECT persona_key, orden_canonico, cod_causal FROM {core}.evento_estado"
 Q_TRASLADOS = """
 SELECT origen_episodio_id, destino_episodio_id, tipo, ambiguo, primer_periodo_destino, ultimo_periodo_origen
 FROM {mart}.programa_traslados
 """
 
 
+# D126: opportunity number, program and catalogue of every attempt and the malla with its cycle text (the rule-proximity columns); the shared
+# attempt loader of T1 / T3 does not carry them and stays as it is
+Q_INTENTOS_X = "SELECT intento_id, oportunidad, titulo, cod_carrera, catalogo FROM {core}.intento_asignatura WHERE episodio_id IS NOT NULL"
+Q_MALLA_X = """
+SELECT cod_programa, catalogo, codigo_asignatura, semestre, semestre_texto, creditos, formacion, nombre_asignatura
+FROM {core}.asignatura_malla
+"""
+
+
 def cargar(conn, schemas: Dict[str, str]):
     ep, es, it, via, tit, malla, prog_cat, latest = T3.cargar(conn, schemas)
+    es = es.merge(T1._read(conn, Q_CAUSAL, schemas), on=["persona_key", "orden_canonico"], how="left", validate="one_to_one")
     tr = T1._read(conn, Q_TRASLADOS, schemas)
     tr["ambiguo"] = tr["ambiguo"].astype(bool)
-    return ep, es, it, via, tit, malla, prog_cat, tr, latest
+    ix = T1._read(conn, Q_INTENTOS_X, schemas)
+    ix["oportunidad"] = pd.to_numeric(ix["oportunidad"]).astype("float64")
+    mx = T1._read(conn, Q_MALLA_X, schemas)
+    for col in ("semestre", "creditos"):
+        mx[col] = pd.to_numeric(mx[col]).astype("float64")
+    return ep, es, it, via, tit, malla, prog_cat, tr, latest, ix, mx
 
 
 def preparar_tablas(snap: pd.DataFrame, sem: pd.DataFrame):
@@ -40,9 +58,16 @@ def preparar_tablas(snap: pd.DataFrame, sem: pd.DataFrame):
         s["episodio_especialidad_id"].notna(), None)
     for col in ("trayectoria_plan_comun", "especialidad_conocida_al_corte", "hubo_transicion_en_horizonte",
                 "hubo_eliminacion_en_horizonte", "eliminacion_con_reintegro", "eliminacion_efectiva",
-                "horizonte_e_dudoso"):
+                "horizonte_e_dudoso", "eliminacion_academica"):
         s[col] = s[col].astype(bool)
     s["otra_salida_tipo"] = s["otra_salida_tipo"].astype(object).where(s["otra_salida_tipo"].notna(), None)
+    for col in FU.UMBRAL_BOOL:
+        s[col] = s[col].astype(bool)
+    for col in FU.UMBRAL_COLS:                                   # D126: counts are integers, the rest doubles; a missing value is NULL
+        if col not in FU.UMBRAL_BOOL:
+            s[col] = s[col].astype("float64").astype(object).where(s[col].notna(), None)
+            if col in FU.UMBRAL_ENTERAS:
+                s[col] = s[col].map(lambda v: None if v is None else int(v))
     for col in ("episodio_id", "k", "cohorte_anio", "seguimiento_max", "intentos_evaluados", "aprobados", "reprobados",
                 "n_notas_promedio", "convalidaciones", "cursos_verano_invierno", "n_interrupcion", "cambios_catalogo",
                 "semestres_matriculados", "intentos_ult_semestre", "n_sem_sin_reprobacion"):
@@ -69,10 +94,10 @@ def build(conn, core_schema="neural_core", mart_schema="neural_mart", meta_schem
             raise RuntimeError(f"schema {schema!r} is not one of {ALLOWED_SCHEMAS}")
     schemas = {"core": core_schema, "mart": mart_schema, "meta": meta_schema}
     t0 = time.monotonic()
-    ep, es, it, via, tit, malla, prog_cat, tr, latest = cargar(conn, schemas)
+    ep, es, it, via, tit, malla, prog_cat, tr, latest, ix, mx = cargar(conn, schemas)
     out(f"cargado: {len(ep):,} episodios, {len(es):,} estados, {len(it):,} intentos, {len(tr):,} traslados "
         f"({time.monotonic() - t0:.0f} s); periodo maximo regular {latest}, ultimo periodo cerrado {R3.periodo_cierre(latest)}")
-    snap, sem, embudo = F45.construir_snapshot_t45(ep, es, it, via, tit, malla, prog_cat, tr, latest)
+    snap, sem, embudo = F45.construir_snapshot_t45(ep, es, it, via, tit, malla, prog_cat, tr, latest, intentos_x=ix, malla_x=mx)
     s, t = preparar_tablas(snap, sem)
     out(f"construido: {len(s):,} filas (trayectoria, k), {len(t):,} filas de semestre ({time.monotonic() - t0:.0f} s)")
     digest = hash_snapshot(snap)

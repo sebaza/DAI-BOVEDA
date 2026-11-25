@@ -48,7 +48,7 @@ def test_verificar_rejects_rows_that_are_not_the_saved_ones(guardadas, monkeypat
 
 def test_claves_match_the_kept_models_of_the_plan():
     assert MC.CLAVES == (("t1", 1, "cb_acad"), ("t1", 1, "cb_ben_pit"), ("t1", 2, "lr_acad"), ("t2", 0, "cb_c_nuevas"),
-                         ("t3", 0, "dt_lr_adm"), ("t3", 2, "nn_gru"), ("t3", 4, "nn_gru"), ("t5", 2, "gru_adm"), ("t5", 4, "gru_agg"))
+                         ("t3", 0, "dt_lr_adm"), ("t3", 2, "nn_gru"), ("t3", 4, "nn_gru"), ("t5", 2, "lr_umb"), ("t5", 4, "lr_umb"))
 
 
 def test_unknown_key_is_refused():

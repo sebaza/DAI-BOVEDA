@@ -17,6 +17,8 @@ program code and listed in ``programas`` with its name and faculty; ``filtros`` 
 * ``egreso``       V-3, T3: expected graduates, cumulative from each cohort's cut, at the end of the nominal duration of the program
   and two semesters later (``regla`` in the block), each with its range and the calendar period it corresponds to.
 * ``umbral``       V-4, descriptive: current students at 0, 1 or 2 "reprobaciones" of the Art. 46 threshold in force since 202520.
+                   Its block also carries ``dispersion``: the current students whose time since entry exceeds the nominal duration of the
+                   program plus two years (``MARGEN_DISPERSION_SEM`` regular semesters). A count of what is, not a model.
 
 Populations (``POBLACIONES``): the snapshot rows of the cohort and ``k`` of each model whose cut is closed (<= 202610) and whose
 person is a current student at the close of 202610; never selected by the snapshot label (it may carry 202620 data). Each
@@ -57,6 +59,7 @@ from pipelines.snapshots import features as F
 from pipelines.snapshots import features_t3 as F3
 from pipelines.snapshots import features_variables as FV
 from pipelines.snapshots import rules as R
+from pipelines.snapshots import rules_causal as RC
 from pipelines.snapshots import rules_variables as RV
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -66,14 +69,15 @@ Z95 = 1.96
 POBLACIONES: Tuple[Dict[str, Any], ...] = (
     {"bloque": "continuidad", "tarea": "t1", "k": 1, "modelo": "cb_ben_pit", "cohorte": 2026},
     {"bloque": "continuidad", "tarea": "t1", "k": 2, "modelo": "lr_acad", "cohorte": 2025},
-    {"bloque": "eliminacion", "tarea": "t5", "k": 2, "modelo": "gru_adm", "cohorte": 2025},
-    {"bloque": "eliminacion", "tarea": "t5", "k": 4, "modelo": "gru_agg", "cohorte": 2024},
+    {"bloque": "eliminacion", "tarea": "t5", "k": 2, "modelo": "lr_umb", "cohorte": 2025},
+    {"bloque": "eliminacion", "tarea": "t5", "k": 4, "modelo": "lr_umb", "cohorte": 2024},
     {"bloque": "egreso", "tarea": "t3", "k": 0, "modelo": "dt_lr_adm", "cohorte": 2026},
     {"bloque": "egreso", "tarea": "t3", "k": 2, "modelo": "nn_gru", "cohorte": 2025},
     {"bloque": "egreso", "tarea": "t3", "k": 4, "modelo": "nn_gru", "cohorte": 2024})
 BLOQUES = ("continuidad", "eliminacion", "egreso", "umbral")
 GRUPO = ["cohorte", "k", "modelo", "corte", "horizonte"]
 CATEGORIAS_UMBRAL = ("en_umbral", "a_1", "a_2", "lejos")
+MARGEN_DISPERSION_SEM = 4               # "dispersion": more than the nominal duration + 2 years (4 regular semesters) since entry
 
 
 # ------------------------------------------------------------------------------------------------------ range
@@ -276,8 +280,29 @@ def bloque_umbral(u: pd.DataFrame) -> Optional[Dict[str, Any]]:
     if n == 0:
         return None
     d = u["distancia"].to_numpy()
-    return {"n": n, "en_umbral": int((d <= 0).sum()), "a_1": int((d == 1).sum()), "a_2": int((d == 2).sum()), "lejos": int((d >= 3).sum()),
-            "nota_p58": True, "modelo": None}
+    out = {"n": n, "en_umbral": int((d <= 0).sum()), "a_1": int((d == 1).sum()), "a_2": int((d == 2).sum()), "lejos": int((d >= 3).sum()),
+           "nota_p58": True, "modelo": None}
+    if "dispersion" in u:                           # same students, same filters: a second descriptive count beside the threshold
+        out["dispersion"] = int(u["dispersion"].fillna(False).astype(bool).sum())
+        out["dispersion_sin_duracion"] = int(u["sin_duracion"].fillna(False).astype(bool).sum()) if "sin_duracion" in u else 0
+    return out
+
+
+def marcar_dispersion(adm: pd.DataFrame, corte: str = CORTE_ACTUAL, margen: int = MARGEN_DISPERSION_SEM) -> pd.DataFrame:
+    """Per current student: ``semestres_desde_ingreso`` (regular semesters elapsed since admission up to ``corte``, the admission semester
+    being the 1st: the same slot counting as the T3 follow-up, so a semester without enrolment still counts as time elapsed) and
+    ``dispersion`` (that count exceeds ``duracion_nominal_sem + margen``: more than the nominal duration plus two years).
+    ``sin_duracion`` marks the units without a nominal duration (not evaluable, never counted). ``adm``: ``episodio_id``,
+    ``periodo_admision``, ``duracion_nominal_sem``. A descriptive indicator, not a model."""
+    corte_ord = base_ordinal(corte)
+    k = adm["periodo_admision"].map(lambda p: corte_ord - base_ordinal(str(p)) + 1 if base_ordinal(str(p)) is not None else np.nan).astype("float64")
+    dur = pd.to_numeric(adm["duracion_nominal_sem"], errors="coerce").astype("float64")
+    sin = dur.isna() | k.isna()
+    out = adm[["episodio_id"]].copy()
+    out["semestres_desde_ingreso"] = k.astype("Int64")
+    out["dispersion"] = (~sin & (k > dur + margen)).to_numpy()
+    out["sin_duracion"] = sin.to_numpy()
+    return out.reset_index(drop=True)
 
 
 # ------------------------------------------------------------------------------------------------------ current students
@@ -314,13 +339,18 @@ def n_sin_proyeccion(actuales: pd.DataFrame, poblaciones: Mapping[str, pd.DataFr
 
 
 def construir_documento(actuales: pd.DataFrame, intentos: Optional[pd.DataFrame], poblaciones: Mapping[str, pd.DataFrame],
-                        cuentas: Optional[pd.DataFrame] = None, programas: Optional[pd.DataFrame] = None) -> Dict[str, Any]:
+                        cuentas: Optional[pd.DataFrame] = None, programas: Optional[pd.DataFrame] = None,
+                        dispersion: Optional[pd.DataFrame] = None) -> Dict[str, Any]:
     """The whole document. ``actuales`` (with ``facultad``, ``persona_key``) and ``intentos`` feed V-4; ``poblaciones`` maps
     ``continuidad`` / ``eliminacion`` / ``egreso`` to the scored rows (with ``facultad``, ``persona_key`` and the block's columns).
     ``programas`` (index ``cod_programa``, ``nombre_programa``, ``facultad_nombre``) turns on the program filters; every frame then
-    needs ``cod_programa``."""
+    needs ``cod_programa``. ``dispersion`` (``marcar_dispersion``: ``episodio_id``, ``dispersion``, ``sin_duracion``) adds the dispersion
+    count to the ``umbral`` block of every filter."""
     nombres = list(pd.concat([actuales["facultad"], *[d["facultad"] for d in poblaciones.values()]]).dropna().unique())
     u = distancia_umbral(cuentas) if cuentas is not None else umbral_actual(intentos, actuales)
+    if dispersion is not None:
+        u = u.drop(columns=["dispersion", "sin_duracion"], errors="ignore").merge(
+            dispersion[["episodio_id", "dispersion", "sin_duracion"]], on="episodio_id", how="left")
     lista = lista_programas(programas, codigos_presentes(actuales, u, *poblaciones.values()), construir_filtros(nombres))
     cods = [p["codigo"] for p in lista]
     documento = {
@@ -353,7 +383,7 @@ FROM neural_core.intento_asignatura WHERE episodio_id IS NOT NULL AND periodo <=
 """
 Q_TITULACION = "SELECT persona_key, episodio_id, fecha_titulacion FROM neural_core.titulacion"
 Q_ELIMINADOS = """
-SELECT episodio_id, periodo FROM neural_core.evento_estado
+SELECT episodio_id, periodo, cod_causal FROM neural_core.evento_estado
 WHERE cod_estado = 'E' AND NOT es_correccion_sistema AND periodo > %s AND periodo <= %s AND episodio_id = ANY(%s)
 """
 
@@ -421,11 +451,13 @@ def _filas_de_poblacion(conn, pob: Mapping[str, Any], personas: Optional[Mapping
 
 
 def _eliminados_observados(conn, filas: pd.DataFrame, cortes: pd.Series) -> np.ndarray:
-    """True for the units with an ``E`` state in the part of the T5 horizon that has happened (after the cut, up to the close)."""
+    """True for the units with an ACADEMIC ``E`` state (cause code, ``rules_causal``; D125) in the part of the T5 horizon that has happened
+    (after the cut, up to the close)."""
     ids = set(filas["episodio_id"].astype("int64"))
     if "episodio_especialidad_id" in filas:
         ids |= set(filas["episodio_especialidad_id"].dropna().astype("int64"))
     e = _leer(conn, Q_ELIMINADOS, (str(cortes.min()), CORTE_ACTUAL, sorted(ids)))
+    e = e.loc[e["cod_causal"].map(RC.es_academica).astype(bool)]
     por_id: Dict[int, List[str]] = {}
     for i, per in zip(e["episodio_id"], e["periodo"]):
         por_id.setdefault(int(i), []).append(per)
@@ -570,6 +602,36 @@ def _cuentas_actuales(conn, artefactos: Path) -> Tuple[pd.DataFrame, pd.DataFram
     return res
 
 
+Q_DURACIONES = "SELECT episodio_id, cod_programa, duracion_nominal AS duracion_nominal_sem FROM neural_mart.snapshot_t3 WHERE k = 0"
+Q_INGRESOS = "SELECT episodio_id, periodo_admision FROM neural_core.episodio_programa WHERE periodo_admision <= %s"
+
+
+def duracion_modal(snap: pd.DataFrame) -> pd.Series:
+    """Most frequent nominal duration of every program in the T3 snapshot (the smaller one on a tie, as ``vista_egreso.bloque_tiempo``)."""
+    s = snap.dropna(subset=["duracion_nominal_sem"])
+    return s.groupby(s["cod_programa"].astype(str))["duracion_nominal_sem"].agg(lambda x: x.mode().min())
+
+
+def completar_duracion(d: pd.DataFrame, moda: pd.Series) -> pd.DataFrame:
+    """A unit without a duration of its own (the T3 snapshot starts at the 2015 cohort, so an older student has no row) takes the most frequent one of
+    its program; a program with none keeps ``NaN`` (not evaluable)."""
+    out = d.copy()
+    out["duracion_nominal_sem"] = out["duracion_nominal_sem"].fillna(out["cod_programa"].astype(str).map(moda))
+    return out
+
+
+def _ingresos_con_duracion(conn, actuales: pd.DataFrame) -> pd.DataFrame:
+    """``episodio_id``, ``cod_programa``, ``periodo_admision`` and ``duracion_nominal_sem`` (semesters; the one of the T3 trajectory, else the most frequent of
+    the program) of the current students. Read-only; nothing of it is published."""
+    snap = _leer(conn, Q_DURACIONES)
+    snap["episodio_id"] = snap["episodio_id"].astype("int64")
+    ing = _leer(conn, Q_INGRESOS, (CORTE_ACTUAL,))
+    ing["episodio_id"] = ing["episodio_id"].astype("int64")
+    d = actuales[["episodio_id", "cod_programa"]].astype({"episodio_id": "int64"}).merge(ing.drop_duplicates("episodio_id"), on="episodio_id", how="left")
+    d = d.merge(snap.drop_duplicates("episodio_id")[["episodio_id", "duracion_nominal_sem"]], on="episodio_id", how="left")
+    return completar_duracion(d, duracion_modal(snap))
+
+
 def construir(conn, artefactos: Path) -> Dict[str, Any]:
     """Current students first, then every population (selected by cohort, ``k`` and cut among them) scored by its kept model
     (aborting if one does not reproduce); writes the document only when all of it was built."""
@@ -587,7 +649,7 @@ def construir(conn, artefactos: Path) -> Dict[str, Any]:
         previa = pob["tarea"]
         por_bloque[pob["bloque"]].append(poner_facultad(_puntuar(conn, pob, artefactos, personas), programas))
     poblaciones = {b: pd.concat(v, ignore_index=True) for b, v in por_bloque.items()}
-    doc = construir_documento(actuales, None, poblaciones, cuentas, programas)
+    doc = construir_documento(actuales, None, poblaciones, cuentas, programas, marcar_dispersion(_ingresos_con_duracion(conn, actuales)))
     destino = artefactos / "vista_proyeccion.json"
     tmp = destino.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(sin_nan(doc), ensure_ascii=False, allow_nan=False, indent=1, default=int), encoding="utf-8")
@@ -616,6 +678,7 @@ def resumen(doc: Mapping[str, Any]) -> str:
     lineas.append("egreso: " + (f"n={b['n']}; " + "; ".join(f"{h} {rng(b[h])} {b[h]['desde']}-{b[h]['hasta']}" for h in HITOS_EGRESO if b[h]) if b else "sin datos"))
     b = uno("umbral")
     lineas.append("umbral: " + (f"n={b['n']}, en_umbral={b['en_umbral']}, a_1={b['a_1']}, a_2={b['a_2']}, lejos={b['lejos']}"
+                                + (f", dispersion={b['dispersion']} (sin duracion {b['dispersion_sin_duracion']})" if "dispersion" in b else "")
                                 if b else "sin datos"))
     return "\n".join(lineas)
 

@@ -17,27 +17,34 @@ def _a():
 
 def test_reprobados_lists_every_course_with_at_least_one_attempt():
     b = VR.bloque_reprobados(_a())
-    assert [r["codigo"] for r in b["por_tasa"]] == ["C1", "A1", "E1", "B1", "D1"]       # C1: 9 attempts, 9 failures (rate 1.0); tie 0.1: more failures first
-    assert [r["codigo"] for r in b["por_volumen"]][0] == "A1"
-    assert (b["desde"], b["hasta"]) == ("202110", "202520") and b["por_tasa"][0]["tasa"] == pytest.approx(1.0)
+    assert [r["codigo"] for r in b["por_tasa"]] == ["A1", "E1", "B1", "D1"]             # C1 (9 attempts, rate 1.0) is under the minimum; tie 0.1: more attempts first
+    assert [r["codigo"] for r in b["por_volumen"]][0] == "A1" and "C1" in [r["codigo"] for r in b["por_volumen"]]   # the volume list keeps every course
+    assert (b["desde"], b["hasta"]) == ("202110", "202520") and b["por_tasa"][0]["tasa"] == pytest.approx(0.5)
+    assert b["minimo_intentos"] == VR.MIN_INTENTOS_TASA == 100
     assert len(VR.bloque_reprobados(_a(), top=2)["por_tasa"]) == 2
 
 
-def test_rate_ranking_orders_by_wilson_lower_bound():
-    a = pd.DataFrame({"codigo": ["U", "G", "M"], "nombre": ["uno", "grande", "medio"], "depto": "d",
-                      "intentos": [1, 100, 3], "reprobados": [1, 60, 3]})
+def test_rate_ranking_only_counts_courses_with_the_minimum_of_evaluated_enrolments():
+    a = pd.DataFrame({"codigo": ["U", "G", "M", "H"], "nombre": ["uno", "grande", "medio", "alto"], "depto": "d",
+                      "intentos": [1, 100, 3, 99], "reprobados": [1, 60, 3, 99]})
     b = VR.bloque_reprobados(a)
-    assert [r["codigo"] for r in b["por_tasa"]] == ["G", "M", "U"]          # 1/1 ranks last despite its 100 %
+    assert [r["codigo"] for r in b["por_tasa"]] == ["G"]                    # 1/1, 3/3 and 99/99 are under the 100-enrolment minimum
     g = b["por_tasa"][0]
     assert g["tasa"] == pytest.approx(0.6) and g["intentos"] == 100 and g["reprobados"] == 60 and g["lo"] < 0.6 < g["hi"]
-    assert 0 <= b["por_tasa"][2]["lo"] < b["por_tasa"][2]["hi"] <= 1
-    assert [r["codigo"] for r in b["por_volumen"]] == ["G", "M", "U"]
+    assert [r["codigo"] for r in b["por_volumen"]] == ["H", "G", "M", "U"]
+    assert b["minimo_intentos"] == 100
+
+
+def test_rate_ranking_is_by_the_rate_itself_not_the_interval():
+    a = pd.DataFrame({"codigo": ["P", "Q"], "nombre": ["p", "q"], "depto": "d", "intentos": [100, 5000], "reprobados": [90, 4400]})
+    assert [r["codigo"] for r in VR.bloque_reprobados(a)["por_tasa"]] == ["P", "Q"]       # 90 % over 100 beats 88 % over 5000 (its interval bound is higher)
 
 
 def test_reprobados_keeps_a_course_with_few_passes_or_few_failures():
     a = pd.DataFrame({"codigo": ["X", "Y"], "nombre": ["x", "y"], "depto": ["d", "d"], "intentos": [105, 3], "reprobados": [100, 0]})
     b = VR.bloque_reprobados(a)
-    assert [r["codigo"] for r in b["por_tasa"]] == ["X", "Y"] and b["por_tasa"][1]["intentos"] == 3
+    assert [r["codigo"] for r in b["por_tasa"]] == ["X"] and [r["codigo"] for r in b["por_volumen"]] == ["X", "Y"]
+    assert VR.bloque_reprobados(a.iloc[1:])["por_tasa"] == []                          # no course reaches the minimum: an empty ranking, not a missing block
     assert VR.bloque_reprobados(a.iloc[0:0]) is None
 
 
@@ -62,6 +69,15 @@ def test_esperado_interval_brackets_the_difference_and_has_no_section_keys():
         assert r["lo"] <= r["diferencia"] <= r["hi"] and r["intentos"] >= 10
     txt = json.dumps(b).lower()
     assert not any(k in txt for k in ("nrc", "docente", "seccion", "sección"))
+
+
+def test_esperado_trae_el_total_del_periodo_de_todos_los_ramos_no_solo_los_mostrados():
+    a = _esperado()
+    v = VR.bloque_esperado(a, top=3)["ventanas"]["prueba"]
+    w = a.loc[a["ventana"] == "prueba"]
+    assert len(v["ramos"]) == 3
+    assert v["total"] == {"intentos": int(w["intentos"].sum()), "observados": int(w["observados"].sum()), "esperados": round(float(w["esperados"].sum()), 1)}
+    assert v["total"]["intentos"] > sum(r["intentos"] for r in v["ramos"])
 
 
 def test_esperado_keeps_courses_with_few_attempts():

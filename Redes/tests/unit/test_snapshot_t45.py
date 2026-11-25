@@ -518,3 +518,120 @@ def test_the_transitions_after_the_horizon_use_the_exit_date_too():
     e, s, tr = mundo_p71()
     assert F45.traslados_por_unidad(tr, pd.DataFrame({"episodio_esp": [], "episodio_id": []}), e.assign(episodio_id=e["episodio_id"]))[
         "ultimo_periodo_origen"].notna().all()
+
+
+# ---------------------------------------------------------------------------------------------
+# D125: the T5 target is the ACADEMIC elimination (cause code of the E state); the outcome and T4 do not change
+# ---------------------------------------------------------------------------------------------
+def mundo_causal():
+    eps, est, causal = [], [], {}
+
+    def uno(eid, extra=(), adm=ADM, hasta=2):
+        eps.append(ep(eid, adm=adm))
+        est.extend(matriculado(eid, adm, 1, hasta))
+        est.extend((f"p{eid}", eid, per(adm, j), c) for j, c, _ in extra)
+        causal.update({(f"p{eid}", per(adm, j), c): cod for j, c, cod in extra})
+
+    uno(51, extra=[(3, "E", "0B")])                                  # academic cause
+    uno(52, extra=[(3, "E", "0D")])                                  # administrative: no inscribe asignaturas
+    uno(53, extra=[(3, "E", None)])                                  # missing cause: not academic
+    uno(54, extra=[(3, "E", "0Z")])                                  # "Otros/Migracion"
+    uno(55, extra=[(3, "E", "84")])                                  # egresado eliminado
+    uno(56, extra=[(3, "E", "0D"), (4, "E", "2B")])                  # an administrative E then an academic E inside the window
+    uno(57, extra=[(5, "E", "0B")])                                  # past the horizon
+    uno(58, extra=[(3, "E", "0E")])                                  # combined letters: academic
+    uno(59, extra=[(3, "E", "00")])                                  # "Apto": not an elimination
+    e, s = episodios(*eps), estados(*est)
+    s["cod_causal"] = [causal.get((p, per_, c)) for p, per_, c in zip(s["persona_key"], s["periodo"], s["cod_estado"])]
+    return e, s
+
+
+def test_the_t5_target_counts_only_academic_causes_inside_the_horizon():
+    e, s = mundo_causal()
+    snap, _, _ = construir45(e, s)
+    r = snap[snap["k"] == 2].set_index("episodio_id")
+    assert {i for i in r.index if r.loc[i, "eliminacion_academica"]} == {51, 56, 58}
+    assert {i for i in r.index if r.loc[i, "resultado"] == "eliminacion"} == {51, 52, 53, 54, 55, 56, 58, 59}   # the outcome is unchanged
+
+
+def test_the_academic_flag_never_changes_the_outcome_or_the_population():
+    e, s = mundo_causal()
+    con, _, _ = construir45(e, s)
+    sin, _, _ = construir45(e, s.drop(columns="cod_causal"))              # legacy frame: every E counts
+    assert list(con["resultado"]) == list(sin["resultado"]) and list(con["episodio_id"]) == list(sin["episodio_id"])
+    assert (sin["eliminacion_academica"] == (sin["resultado"] == "eliminacion")).all()
+    assert not (con["eliminacion_academica"] & (con["resultado"] != "eliminacion")).any()
+
+
+def test_a_row_whose_outcome_is_an_egress_is_not_an_academic_elimination_even_with_a_later_academic_e():
+    est = matriculado(61, ADM, 1, 2) + [("p61", 61, per(ADM, 3), "G"), ("p61", 61, per(ADM, 4), "E")]
+    e, s = episodios(ep(61, adm=ADM)), estados(*est)
+    s["cod_causal"] = [None if c != "E" else "0B" for c in s["cod_estado"]]
+    r = fila(construir45(e, s)[0], 61, 2)
+    assert r["resultado"] == "egreso" and not r["eliminacion_academica"]
+
+
+def test_the_academic_label_is_label_side_never_a_feature():
+    assert "eliminacion_academica" in F45.SNAPSHOT_COLS_T45 and "eliminacion_academica" in F45.LABEL_COLS_T45
+    assert "eliminacion_academica" not in F45.FEATURE_COLS_T45
+
+
+# ---------------------------------------------------------------------------------------------
+# D126: rule-proximity columns (``features_umbral``) inside the snapshot
+# ---------------------------------------------------------------------------------------------
+def _detalle(a):
+    """Attempt detail the umbral columns need: opportunity number (order of the attempts of the course), program and catalogue."""
+    x = a.sort_values(["episodio_id", "codigo_asignatura", "periodo", "intento_id"]).copy()
+    x["oportunidad"] = x.groupby(["episodio_id", "codigo_asignatura"]).cumcount() + 1.0
+    x["titulo"], x["cod_carrera"], x["catalogo"] = None, "C1", "2019"
+    ix = x[["intento_id", "oportunidad", "titulo", "cod_carrera", "catalogo"]]
+    malla_x = MALLA.assign(semestre_texto=["Semestre 01 CB", "Semestre 01 CB", "Semestre 02 CB", "Semestre 05 CP"],
+                           formacion="UNFP00001", nombre_asignatura="Curso")
+    return ix, malla_x
+
+
+def construir45_umbral(e, s, a, tr=NO_TRASLADOS, ix=None, malla_x=None):
+    if ix is None:
+        ix, malla_x = _detalle(a)
+    return F45.construir_snapshot_t45(e, s, a, NO_VIA, NO_EGRESO, MALLA, PROG_CAT, tr, LATEST, (2, 4), intentos_x=ix, malla_x=malla_x)
+
+
+def test_the_umbral_columns_are_appended_and_every_earlier_column_is_unchanged():
+    from pipelines.snapshots import features_umbral as FU
+
+    e, s, a = _sintetico(seed=6)
+    sin, _, _ = construir45(e, s, a)
+    con, _, _ = construir45_umbral(e, s, a)
+    assert list(con.columns) == F45.SNAPSHOT_COLS_T45 and list(con.columns[-len(FU.UMBRAL_COLS):]) == FU.UMBRAL_COLS
+    previas = [c for c in F45.SNAPSHOT_COLS_T45 if c not in FU.UMBRAL_COLS]
+    pd.testing.assert_frame_equal(sin[previas].reset_index(drop=True), con[previas].reset_index(drop=True))     # T4 and every earlier column
+    assert sin["um_pend_1ra"].isna().all() and not sin["um_p58"].any()                    # without the detail: missing, never made-up
+    assert con["um_rep2_total"].notna().all() and (con["um_rep2_total"] >= 0).all() and con["um_distancia"].notna().any()
+    assert not con["um_reglamento_nuevo"].any()                                           # the synthetic cuts are all before 202520
+
+
+@pytest.mark.parametrize("k", [2, 4])
+def test_umbral_columns_never_change_with_facts_after_the_cut(k):
+    from pipelines.snapshots import features_umbral as FU
+
+    e, s, a = _sintetico(seed=8)
+    ix, malla_x = _detalle(a)
+    base, _, _ = construir45_umbral(e, s, a, ix=ix, malla_x=malla_x)
+    adm = e.set_index("episodio_id")["periodo_admision"]
+    a2 = a.copy()
+    tarde = a2["periodo"] > a2["episodio_id"].map(adm).map(lambda p: per(p, k))
+    a2.loc[tarde, "nota_numerica"] = 1.0                                                  # every late attempt becomes a failure
+    a2.loc[tarde, "aprobado_curricular"] = False
+    pert, _, _ = construir45_umbral(e, s, a2, ix=ix, malla_x=malla_x)
+    x = base[base["k"] == k].set_index("episodio_id")[FU.UMBRAL_COLS]
+    y = pert[pert["k"] == k].set_index("episodio_id")[FU.UMBRAL_COLS]
+    assert list(x.index) == list(y.index) and len(x) > 15
+    pd.testing.assert_frame_equal(x, y)
+    # and the guard can fail: a pre-cut change does move them
+    a3 = a.copy()
+    pre = a3["periodo"] <= a3["episodio_id"].map(adm).map(lambda p: per(p, k))
+    a3.loc[pre, "nota_numerica"] = 1.0
+    a3.loc[pre, "aprobado_curricular"] = False
+    cambiado, _, _ = construir45_umbral(e, s, a3, ix=ix, malla_x=malla_x)
+    with pytest.raises(AssertionError):
+        pd.testing.assert_frame_equal(x, cambiado[cambiado["k"] == k].set_index("episodio_id")[FU.UMBRAL_COLS])
