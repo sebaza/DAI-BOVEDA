@@ -13,6 +13,9 @@ from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from pipelines.snapshots import features_ramos_basicos as _RB
+from pipelines.snapshots import features_tipo_ramo as _TR
+
 PCT_COLS = ["pct_leng", "pct_mat", "pct_ciencias", "pct_historia", "pct_nem", "pct_ranking", "pct_notas_em",
             "pct_ponderado"]
 # Stage B (D81): the admission scores are the min-max columns by test, year and field (P47) plus the test itself. The
@@ -64,6 +67,16 @@ NUEVAS_BLOQUES_T1 = {
 NUEVAS_NUM = [c for cols in NUEVAS_BLOQUES_T1.values() for c in cols]
 GRUPOS_NUEVAS = {"pre_entry+academico+nuevas": (PRE_NUM + ACAD_NUM + NUEVAS_NUM, PRE_CAT),
                  **{f"pre_entry+academico+{b}": (PRE_NUM + ACAD_NUM + cols, PRE_CAT) for b, cols in NUEVAS_BLOQUES_T1.items()}}
+
+# Basic-science families (24-11-2026, ``pipelines/snapshots/features_ramos_basicos.py``; side table ``snapshot_ramos_basicos_t1``):
+# the candidate of D114 is the kept group (``pre_entry+academico``, the inputs of ``cb_acad`` and ``lr_acad``) plus the family block.
+RAMOS_NUM = list(_RB.COLS_CORTE)
+GRUPOS_RAMOS = {"pre_entry+academico+ramos_basicos": (PRE_NUM + ACAD_NUM + RAMOS_NUM, PRE_CAT)}
+
+# Course-type groups (24-11-2026, ``pipelines/snapshots/features_tipo_ramo.py``; side table ``snapshot_tipo_ramo_t1``): the kept group
+# plus the signals by type of course relative to the program (professional, basic sciences, general formation, other disciplines).
+TIPO_NUM = list(_TR.COLS_CORTE)
+GRUPOS_TIPO = {"pre_entry+academico+tipo_ramo": (PRE_NUM + ACAD_NUM + TIPO_NUM, PRE_CAT)}
 
 
 def seleccionar_modelado(df: pd.DataFrame, k: Optional[int] = None, train_desde: Optional[int] = None) -> pd.DataFrame:

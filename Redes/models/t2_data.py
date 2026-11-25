@@ -16,6 +16,8 @@ import numpy as np
 import pandas as pd
 
 from pipelines.snapshots import features as F
+from pipelines.snapshots import features_ramos_basicos as RB
+from pipelines.snapshots import features_tipo_ramo as TRM
 from pipelines.snapshots import features_t2 as F2
 
 SPLITS = ("train", "valid", "test", "posterior")
@@ -39,6 +41,11 @@ CONJUNTOS: Dict[str, Tuple[List[str], List[str]]] = {
     "d": (D_NUM, B_CAT),
     "c_id": (C_NUM, B_CAT + ["codigo_asignatura"]),
     "c_nuevas": (C_NUEVAS_NUM, B_CAT),
+    # basic-science families (24-11-2026): the kept set + family of the course (one-hot) + the earlier record in that family
+    "c_nuevas+ramos_basicos": (C_NUEVAS_NUM + RB.COLS_T2, B_CAT),
+    # course-type groups (24-11-2026): group of the course relative to the program (one-hot) + the earlier record in that group
+    "c_nuevas+tipo_ramo": (C_NUEVAS_NUM + TRM.COLS_T2, B_CAT),
+    "c_nuevas+ramos_basicos+tipo_ramo": (C_NUEVAS_NUM + RB.COLS_T2 + TRM.COLS_T2, B_CAT),
 }
 PRIOR_OUTCOME = {"y", "banda_nota", "split", "sexo_equidad", "persona_key", "intento_id", "episodio_id", "nota"}
 

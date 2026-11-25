@@ -13,6 +13,8 @@ from typing import Dict, List, Sequence, Tuple
 
 import pandas as pd
 
+from pipelines.snapshots import features_ramos_basicos as RB
+from pipelines.snapshots import features_tipo_ramo as TRM
 from pipelines.snapshots import features_variables as FV
 
 BLOQUES: Dict[str, List[str]] = {
@@ -29,6 +31,10 @@ BLOQUES: Dict[str, List[str]] = {
 BLOQUES["t3"] = [*BLOQUES["cred"], *BLOQUES["alc"], *BLOQUES["tit"]]
 BLOQUES["reg_alc"] = [*BLOQUES["reg"], *BLOQUES["alc"]]
 BLOQUES["todo"] = list(FV.VARIABLES_NUEVAS)
+# basic-science families (24-11-2026; side tables of migration 037, merged with ``unir_ramos``); not part of ``todo``
+BLOQUES["ramos_basicos"] = list(RB.COLS_CORTE)
+# course-type groups (24-11-2026; side tables of migration 038, merged with ``unir_tipo``); not part of ``todo``
+BLOQUES["tipo_ramo"] = list(TRM.COLS_CORTE)
 # T6 (one row per graduate): the program area is a categorical column, the rest are numeric
 T6_NUM = ["ranking_prom_egreso", "nota_titulo", "nota_practica"]
 T6_BLOQUES: Dict[str, Tuple[List[str], List[str]]] = {
@@ -36,7 +42,9 @@ T6_BLOQUES: Dict[str, Tuple[List[str], List[str]]] = {
     "ranking": (["ranking_prom_egreso"], []),
     "titulo": (["nota_titulo", "nota_practica"], []),
     "todo": (T6_NUM, ["area_conocimiento"]),
+    "ramos_basicos": (list(RB.COLS_CORTE), []),
 }
+T6_BLOQUES["tipo_ramo"] = (list(TRM.COLS_CORTE), [])
 PROHIBIDAS_NUEVAS = {"sexo", "sexo_equidad", "cohorte_anio", "anio_egreso", "persona_key", "episodio_id", "split", "k"}
 
 
@@ -74,6 +82,40 @@ def unir(snap: pd.DataFrame, v3: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("the merge of the new variables changed the number of rows")
     for c in FV.VARS_BOOL:
         out[c] = out[c].astype("float64")
+    return out
+
+
+def cargar_ramos(conn, mart_schema: str = "neural_mart") -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """``(basic-science signals of T3/T4/T5 by (episode, k), of T6 by episode)`` (read only; migration 037)."""
+    v3 = _leer(conn, f"SELECT * FROM {mart_schema}.snapshot_ramos_basicos ORDER BY 1, 2")
+    v6 = _leer(conn, f"SELECT * FROM {mart_schema}.snapshot_ramos_basicos_t6 ORDER BY 1")
+    return v3, v6
+
+
+def unir_ramos(snap: pd.DataFrame, ramos: pd.DataFrame, claves: Sequence[str] = ("episodio_id", "k")) -> pd.DataFrame:
+    """Left merge of the basic-science signals by ``claves``; rows and order kept (a row without signals keeps NaN)."""
+    claves = list(claves)
+    antes = len(snap)
+    out = snap.merge(ramos[[*claves, *RB.COLS_CORTE]], on=claves, how="left", validate="many_to_one")
+    if len(out) != antes:
+        raise ValueError("the merge of the basic-science signals changed the number of rows")
+    return out
+
+
+def cargar_tipo(conn, mart_schema: str = "neural_mart") -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """``(course-type signals of T3/T4/T5 by (episode, k), of T6 by episode)`` (read only; migration 038)."""
+    v3 = _leer(conn, f"SELECT * FROM {mart_schema}.snapshot_tipo_ramo ORDER BY 1, 2")
+    v6 = _leer(conn, f"SELECT * FROM {mart_schema}.snapshot_tipo_ramo_t6 ORDER BY 1")
+    return v3, v6
+
+
+def unir_tipo(snap: pd.DataFrame, tipo: pd.DataFrame, claves: Sequence[str] = ("episodio_id", "k")) -> pd.DataFrame:
+    """Left merge of the course-type signals by ``claves``; rows and order kept (a row without signals keeps NaN)."""
+    claves = list(claves)
+    antes = len(snap)
+    out = snap.merge(tipo[[*claves, *TRM.COLS_CORTE]], on=claves, how="left", validate="many_to_one")
+    if len(out) != antes:
+        raise ValueError("the merge of the course-type signals changed the number of rows")
     return out
 
 

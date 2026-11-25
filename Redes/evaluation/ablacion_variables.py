@@ -11,6 +11,11 @@ rows is not trusted.
 
 Never writes ``artefactos/preds/t*_k*`` (the kept predictions): candidates go to ``artefactos/preds/abl_*.npz`` and the
 aggregates to ``artefactos/ablacion_variables_<tarea>.json`` (gitignored). Dev DB credentials in ``DEV_*``.
+
+Basic-science families (24-11-2026): ``--bloques ramos_basicos`` evaluates the block of the side tables of migration 037 (merged by
+key) instead of the default blocks. ``--k`` limits the cuts, ``--muestra N`` trains on 1/N of the TRAIN persons (smoke runs; valid
+and test stay whole) and ``--salida NAME`` writes ``artefactos/NAME_<tarea>.json`` and ``artefactos/preds/NAME_*.npz`` instead of
+the default names, so a smoke run never touches the files of an earlier run.
 """
 from __future__ import annotations
 
@@ -96,10 +101,39 @@ def _conservado(ruta: str, ids: np.ndarray, clave: str) -> np.ndarray:
     return _alinear(ids, z, clave).astype("float64")
 
 
-def _guardar(nombre: str, ids: np.ndarray, datos: Dict[str, np.ndarray]) -> None:
+def nombre_preds(salida: Optional[str], base: str) -> str:
+    """File stem of the candidate predictions: ``abl_<base>`` by default, ``<salida>_<base>`` for a named (smoke) run."""
+    return f"abl_{base}" if not salida else f"{salida}_{base}"
+
+
+def nombre_json(salida: Optional[str], tarea: str) -> str:
+    return f"ablacion_variables_{tarea}" if not salida else f"{salida}_{tarea}"
+
+
+def submuestra_train(parts: Dict[str, pd.DataFrame], muestra: Optional[int]) -> Dict[str, pd.DataFrame]:
+    """Smoke runs: TRAIN restricted to a random 1/``muestra`` of its persons (whole persons, fixed seed); the other splits as given."""
+    if not muestra:
+        return parts
+    tr = parts["train"]
+    pers = tr["persona_key"].drop_duplicates().sample(frac=1 / muestra, random_state=0)
+    return {**parts, "train": tr.loc[tr["persona_key"].isin(set(pers))].reset_index(drop=True)}
+
+
+def _guardar(nombre: str, ids: np.ndarray, datos: Dict[str, np.ndarray], salida: Optional[str] = None) -> None:
     (S.ARTEFACTOS / "preds").mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(S.ARTEFACTOS / "preds" / f"abl_{nombre}.npz", episodio_id=ids,
+    np.savez_compressed(S.ARTEFACTOS / "preds" / f"{nombre_preds(salida, nombre)}.npz", episodio_id=ids,
                         **{k: v.astype("float32") for k, v in datos.items()})
+
+
+def _con_ramos(snap: pd.DataFrame, conn, bloques: Sequence[str], t6: bool = False) -> pd.DataFrame:
+    """Merge the basic-science side table only when a requested block needs it (the default runs never read it)."""
+    if "ramos_basicos" in bloques:
+        r3, r6 = VD.cargar_ramos(conn)
+        snap = VD.unir_ramos(snap, r6, ("episodio_id",)) if t6 else VD.unir_ramos(snap, r3)
+    if "tipo_ramo" in bloques:                        # course-type groups (24-11-2026, migration 038)
+        t3, t6_ = VD.cargar_tipo(conn)
+        snap = VD.unir_tipo(snap, t6_, ("episodio_id",)) if t6 else VD.unir_tipo(snap, t3)
+    return snap
 
 
 def _cols(tr: pd.DataFrame, bloque: str) -> List[str]:
@@ -166,19 +200,22 @@ def _evaluar_t3(parts, k: int, preds: Dict[str, Dict[str, np.ndarray]], kept: st
     return out
 
 
-def ablacion_t3(conn, boot: int, seeds, log: Callable[[str], None]) -> Dict:
+def ablacion_t3(conn, boot: int, seeds, log: Callable[[str], None], bloques: Sequence[str] = BLOQUES_T3,
+                ks: Optional[Sequence[int]] = None, muestra: Optional[int] = None, salida: Optional[str] = None) -> Dict:
     import torch
 
     from models import t3_data as TD
 
     snap, sem = TD.cargar(conn)
     v3, _ = VD.cargar_nuevas(conn)
-    snap = VD.unir(snap, v3)
+    snap = _con_ramos(VD.unir(snap, v3), conn, bloques)
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     res: Dict = {}
     for k, (kept, familia, grupo) in KEPT_T3.items():
+        if ks is not None and k not in ks:
+            continue
         t0 = time.perf_counter()
-        parts = TD.particion(snap, k)
+        parts = submuestra_train(TD.particion(snap, k), muestra)
         num0, cat = TD.GRUPOS[grupo]
         TD.verificar_sin_fuga(num0, cat)
         ids = {s: parts[s]["episodio_id"].to_numpy() for s in ("valid", "test")}
@@ -190,7 +227,7 @@ def ablacion_t3(conn, boot: int, seeds, log: Callable[[str], None]) -> Dict:
         log(f"T3 k={k}: {kept} reentrenado, diferencia maxima con lo guardado {reprod}")
         nombres = []
         info: Dict[str, Dict] = {}
-        for bloque in BLOQUES_T3:
+        for bloque in bloques:
             extra = _cols(parts["train"], bloque)
             if not extra:
                 continue
@@ -222,7 +259,7 @@ def ablacion_t3(conn, boot: int, seeds, log: Callable[[str], None]) -> Dict:
                        "candidatos": cands, "adopta": None if elegido is None else elegido["nombre"],
                        "n": {s: int(len(parts[s])) for s in ("train", "valid", "test")}, "segundos": time.perf_counter() - t0}
         for s in ("valid", "test"):
-            _guardar(f"t3_k{k}_{s}", ids[s], {n: preds[s][n] for n in nombres})
+            _guardar(f"t3_k{k}_{s}", ids[s], {n: preds[s][n] for n in nombres}, salida)
         log(f"T3 k={k}: adopta={res[str(k)]['adopta']}")
     return res
 
@@ -265,19 +302,22 @@ def _entrenar_t45(familia: str, num: List[str], cat: List[str], parts, sem, k: i
     return {"valid": np.mean(av, axis=0), "test": np.mean(at, axis=0)}
 
 
-def ablacion_t45(conn, boot: int, seeds, log: Callable[[str], None]) -> Dict:
+def ablacion_t45(conn, boot: int, seeds, log: Callable[[str], None], bloques: Optional[Sequence[str]] = None,
+                 ks: Optional[Sequence[int]] = None, muestra: Optional[int] = None, salida: Optional[str] = None) -> Dict:
     import torch
 
     from models import t45_data as TD
 
     snap, sem = TD.cargar(conn)
     v3, _ = VD.cargar_nuevas(conn)
-    snap = VD.unir(snap, v3)
+    snap = _con_ramos(VD.unir(snap, v3), conn, bloques or ())
     dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     res: Dict = {}
     for (tgt, k), (kept, fam_k, grupo_k) in KEPT_T45.items():
+        if ks is not None and k not in ks:
+            continue
         t0 = time.perf_counter()
-        parts = TD.particion(snap, k)
+        parts = submuestra_train(TD.particion(snap, k), muestra)
         col = TD.TARGETS[tgt][0]
         va, te = parts["valid"], parts["test"]
         ids = {"valid": va["episodio_id"].to_numpy(), "test": te["episodio_id"].to_numpy()}
@@ -303,7 +343,7 @@ def ablacion_t45(conn, boot: int, seeds, log: Callable[[str], None]) -> Dict:
                     preds[s][n0] = F0[s]
                 nombres.append(n0)
                 info[n0] = {"bloque": None, "familia": fam}
-            for bloque in BLOQUES_T45[tgt]:
+            for bloque in (bloques or BLOQUES_T45[tgt]):
                 extra = _cols(parts["train"], bloque)
                 nombre = f"{fam_n}+{bloque}"
                 F = _entrenar_t45(fam, [*num_b, *extra], list(cat_b), parts, sem, k, col, seeds, dev)
@@ -336,7 +376,7 @@ def ablacion_t45(conn, boot: int, seeds, log: Callable[[str], None]) -> Dict:
                               "n": {s: {"n": int(len(parts[s])), "eventos": int(parts[s][col].sum())} for s in ("train", "valid", "test")},
                               "segundos": time.perf_counter() - t0}
         for s in ("valid", "test"):
-            _guardar(f"t45_{tgt}_k{k}_{s}", ids[s], {n: preds[s][n] for n in nombres})
+            _guardar(f"t45_{tgt}_k{k}_{s}", ids[s], {n: preds[s][n] for n in nombres}, salida)
         log(f"{tgt} k={k}: adopta={res[f'{tgt}_k{k}']['adopta']}")
     return res
 
@@ -408,7 +448,11 @@ def final_t45(conn, boot: int, log: Callable[[str], None], publicar: bool = True
 # ---------------------------------------------------------------------------------------------
 # T6
 # ---------------------------------------------------------------------------------------------
-def ablacion_t6(conn, boot: int, log: Callable[[str], None]) -> Dict:
+BLOQUES_T6 = ("area", "ranking", "titulo", "todo")
+
+
+def ablacion_t6(conn, boot: int, log: Callable[[str], None], bloques: Sequence[str] = BLOQUES_T6, muestra: Optional[int] = None,
+                salida: Optional[str] = None) -> Dict:
     from evaluation.run_t6 import PARES, TAU_PRINCIPAL, TAUS
     from models import t6_data as TD
     from models import t6_modelos as MD
@@ -418,8 +462,9 @@ def ablacion_t6(conn, boot: int, log: Callable[[str], None]) -> Dict:
     _, v6 = VD.cargar_nuevas(conn)
     n0 = len(snap)
     snap = snap.merge(v6, on="episodio_id", how="left", validate="one_to_one")
+    snap = _con_ramos(snap, conn, bloques, t6=True)
     assert len(snap) == n0
-    parts = TD.particion(snap)
+    parts = submuestra_train(TD.particion(snap), muestra)
     tr, va, te = parts["train"], parts["valid"], parts["test"]
     j0 = list(TAUS).index(TAU_PRINCIPAL)
 
@@ -449,7 +494,7 @@ def ablacion_t6(conn, boot: int, log: Callable[[str], None]) -> Dict:
     preds = {"valid": {kept: base["valid"]}, "test": {kept: base["test"]}}
     info: Dict[str, Dict] = {}
     for (nombre_base, num_b, cat_b) in ((kept, num_p, cat_p), ("cox_agg", num_a, cat_a)):
-        for bloque, (num_x, cat_x) in VD.T6_BLOQUES.items():
+        for bloque, (num_x, cat_x) in ((b, VD.T6_BLOQUES[b]) for b in bloques):
             if nombre_base == "cox_agg" and bloque != "todo":
                 continue
             nm = f"{nombre_base}+{bloque}"
@@ -470,8 +515,8 @@ def ablacion_t6(conn, boot: int, log: Callable[[str], None]) -> Dict:
                       "delta_ap_valid": d, "delta_ap_test": ev["test"]["pares"].get(f"{n}__vs__{kept}", {}).get("ap")})
     elegido = elegir(cands)
     el_v, y_v = R6.resultado_horizonte(va["tiempo"], va["evento"], va["seguimiento"], TAU_PRINCIPAL)
-    _guardar("t6_valid", ids["valid"], {n: preds["valid"][n] for n in nombres})
-    _guardar("t6_test", ids["test"], {n: preds["test"][n] for n in nombres})
+    _guardar("t6_valid", ids["valid"], {n: preds["valid"][n] for n in nombres}, salida)
+    _guardar("t6_test", ids["test"], {n: preds["test"][n] for n in nombres}, salida)
     return {"conservado": kept, "tau": TAU_PRINCIPAL, "reproduccion_max_abs": reprod,
             "valid": {"n": ev["valid"]["n"], "eventos": ev["valid"]["eventos"], "modelos": ev["valid"]["modelos"]},
             "test": {"n": ev["test"]["n"], "eventos": ev["test"]["eventos"], "modelos": ev["test"]["modelos"]},
@@ -486,7 +531,14 @@ def parsear(argv=None) -> argparse.Namespace:
     ap.add_argument("--boot", type=int, default=BOOT)
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--sin-publicar", action="store_true", help="t45-final: decide but do not write the adopted predictions")
-    return ap.parse_args(argv)
+    ap.add_argument("--bloques", nargs="+", default=None, help="blocks to evaluate instead of the default ones (e.g. ramos_basicos)")
+    ap.add_argument("--k", type=int, nargs="+", default=None, help="t3 / t45: only these cuts")
+    ap.add_argument("--muestra", type=int, default=None, help="train on a random 1/N of the TRAIN persons (smoke test)")
+    ap.add_argument("--salida", default=None, help="name of the outputs (artefactos/<salida>_<tarea>.json, preds/<salida>_*.npz)")
+    args = ap.parse_args(argv)
+    if args.bloques and not args.salida:              # other blocks never write over the files of the earlier ablation
+        args.salida = "ablacion_" + "_".join(args.bloques)
+    return args
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -498,18 +550,22 @@ def main(argv: Optional[List[str]] = None) -> int:
         log = lambda m: print(m, flush=True)   # noqa: E731
         seeds = SEMILLAS[: args.seeds]
         with dev_connection() as conn:
+            extra = {"muestra": args.muestra, "salida": args.salida}
             if args.tarea == "t3":
-                out = ablacion_t3(conn, args.boot, seeds, log)
+                out = ablacion_t3(conn, args.boot, seeds, log, bloques=args.bloques or BLOQUES_T3, ks=args.k, **extra)
             elif args.tarea == "t45":
-                out = ablacion_t45(conn, args.boot, seeds, log)
+                out = ablacion_t45(conn, args.boot, seeds, log, bloques=args.bloques, ks=args.k, **extra)
             elif args.tarea == "t45-final":
+                if args.salida or args.muestra or args.bloques:
+                    raise ValueError("t45-final publishes next to the kept models: no --salida / --muestra / --bloques")
                 out = final_t45(conn, args.boot, log, publicar=not args.sin_publicar)
             else:
-                out = ablacion_t6(conn, args.boot, log)
+                out = ablacion_t6(conn, args.boot, log, bloques=args.bloques or BLOQUES_T6, **extra)
         out["segundos_totales"] = time.perf_counter() - t0
         S.ARTEFACTOS.mkdir(exist_ok=True)
-        (S.ARTEFACTOS / f"ablacion_variables_{args.tarea.replace('-', '_')}.json").write_text(json.dumps(out, indent=1, default=float), encoding="utf-8")
-        print(f"escrito artefactos/ablacion_variables_{args.tarea}.json ({out['segundos_totales']:.0f} s)")
+        nombre = nombre_json(args.salida, args.tarea.replace("-", "_"))
+        (S.ARTEFACTOS / f"{nombre}.json").write_text(json.dumps(out, indent=1, default=float), encoding="utf-8")
+        print(f"escrito artefactos/{nombre}.json ({out['segundos_totales']:.0f} s)")
     except Exception as exc:
         import traceback
         traceback.print_exc()

@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from typing import Dict, List
 
+from pipelines.snapshots import features_ramos_basicos as _RB
+from pipelines.snapshots import features_tipo_ramo as _TR
+
 ETIQUETA_FAMILIA: Dict[str, str] = {
     "puntajes_admision": "Puntajes de admisión",
     "forma_ingreso": "Forma de ingreso a la universidad",
@@ -27,6 +30,8 @@ ETIQUETA_FAMILIA: Dict[str, str] = {
     "intentos_previos_ramo": "Intentos anteriores del mismo ramo",
     "prerrequisitos": "Prerrequisitos del ramo",
     "posicion_malla": "Posición en la malla de la carrera",
+    "ramos_basicos": "Notas y reprobaciones en Matemáticas, Física y Química",
+    "tipo_ramo": "Notas y reprobaciones por tipo de ramo (formación profesional, ciencias básicas, formación general y otras disciplinas)",
 }
 
 _POR_FAMILIA: Dict[str, List[str]] = {
@@ -52,6 +57,10 @@ _POR_FAMILIA: Dict[str, List[str]] = {
     "prerrequisitos": ["info_prereq", "n_prereq", "n_prereq_aprob", "n_prereq_conva", "n_prereq_pend_reprob", "n_prereq_en_carga",
                        "min_nota_prereq", "mean_nota_prereq"],
     "posicion_malla": ["k", "sem_malla", "en_malla", "desfase"],
+    # candidate signals of 24-11-2026 (pipelines/snapshots/features_ramos_basicos.py): per cut and per T2 attempt
+    "ramos_basicos": [*_RB.COLS_CORTE, *_RB.COLS_T2],
+    # course-type groups of 24-11-2026 (pipelines/snapshots/features_tipo_ramo.py): per cut and per T2 attempt
+    "tipo_ramo": [*_TR.COLS_CORTE, *_TR.COLS_T2],
 }
 
 FAMILIA: Dict[str, str] = {col: fam for fam, cols in _POR_FAMILIA.items() for col in cols}

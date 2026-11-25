@@ -47,8 +47,12 @@ def test_merge_keeps_rows_and_order_and_casts_booleans():
 
 
 def test_blocks_only_name_known_columns_and_never_a_forbidden_one():
+    from pipelines.snapshots import features_ramos_basicos as RB
+    from pipelines.snapshots import features_tipo_ramo as TR
+
+    propios = {"ramos_basicos": set(RB.COLS_CORTE), "tipo_ramo": set(TR.COLS_CORTE)}
     for b, cols in VD.BLOQUES.items():
-        assert set(cols) <= set(FV.VARIABLES_NUEVAS), b
+        assert set(cols) <= propios.get(b, set(FV.VARIABLES_NUEVAS)), b
         VD.verificar_sin_fuga_nuevas(cols)
     with pytest.raises(ValueError):
         VD.verificar_sin_fuga_nuevas(["cohorte_anio"])
