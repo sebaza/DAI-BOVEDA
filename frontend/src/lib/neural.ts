@@ -191,8 +191,20 @@ export interface BalancePrograma {
   ganados_total: number; perdidos_total: number; neto_total: number;
   ganados_sin_eleccion: number; perdidos_sin_eleccion: number; neto_sin_eleccion: number;
 }
-export interface FiltrosTraslado { anio_desde: number | null; anio_hasta: number | null; tipo: TipoTraslado | null; solo_abandono: boolean }
+export interface FiltrosTraslado { anio_desde: number | null; anio_hasta: number | null; tipo: TipoTraslado | null; solo_abandono: boolean; facultad?: string | null }
+/** Traslados entre dos programas de la misma facultad: entran una vez en el resumen y se listan aparte. */
+export interface InternosFacultad { n: number; pocos_casos: boolean; flujos: FlujoTraslado[] }
+/** Lo que la facultad ganó de otras facultades, perdió hacia ellas y el neto; los traslados internos no entran en estas cifras. */
+export interface BalanceFacultad {
+  facultad: string;
+  ganados_total: number; perdidos_total: number; neto_total: number;
+  ganados_sin_eleccion: number; perdidos_sin_eleccion: number; neto_sin_eleccion: number;
+  internos: InternosFacultad;
+}
 export interface ResumenTraslados {
+  /** Con una facultad: los traslados que salen de ella o llegan a ella. Sin ella: toda la UCN. */
+  facultad?: string | null;
+  balance_facultad?: BalanceFacultad | null;
   filtros: FiltrosTraslado;
   anios_disponibles: { desde: number | null; hasta: number | null };
   total: number; ambiguos_excluidos: number;
@@ -207,7 +219,7 @@ export interface TrasladosPrograma {
   entradas_por_tipo: TipoConteo[]; salidas_por_tipo: TipoConteo[]; origenes: ProgramaContraparte[]; destinos: ProgramaContraparte[];
   por_anio: BalanceAnio[]; notas: string[];
 }
-export interface ParamsTraslados { anioDesde?: number | null; anioHasta?: number | null; tipo?: TipoTraslado | null; soloAbandono?: boolean }
+export interface ParamsTraslados { anioDesde?: number | null; anioHasta?: number | null; tipo?: TipoTraslado | null; soloAbandono?: boolean; facultad?: string | null }
 
 // ---- Modelos: métricas agregadas de los benchmarks (jamás predicciones individuales) ----
 export type TareaModelo = "t1" | "t2" | "t3";
@@ -223,9 +235,16 @@ export interface ComparacionModelos {
 }
 export interface ParametroModelo { tarea: TareaModelo; corte_k: number; modelo: string; clave: string; valor_num: number | null; valor_texto: string | null }
 export interface TitularModelos { tarea: TareaModelo; orden: number; clave: string; texto: string }
+/** Una métrica de una tarea antes y después de un reentrenamiento, con su intervalo del 95 %. */
+export interface ComparacionReentrenamiento {
+  tarea: string; k: number | null; modelo_antes: string; modelo_despues: string; metrica: string;
+  antes: number | null; despues: number | null; ic_lo: number | null; ic_hi: number | null;
+}
 export interface ResumenModelos {
   disponible: boolean; generado_en: string | null; aviso: string; modelos: ModeloResultado[];
   comparaciones: ComparacionModelos[]; arquitectura: ParametroModelo[]; titulares: TitularModelos[]; notas: string[];
+  /** Solo cuando hay un reentrenamiento adoptado; ausente o nulo mientras tanto (no se dibuja nada). */
+  comparacion_reentrenamiento?: ComparacionReentrenamiento[] | null;
 }
 
 // ---- Modelos por tarea (T1-T6): una página por tarea, siempre agregados ----
@@ -306,6 +325,7 @@ function paramsTraslados(p: ParamsTraslados): string {
   if (p.anioHasta != null) q.set("anio_hasta", String(p.anioHasta));
   if (p.tipo) q.set("tipo", p.tipo);
   if (p.soloAbandono) q.set("solo_abandono", "true");
+  if (p.facultad) q.set("facultad", p.facultad);
   const s = q.toString();
   return s ? "?" + s : "";
 }
@@ -403,12 +423,44 @@ export interface HistGeneracionResultado {
 export interface HistGeneracionFila {
   cohorte: number; n: number; pocos_casos: boolean; estado: "cerrada" | "en_curso"; semestres_observados: number;
   resultado: HistGeneracionResultado; siguieron_2do_anio: HistNumDen | null;
+  /** Retención oficial (SIES) de la cohorte para el mismo filtro; nula si SIES no tiene cifra. Puede existir aunque el cuadre de la sección la oculte (rango incompleto). */
+  retencion_oficial?: HistNumDen | null;
   /** Reprobación observada del primer año: inscripciones de ramos (no estudiantes) de los primeros semestres regulares; `semestres_contados` 1 o 2. */
   reprobacion_primer_anio?: HistReprobacionPrimerAnio | null;
   /** Por qué no hay cifra cuando `reprobacion_primer_anio` es nulo: «pandemia» (no se registró), «sin_observar» o «sin_notas». */
   reprobacion_primer_anio_motivo?: "pandemia" | "pandemia_parcial" | "sin_observar" | "sin_notas" | null;
+  /** Reprobación del primer año por familia de ciencias básicas (mismas reglas que `reprobacion_primer_anio`); ausente o nula sin el dato. */
+  ramos_basicos_primer_anio?: HistRamosBasicosPrimerAnio | null;
+  /** La misma ventana separada por tipo de ramo respecto de la carrera (profesional, ciencias básicas, formación general, otras disciplinas) y por departamento; ausente o nula sin el dato. */
+  ramos_por_tipo_primer_anio?: HistRamosPorTipoPrimerAnio | null;
+  /** Las mismas cifras del primer año pero solo del 1.er semestre: lo habitual de una generación cuyo primer año aún no termina. */
+  reprobacion_primer_semestre?: HistReprobacionPrimerAnio | null;
+  ramos_basicos_primer_semestre?: HistRamosBasicosPrimerAnio | null;
+  ramos_por_tipo_primer_semestre?: HistRamosPorTipoPrimerAnio | null;
+  /** Solo en una generación en curso: lo habitual al mismo número de semestres desde el ingreso. */
+  habitual_a_la_fecha?: HistHabitualALaFecha | null;
 }
-export interface HistReprobacionPrimerAnio { reprobados: number; evaluados: number; semestres_contados?: number | null }
+/** Reprobación del primer año de una familia de ciencias básicas: inscripciones de ramos (no estudiantes); nula si la familia no tuvo inscripciones evaluadas. */
+export interface HistFamiliaBasica { reprobados: number; evaluados: number }
+/** La misma ventana del primer año separada por familia: matemática, física y química. Ausente en un documento antiguo. */
+export interface HistRamosBasicosPrimerAnio { mat?: HistFamiliaBasica | null; fis?: HistFamiliaBasica | null; qui?: HistFamiliaBasica | null }
+/** Un departamento (o la línea «Otros departamentos», con `cod_depto` nulo) dentro de un tipo de ramo: inscripciones de ramos del primer año, no estudiantes. */
+export interface HistDepartamentoPrimerAnio { grupo: "profesional" | "basicas" | "general" | "otras"; cod_depto: string | null; nombre: string; reprobados: number; evaluados: number }
+/** El primer año separado por tipo de ramo respecto de la carrera; un tipo sin inscripciones evaluadas es nulo. Las líneas de `departamentos` de un tipo suman el total de ese tipo. */
+export interface HistRamosPorTipoPrimerAnio {
+  profesional?: HistFamiliaBasica | null; basicas?: HistFamiliaBasica | null; general?: HistFamiliaBasica | null; otras?: HistFamiliaBasica | null;
+  departamentos?: HistDepartamentoPrimerAnio[];
+}
+export interface HistReprobacionPrimerAnio {
+  reprobados: number; evaluados: number; semestres_contados?: number | null;
+  /** Último período contado («202610»): nombra el período observado de un primer año todavía incompleto. */
+  hasta?: string | null;
+}
+/** Lo habitual de una generación en curso medido al MISMO número de semestres desde el ingreso (mediana de las cerradas del programa sin la elegida); una cifra es nula con menos de 3 cerradas. */
+export interface HistHabitualALaFecha {
+  semestres: number; n_cerradas: number;
+  egresados?: number | null; cambio_programa?: number | null; dejaron_ucn?: number | null; eliminados?: number | null;
+}
 /** Una fila por cohorte de ingreso (de la más antigua a la más nueva); `corte` es el último período cerrado leído. */
 export interface HistGeneraciones { horizonte_sem: number; corte: string; filas: HistGeneracionFila[] }
 export interface HistSemestre {
@@ -436,6 +488,10 @@ export interface HistCausal { grupo: string; etiqueta: string; n: number | null;
 export interface HistEliminadoAnio {
   anio: number; eliminados: number; pocos_casos: boolean; matriculados?: number | null; pct?: number | null; fuente_matriculados?: string | null;
   causales?: HistCausalPrograma[]; cuadre?: HistCuadre | null;
+  /** De los eliminados académicos, cuántos se matricularon el año siguiente (null si ese año no está completo). */
+  volvieron?: number | null;
+  /** Personas con cierre administrativo (no inscribe, egresado sin titularse) o con otra causa ese año, aparte del porcentaje. */
+  administrativos?: number; administrativos_causales?: HistCausalPrograma[]; otras?: number;
 }
 export interface HistEliminados extends ConModelo {
   anios: HistAnio[]; anio_reglamento: number;
@@ -457,18 +513,21 @@ export interface HistPrimerSemestre extends ConModelo {
   n: number; pocos_casos: boolean; nota_asociacion: boolean; filas: HistPrimerSemestreFila[]; n_total?: number | null; sin_ramos?: number | null;
 }
 export interface HistRamoFila { codigo: string; nombre: string; depto: string | null; intentos: number; reprobados: number; tasa: number; lo: number | null; hi: number | null }
-export interface HistRamos extends ConModelo { desde: string; hasta: string; por_tasa: HistRamoFila[]; por_volumen: HistRamoFila[] }
+/** `por_tasa` solo trae ramos con al menos `minimo_intentos` inscripciones evaluadas, por porcentaje; `por_volumen`, todos por cantidad de reprobados. */
+export interface HistRamos extends ConModelo { desde: string; hasta: string; por_tasa: HistRamoFila[]; por_volumen: HistRamoFila[]; minimo_intentos?: number | null }
 export interface HistEsperadoCifras { intentos: number; observados: number; esperados: number; diferencia: number; lo: number; hi: number }
 export interface HistEsperadoRamo extends HistEsperadoCifras { codigo: string; nombre: string }
 export interface HistEsperadoDepto extends HistEsperadoCifras { depto: string; depto_desc: string }
-export interface HistEsperadoVentana { desde: string; hasta: string; ramos: HistEsperadoRamo[]; deptos: HistEsperadoDepto[] }
+/** Todos los ramos del período (no solo los listados): lo esperado y lo observado en general. */
+export interface HistEsperadoTotal { intentos: number; observados: number; esperados: number }
+export interface HistEsperadoVentana { desde: string; hasta: string; ramos: HistEsperadoRamo[]; deptos: HistEsperadoDepto[]; total?: HistEsperadoTotal | null }
 export interface HistEsperado extends ConModelo { ventanas: Record<string, HistEsperadoVentana> }
 export interface HistCuelloFila { codigo: string; nombre: string; reprobados: number; dependientes: number; impacto: number }
 export interface HistCuellos extends ConModelo { filas: HistCuelloFila[] }
 export interface HistSemestreMallaFila { semestre: number; intentos: number; reprobados: number | null; tasa: number | null }
 export interface HistSemestreMalla extends ConModelo { filas: HistSemestreMallaFila[] }
 export interface HistCausalPrograma { grupo: string; etiqueta: string; n: number }
-export interface HistProgramaCausales { cod_programa: string | null; programa: string; total: number; pocos_casos: boolean; causales: HistCausalPrograma[] | null }
+export interface HistProgramaCausales { cod_programa: string | null; programa: string; total: number; pocos_casos: boolean; causales: HistCausalPrograma[] | null; aparte?: HistCausalPrograma[] | null }
 export interface HistCausalesAnio { anio: number; total: number; filas: HistProgramaCausales[] }
 export interface HistCausalesPrograma extends ConModelo { desde: string; hasta: string; nivel: string; filas: HistProgramaCausales[]; anios?: HistCausalesAnio[] }
 export type TramoTiempo = "a_tiempo" | "mas_1" | "mas_2";
@@ -479,9 +538,21 @@ export interface HistTiempoFila {
   sede?: string | null;
   egresados?: number | null; a_tiempo?: number | null; mas_1?: number | null; mas_2?: number | null; despues?: number | null; fuera_horizonte?: string[];
 }
+/** Un año de atraso de la distribución completa: solo cuentan los ingresos cuyo seguimiento cubre ese año entero (`observados`); `sin_seguimiento` aún no lo vive, y no es «no egresó». */
+export interface HistAtrasoFila {
+  anios: number; observados: number; egresados: number; hasta_aqui: number; pct: number | null; pct_acumulado: number | null;
+  sin_seguimiento: number; cohortes?: number[] | null; pocos_casos: boolean;
+}
+/** Titulación oportuna: dentro de la duración nominal más 1 año (`plazo_sem` semestres). */
+export interface HistAtrasoOportuna { plazo_sem: number; observados: number; egresados: number; pct: number | null; pocos_casos: boolean }
+/** Distribución completa de los años de atraso de TODAS las generaciones, censurada por la derecha. */
+export interface HistAtraso {
+  regla: string; plazo_oportuna_sem: number; n: number; sin_duracion: number; cohortes?: number[] | null; filas: HistAtrasoFila[]; oportuna: HistAtrasoOportuna | null;
+}
 export interface HistTiempo extends ConModelo {
   regla_duracion: string; filas: HistTiempoFila[];
   horizonte_sem?: number | null; n?: number | null; egresados?: number | null; sin_duracion?: Record<string, number> | null;
+  atraso?: HistAtraso | null;
 }
 export interface HistSenal { familia: string; etiqueta: string; peso_pct: number; caida_ap: number }
 export interface HistSenalesTarea { tarea: string; k: number; modelo: string; n_muestra: number; senales: HistSenal[] }
@@ -534,6 +605,8 @@ export interface ProyEgreso extends ConModelo {
 export interface ProyUmbral extends ConModelo {
   n: number; pocos_casos: boolean; en_umbral: number | null; a_1: number | null; a_2: number | null; lejos: number | null;
   nota_p58: boolean;
+  /** Estudiantes vigentes que llevan más que la duración nominal más 2 años desde el ingreso (conteo descriptivo, no un modelo); `dispersion_sin_duracion` no se pudieron evaluar. Ausente en un documento antiguo. */
+  dispersion?: number | null; dispersion_sin_duracion?: number | null;
 }
 export interface ProyeccionVista {
   disponible: boolean; filtro: string; filtros: string[]; programa?: ProgramaElegido | null; jerarquia?: FacultadFiltro[];

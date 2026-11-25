@@ -62,3 +62,6 @@ backend/respaldos/
 
 # Brainstorming mockups (local only)
 .superpowers/
+
+# Output of `npm run test:lib` (frontend)
+frontend/.pruebas-out/

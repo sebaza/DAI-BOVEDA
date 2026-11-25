@@ -5,13 +5,16 @@
 // en vez de caerse. Solo texto y una tabla; sin colores de mejor o peor.
 import type { ReactNode } from "react";
 
-import type { HistCuadre, HistEliminados, HistSiguieron, HistTrayectoria } from "../lib/neural";
-import { pasosPuenteModelo, resumenAnio, SECCIONES, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
-import { HISTORICO_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
+import type { HistCuadre, HistEliminados, HistGeneraciones, HistSiguieron, HistTrayectoria } from "../lib/neural";
+import { etiquetaGeneracion, filasTrayectoriaGeneraciones, notaObservacionGeneracion, partesGeneraciones } from "../lib/neuralGeneraciones";
+import { opcionGeneracionesApiladas } from "../lib/neuralGraficosPasoEspera";
+import { lineasAparteAnio, pasosPuenteModelo, resumenAnio, SECCIONES, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
+import { HISTORICO_TEXTOS as TX, PASO_ESPERA_TEXTOS as TXG, llenar, periodoLegible } from "../lib/neuralLenguaSimple";
+import { EChartsChart } from "./EChartsChart";
 import { BarraEmbudo } from "./NeuralHistoricoPortada";
 import { ChipPoblacion } from "./NeuralModeloEtiqueta";
 import { Puente, PuenteCuadre } from "./NeuralPuente";
-import { Aviso, CARD, PocosCasos, entero, pct } from "./NeuralUI";
+import { Aviso, CARD, MarcoGrafico, PocosCasos, entero, pct, type DatosGrafico } from "./NeuralUI";
 
 const S = TX.secciones;
 
@@ -63,16 +66,44 @@ function rangoAnios(r: readonly number[] | null | undefined): string {
 // ---------------------------------------------------------------------------
 /** `documentoNuevo`: el documento ya trae el bloque de trayectoria (tiene `horizonte_sem`). Un documento anterior a la
  * trayectoria no dice nada de las generaciones, así que muestra «sin datos» y no «no tiene generaciones». */
-export function ResumenTrayectoria({ t, esUcn, documentoNuevo }: { t: HistTrayectoria | null | undefined; esUcn: boolean; documentoNuevo: boolean }) {
+export function ResumenTrayectoria({ t, esUcn, documentoNuevo, generaciones }: { t: HistTrayectoria | null | undefined; esUcn: boolean; documentoNuevo: boolean; generaciones?: HistGeneraciones | null }) {
   const x = S.trayectoria;
   return (
     <TarjetaSeccion id="neural-hist-sec-trayectoria" titulo={S.titulos.trayectoria}>
-      {t == null ? <Aviso>{documentoNuevo ? x.sinGeneraciones : S.sinResumen}</Aviso> : <ContenidoTrayectoria t={t} esUcn={esUcn} />}
+      {t == null ? <Aviso>{documentoNuevo ? x.sinGeneraciones : S.sinResumen}</Aviso> : <ContenidoTrayectoria t={t} esUcn={esUcn} generaciones={generaciones} />}
     </TarjetaSeccion>
   );
 }
 
-function ContenidoTrayectoria({ t, esUcn }: { t: HistTrayectoria; esUcn: boolean }) {
+/** Una barra apilada al 100 % por generación de ingreso, TODAS las del documento (mismas partes y colores que la barra de la portada), con «Ver los datos». Las generaciones cuyo
+ *  seguimiento no termina llevan «(en curso)» y muestran lo observado hasta el corte (sin proyectar). Sin generaciones en el documento (uno antiguo) queda la barra única del embudo. */
+function TrayectoriaPorGeneracion({ t, generaciones }: { t: HistTrayectoria; generaciones?: HistGeneraciones | null }) {
+  const filas = filasTrayectoriaGeneraciones(generaciones?.filas ?? []);
+  if (filas.length === 0) return <BarraEmbudo t={t} />;
+  const desde = filas[0].cohorte;
+  const hasta = filas[filas.length - 1].cohorte;
+  const g = opcionGeneracionesApiladas(filas);
+  const claves = partesGeneraciones(filas);
+  const hayEnCurso = filas.some((f) => f.estado === "en_curso");
+  const nombre = (k: string) => S.trayectoria.partes[k] ?? k;
+  const datos: DatosGrafico = {
+    columnas: [TXG.trayectoriaGeneracion, TXG.trayectoriaTablaN, "Seguimiento", ...claves.map(nombre)],
+    filas: filas.map((f) => [etiquetaGeneracion(f), f.n, notaObservacionGeneracion(f) ?? "completo", ...claves.map((k) => { const v = f.resultado[k] ?? 0; return `${entero(v)} (${pct(f.n > 0 ? v / f.n : null, 1)})`; })]),
+    columnaN: 1, unidad: "ingresos",
+  };
+  const titulo = llenar(TXG.trayectoriaGraficoTitulo, { desde: String(desde), hasta: String(hasta) });
+  return (
+    <div className="space-y-1">
+      <p className="text-sm font-medium leading-5 text-[var(--portal-fg)]">{titulo}</p>
+      <MarcoGrafico datos={datos} descripcion={titulo}>
+        <EChartsChart option={g.option} height={g.alto} ariaLabel={TXG.trayectoriaGraficoAria} />
+      </MarcoGrafico>
+      {hayEnCurso ? <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{llenar(TXG.trayectoriaEnCursoNota, { corte: periodoLegible(generaciones?.corte ?? "") })}</p> : null}
+    </div>
+  );
+}
+
+function ContenidoTrayectoria({ t, esUcn, generaciones }: { t: HistTrayectoria; esUcn: boolean; generaciones?: HistGeneraciones | null }) {
   const x = S.trayectoria;
   const anios = String(t.horizonte_sem / 2);
   const e = t.embudo;
@@ -106,7 +137,7 @@ function ContenidoTrayectoria({ t, esUcn }: { t: HistTrayectoria; esUcn: boolean
           </>
         ) : null}
       </p>
-      <BarraEmbudo t={t} />
+      <TrayectoriaPorGeneracion t={t} generaciones={generaciones} />
       <details className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">
         <summary className="min-h-11 cursor-pointer py-3 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">Qué se está mirando</summary>
         <p>{llenar(x.definicion, { anios })}</p>
@@ -162,6 +193,7 @@ export function ResumenAnio({ e, esUcn }: { e: HistEliminados | null | undefined
               ? llenar(x.resumen, { anio: String(fila.anio), x: entero(fila.eliminados), m: entero(fila.matriculados), pct: pct(fila.pct ?? (fila.matriculados > 0 ? fila.eliminados / fila.matriculados : null), 1) })
               : llenar(x.resumenSinMatricula, { anio: String(fila.anio), x: entero(fila.eliminados) })}
           </p>
+          {lineasAparteAnio(fila).map((l) => <p key={l} className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{l}</p>)}
           {fila.matriculados != null ? (
             <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">
               {fila.fuente_matriculados === "banner" ? x.fuenteBanner : llenar(x.fuenteOtra, { fuente: fila.fuente_matriculados ?? "—" })}

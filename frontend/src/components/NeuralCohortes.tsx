@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 
 import { neuralApi, type CohorteResultado, type CohortesPrograma, type EstadisticaComparacion, type FacultadFiltro, type ProgramaResumen } from "../lib/neural";
 import { opcionBanda, type PuntoBanda } from "../lib/neuralGraficos";
+import { generacionPorDefecto } from "../lib/neuralCohortes";
 import { agruparPorAnio, hayEnCurso, opcionResultadosGeneracion } from "../lib/neuralGraficosCohortes";
 import { COHORTES_TEXTOS as TX, GENERACION_TEXTOS as GT, llenar } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
@@ -103,12 +104,12 @@ function Programa({ cod, onVerTraslados }: { cod: string; onVerTraslados?: () =>
   // El resumen por generación y la proyección se piden aparte: si una falla, las demás secciones siguen.
   const hist = useCarga((s) => neuralApi.historico({ facultad: null, programa: cod }, s), [cod]);
   const proy = useCarga((s) => neuralApi.proyeccion({ facultad: null, programa: cod }, s), [cod]);
-  // Un solo selector de generación para la pestaña: sin elección explícita vale la más reciente; «Todas» es el programa entero.
+  // Un solo selector de generación para la pestaña: sin elección explícita vale la más reciente que ya completó su primer año; «Todas» es el programa entero.
   const [elegida, setElegida] = useState<string | null>(null);
   const deLaCurva = estado.fase === "ok" ? estado.datos.semestres_por_cohorte.map((s) => s.cohorte) : [];
   const filasGen = hist.fase === "ok" ? hist.datos.generaciones?.filas : undefined;
   const opciones = useMemo(() => listaGeneraciones(filasGen, deLaCurva), [filasGen, deLaCurva.join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
-  const valor = elegida !== null && (elegida === TODAS || opciones.includes(elegida)) ? elegida : opciones[0] ?? TODAS;
+  const valor = elegida !== null && (elegida === TODAS || opciones.includes(elegida)) ? elegida : generacionPorDefecto(opciones, filasGen) ?? TODAS;
   const curva = valor === TODAS ? { periodo: null, varios: false } : periodoDeCurva(valor, deLaCurva);
   return (
     <div className="space-y-5">

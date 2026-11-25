@@ -4,6 +4,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { AceptacionRequerida, NeuralError, esCancelacion } from "../lib/neural";
+import { celdaConAnio, esColumnaAnio } from "../lib/neuralFormato";
 import { POCOS_CASOS_TEXTOS, limpiarCodigos } from "../lib/neuralLenguaSimple";
 import { HayTablaContext } from "./EChartsChart";
 
@@ -224,7 +225,7 @@ export function Pestanas<Id extends string>({
             className={`flex shrink-0 flex-col ${ti > 0 ? "ml-2 border-l border-[var(--boveda-linea-fuerte)] pl-2" : ""}`}
           >
             {t.grupo ? (
-              <span id={idGrupo} aria-hidden="true" className="whitespace-nowrap px-3 pt-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--portal-subtle)] sm:px-4">
+              <span id={idGrupo} aria-hidden="true" className="whitespace-nowrap px-3 pt-1 text-xs font-medium text-[var(--portal-subtle)] sm:px-4">
                 {t.grupo}
               </span>
             ) : null}
@@ -329,7 +330,7 @@ export const POCOS_CASOS = 10;
 
 /** Marca de un grupo pequeño: la cifra se muestra completa, pero es poco estable. Sin `n` explícito siempre se dibuja. */
 export function PocosCasos({ n }: { n?: number | null }) {
-  if (n != null && n >= POCOS_CASOS) return null;
+  if (n != null && (n >= POCOS_CASOS || n === 0)) return null;        // zero is a figure, not a small group
   return <Insignia tono="aviso" titulo={POCOS_CASOS_TEXTOS.ayuda}>{POCOS_CASOS_TEXTOS.etiqueta}</Insignia>;
 }
 
@@ -420,7 +421,7 @@ export function Segmentado<Id extends string>({
             role="radio"
             aria-checked={sel}
             onClick={() => onCambio(o.id)}
-            className={`h-9 px-3 text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ucn-azul-claro)] ${
+            className={`min-h-11 px-3 text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ucn-azul-claro)] ${
               sel ? "bg-[var(--ucn-azul-suave)] font-semibold text-[var(--portal-fg)]" : "text-slate-400 hover:bg-white/[0.04] hover:text-[var(--portal-fg)]"
             }`}
           >
@@ -453,9 +454,10 @@ const celdaDato = (v: string | number | null | undefined): string =>
 
 function TablaDatos({ datos }: { datos: DatosGrafico }) {
   const { columnas, filas, columnaN } = datos;
+  const anios = columnas.map(esColumnaAnio);                      // the years of a column named «Año» / «Generación» are not quantities: no thousands separator
   const esPocos = (f: (string | number | null)[]) => {
     const n = columnaN == null ? null : f[columnaN];
-    return typeof n === "number" && n < POCOS_CASOS;
+    return typeof n === "number" && n > 0 && n < POCOS_CASOS;
   };
   return (
     <details className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">
@@ -472,7 +474,7 @@ function TablaDatos({ datos }: { datos: DatosGrafico }) {
               <tr key={i} className={FILA}>
                 {f.map((v, j) => (
                   <td key={j} className={j === 0 ? TD : `${TD} text-right tabular-nums`}>
-                    {celdaDato(v)}{j === 0 && esPocos(f) ? <> <PocosCasos /></> : null}
+                    {celdaConAnio(v, anios[j], celdaDato)}{j === 0 && esPocos(f) ? <> <PocosCasos /></> : null}
                   </td>
                 ))}
               </tr>

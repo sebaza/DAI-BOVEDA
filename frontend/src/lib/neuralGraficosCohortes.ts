@@ -57,6 +57,14 @@ export const hayEnCurso = (anios: readonly AnioIngreso[]): boolean => anios.some
  * horizontales si la barra es más ancha que el número; giradas si la barra mide al menos una línea de texto; si no, solo en «Ingresaron»
  * (si el grupo mide al menos una línea) y, si tampoco, ninguna (queda el detalle al pasar el cursor y la tabla).
  */
+/** Máximo y paso «redondos» del eje (1, 2, 2,5 o 5 por una potencia de 10, con 4 a 6 marcas), para que el último rótulo no caiga pegado al anterior. */
+export function ejeRedondo(maximo: number): { max: number; paso: number } {
+  const bruto = Math.max(1, maximo) / 5;
+  const pot = 10 ** Math.floor(Math.log10(bruto));
+  const paso = [1, 2, 2.5, 5, 10].map((m) => m * pot).find((p) => p >= bruto) ?? 10 * pot;
+  return { max: Math.ceil(maximo / paso - 1e-9) * paso, paso };
+}
+
 export function opcionResultadosGeneracion(anios: readonly AnioIngreso[], ancho: number): { option: Record<string, unknown>; alto: number } {
   const angosto = ancho > 0 && ancho < 560;
   const n = Math.max(1, anios.length);
@@ -65,7 +73,7 @@ export function opcionResultadosGeneracion(anios: readonly AnioIngreso[], ancho:
   const plano = Math.max(0, ancho - 64);
   const grupo = plano / n;
   const barra = (grupo * 0.78) / (SERIES + (SERIES - 1) * 0.1);
-  const FUENTE = 10;
+  const FUENTE = 13;
   const anchoNumero = ent(maxValor).length * 6 + 6;
   const modo: "horizontal" | "girado" | "ingresaron" | "ninguno" = ancho === 0 ? "ninguno"
     : barra >= anchoNumero ? "horizontal"
@@ -107,8 +115,8 @@ export function opcionResultadosGeneracion(anios: readonly AnioIngreso[], ancho:
         return [`<strong>Ingreso ${a.anio}${marcaPocos(a.pocos, a.ingresaron)}</strong>`, ...T.series.map((_, i) => fila(i))].join("<br/>");
       },
     },
-    xAxis: { type: "category", data: anios.map((a) => String(a.anio)), axisLabel: { interval: 0, fontSize: 11, ...(angosto ? { formatter: (v: string) => `’${v.slice(-2)}` } : {}) } },
-    yAxis: { type: "value", min: 0, max: Math.ceil(maxValor * (modo === "horizontal" ? 1.12 : 1.22)), name: T.ejeY, nameLocation: "end", nameGap: 10, nameTextStyle: { align: "left" }, axisLabel: { formatter: (v: number) => ent(v) } },
+    xAxis: { type: "category", data: anios.map((a) => String(a.anio)), axisLabel: { interval: 0, fontSize: 13, ...(angosto ? { formatter: (v: string) => `’${v.slice(-2)}` } : {}) } },
+    yAxis: { type: "value", min: 0, ...(({ max, paso }) => ({ max, interval: paso }))(ejeRedondo(maxValor * (modo === "horizontal" ? 1.12 : 1.22))), name: T.ejeY, nameLocation: "end", nameGap: 10, nameTextStyle: { align: "left" }, axisLabel: { formatter: (v: number) => ent(v) } },
     series,
   };
   return { option, alto: angosto ? 380 : 340 };

@@ -3,11 +3,11 @@
 // «Histórico»: la portada, cuatro tarjetas (2 × 2 desde `md`) con lo esencial antes de las secciones. Cada una repite la cifra de su sección (mismos bloques, mismos números),
 // tiene su gráfico con «Ver los datos» y un enlace que lleva a esa sección. Las barras de las tarjetas 2 y 4 son HTML y CSS propios (el texto no escala con el ancho).
 // Si el bloque de una tarjeta falta, la tarjeta conserva su tamaño y dice «sin datos».
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 
-import type { HistCuadre, HistEmbudo, HistTrayectoria, HistoricoVista } from "../lib/neural";
+import type { HistCuadre, HistCuadreCohorte, HistEmbudo, HistTrayectoria, HistoricoVista } from "../lib/neural";
 import { opcionRetencionCohortes, opcionTasaEliminacion } from "../lib/neuralGraficosHistorico";
-import { partesEmbudo, pctDe, resumenAnio, retencionPorTramo, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
+import { GENERACIONES_PANDEMIA, explicacionBrecha, partesEmbudo, pctDe, resumenAnio, retencionDesdeGeneraciones, retencionPorTramo, ultimaConAmbas, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
 import { HISTORICO_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
 import { PALETA } from "../lib/paleta";
 import { COLORES_EMBUDO, COLOR_NEURAL } from "../lib/paletaHistorico";
@@ -149,11 +149,58 @@ const rangoCohortes = (c: HistCuadre): string => {
   return a === b ? String(a) : `${a}–${b}`;
 };
 
+/** Tarjeta 1 con la serie continua de `generaciones`: Neural y SIES por generación desde 2015, la pandemia como banda. El titular sale de la misma cifra que el «Resumen de la generación». */
+function TarjetaRetencionSerie({ serie, cuadre, refGrafico, ancho, onIr }: {
+  serie: HistCuadreCohorte[]; cuadre: HistCuadre | null; refGrafico: RefObject<HTMLDivElement | null>; ancho: number; onIr: (s: SeccionHistorico) => void;
+}) {
+  const t = P.retencion;
+  const conOficial = serie.some((p) => p.oficial != null && p.oficial.denominador > 0);
+  const ultima = ultimaConAmbas(serie) ?? serie[serie.length - 1];
+  const grafico = opcionRetencionCohortes([{ desde: serie[0].cohorte, hasta: ultima.cohorte, puntos: serie }], conOficial, ancho, GENERACIONES_PANDEMIA);
+  const enPandemia = (c: number) => c >= GENERACIONES_PANDEMIA[0] && c <= GENERACIONES_PANDEMIA[1];
+  const filas: (string | number | null)[][] = serie.map((p) => [
+    enPandemia(p.cohorte) ? llenar(t.columnaGeneracionPandemia, { anio: String(p.cohorte) }) : String(p.cohorte),
+    p.neural.denominador > 0 ? pct(pctDe(p.neural), 1) : "—", p.neural.numerador, p.neural.denominador,
+    p.oficial && p.oficial.denominador > 0 ? pct(pctDe(p.oficial), 1) : "—", p.oficial ? p.oficial.numerador : null, p.oficial ? p.oficial.denominador : null,
+  ]);
+  const datos: DatosGrafico = {
+    columnas: ["Generación", "Neural", "Retenidos (Neural)", "Ingresos (Neural)", "SIES", "Retenidos (SIES)", "Ingresos (SIES)"],
+    filas, columnaN: 3, unidad: "ingresos",
+  };
+  const cifra = ultima.oficial && ultima.oficial.denominador > 0
+    ? llenar(t.cifraGeneracion, { neural: pct(pctDe(ultima.neural)), oficial: pct(pctDe(ultima.oficial)) }) : pct(pctDe(ultima.neural));
+  const promedio = cuadre && cuadre.oficial?.pct != null
+    ? llenar(t.promedio, { rango: rangoCohortes(cuadre), oficial: pct(cuadre.oficial.pct), neural: pct(cuadre.neural.pct ?? null) }) : null;
+  return (
+    <Tarjeta
+      id="neural-portada-retencion" pregunta={t.pregunta} enlace={t.enlace} onIr={onIr} destino="reciente" cifra={cifra}
+      apoyo={(
+        <>
+          <p>{llenar(t.generacion, { anio: String(ultima.cohorte) })}</p>
+          {ultima.neural.denominador < POCOS_CASOS ? <p><PocosCasos /></p> : null}
+          {conOficial ? null : <p>{P.sinOficial}</p>}
+          {promedio ? <p>{promedio}</p> : null}
+          {explicacionBrecha(cuadre) ? <p>{explicacionBrecha(cuadre)}</p> : null}
+        </>
+      )}
+    >
+      <div ref={refGrafico}>
+        <MarcoGrafico datos={datos}>
+          <EChartsChart option={grafico.option} height={grafico.alto} ariaLabel="Líneas por generación: retención después del primer año según Neural y según SIES, con la pandemia (2020–2021) marcada como banda." />
+        </MarcoGrafico>
+      </div>
+      <p className="mt-1 text-xs text-[var(--portal-subtle)]">{t.notaPandemia}</p>
+    </Tarjeta>
+  );
+}
+
 function TarjetaRetencion({ d, esUcn, onIr }: { d: HistoricoVista; esUcn: boolean; onIr: (s: SeccionHistorico) => void }) {
   const t = P.retencion;
   const [refGrafico, anchoGrafico] = useAncho<HTMLDivElement>();
-  const tramos = retencionPorTramo(d.trayectoria, d.siguieron);
+  const serie = retencionDesdeGeneraciones(d.generaciones);
   const cuadres = cuadresRetencion(d);
+  if (serie.length > 0) return <TarjetaRetencionSerie serie={serie} cuadre={cuadres[0] ?? null} refGrafico={refGrafico} ancho={anchoGrafico} onIr={onIr} />;
+  const tramos = retencionPorTramo(d.trayectoria, d.siguieron);
   const cabeza = cuadres[cuadres.length - 1];
   if (tramos.length === 0 || !cabeza) {
     return <Tarjeta id="neural-portada-retencion" pregunta={t.pregunta} enlace={t.enlaceSinAnios} onIr={onIr} destino="reciente" />;
@@ -230,7 +277,7 @@ export function PortadaHistorico({ d, esUcn, onIr }: { d: HistoricoVista; esUcn:
         <Tarjeta
           id="neural-portada-embudo" pregunta={P.embudo.pregunta} enlace={P.embudo.enlace} onIr={onIr} destino="trayectoria"
           cifra={llenar(P.embudo.cifra, { n: entero(Math.round(egresados.pct * 100)) })}
-          apoyo={<p>{llenar(P.embudo.nota, { total: entero(t.n) })}{t.pocos_casos ? <> <PocosCasos /></> : null}</p>}
+          apoyo={<p>{llenar(P.embudo.nota, { total: entero(t.n), desde: String(t.cohortes[0]), hasta: String(t.cohortes[1]), anios: String(t.horizonte_sem / 2) })}{t.pocos_casos ? <> <PocosCasos /></> : null}</p>}
         >
           <BarraEmbudo t={t} />
         </Tarjeta>

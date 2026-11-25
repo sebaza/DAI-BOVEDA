@@ -543,7 +543,7 @@ export function opcionTiempo(filas: readonly HistTiempoFila[], ancho: number, no
     if (enFuera(f, t.campo)) return `${t.nombre}: ${T.fuera}`;
     return linea(f, t.campo === "despues" && fueraDe(f) ? T.despuesFuera : t.nombre, f[t.campo]);
   };
-  const fuente = angosto ? 10 : 11;
+  const fuente = 13;
   // En angosto la leyenda va en HTML fuera del lienzo, así que la cuadrícula empieza casi arriba; en ancho, debajo de la leyenda de ECharts.
   const arriba = angosto ? 12 : hayFuera ? 78 : 56;
   // Rótulo del eje: en ancho amplio, una línea con la sede entera; en angosto, dos líneas (programa acortado y, debajo, la sede) para que ningún nombre se vuelva ilegible.
@@ -612,7 +612,7 @@ const TEXTO_PORTADA = HISTORICO_TEXTOS.secciones.portada;
 /** Retención de 1.er año por cohorte: Neural (sólida) y, si hay cifra oficial, SIES (punteada), en un solo eje de categorías. Entre dos tramos va una categoría vacía («sin cálculo»)
  *  y ambas series valen `null` ahí, de modo que la línea no cruza el hueco. Una cohorte con denominador 0 es «sin dato»: sin punto y fuera del rango del eje. `ancho` es el ancho medido
  *  del gráfico: en uno angosto las generaciones se escriben con dos cifras para que las etiquetas no se toquen. Sin rótulos de cifra: el tooltip trae el año con sus valores. */
-export function opcionRetencionCohortes(tramos: TramoCohortes[], conOficial: boolean, ancho = 0): Opcion {
+export function opcionRetencionCohortes(tramos: TramoCohortes[], conOficial: boolean, ancho = 0, pandemia: readonly [number, number] | null = null): Opcion {
   type Punto = TramoCohortes["puntos"][number];
   const angosto = ancho > 0 && ancho < 460;
   const puntos: (Punto | null)[] = [];
@@ -634,9 +634,28 @@ export function opcionRetencionCohortes(tramos: TramoCohortes[], conOficial: boo
       lineStyle: { width: 2, type: "dashed", color: COLOR_SIES }, itemStyle: { color: COLOR_SIES }, z: 2,
     });
   }
+  // Pandemia: banda vertical sobre las generaciones del rango (de borde a borde de su casilla), nunca un hueco en la serie.
+  const idxPandemia = puntos.flatMap((p, i) => (p && pandemia && p.cohorte >= pandemia[0] && p.cohorte <= pandemia[1] ? [i] : []));
+  // La banda va en un eje X de valores oculto, con la misma extensión que las casillas de las categorías (de -0,5 a n - 0,5): un eje de categorías solo
+  // admite posiciones enteras (centro de la casilla), y la banda quedaría de un centro a otro en vez de cubrir las dos generaciones.
+  const hayBanda = idxPandemia.length > 0;
+  if (hayBanda) {
+    series.push({
+      name: TEXTO_PORTADA.retencion.banda, type: "line", xAxisIndex: 1, data: [], silent: true, tooltip: { show: false },
+      markArea: {
+        silent: true, itemStyle: { color: PALETA.lineaFuerte },
+        label: { show: true, position: "insideTop", color: PALETA.muted, fontSize: 13, formatter: TEXTO_PORTADA.retencion.banda },
+        data: [[{ xAxis: Math.min(...idxPandemia) - 0.5 }, { xAxis: Math.max(...idxPandemia) + 0.5 }]],
+      },
+    });
+  }
   const todos = series.flatMap((s) => (s.data as ({ value: number } | null)[]).flatMap((d) => (d ? [d.value] : [])));
-  const minimo = Math.max(0, Math.floor((Math.min(0.9, ...todos) - 0.03) * 20) / 20);
-  const maximo = Math.min(1, Math.ceil((Math.max(0.1, ...todos) + 0.04) * 20) / 20);
+  // Eje Y con límites sobre el intervalo (así el máximo no cae entre dos marcas y no se pisan dos rótulos): el paso crece con el rango.
+  const bajo = Math.min(0.9, ...todos) - 0.02;
+  const alto = Math.max(0.1, ...todos) + 0.02;
+  const paso = alto - bajo <= 0.12 ? 0.02 : alto - bajo <= 0.3 ? 0.05 : 0.1;
+  const minimo = Math.max(0, Math.round(Math.floor(bajo / paso + 1e-9) * paso * 100) / 100);
+  const maximo = Math.min(1, Math.round(Math.ceil(alto / paso - 1e-9) * paso * 100) / 100);
   const fila = (nombre: string, c: { numerador: number; denominador: number } | null | undefined, pocos: boolean) => {
     const v = valor(c);
     return c && v != null ? `${nombre}: ${pc(v)} (${ent(c.numerador)} de ${ent(c.denominador)})${marcaPocos(pocos, c.denominador)}` : `${nombre}: ${SIN_DATO}`;
@@ -655,11 +674,11 @@ export function opcionRetencionCohortes(tramos: TramoCohortes[], conOficial: boo
         return [`<strong>Generación ${p.cohorte}</strong>`, fila("Neural", p.neural, pocosDe(p)), ...(conOficial ? [fila("SIES", p.oficial, false)] : [])].join("<br/>");
       },
     },
-    xAxis: {
+    xAxis: [{
       type: "category", data: cats, boundaryGap: true,
-      axisLabel: { interval: 0, fontSize: 11, lineHeight: 13, formatter: (v: string) => (v === TEXTO_PORTADA.sinCalculoCorto ? v.replace(" ", "\n") : v) },
-    },
-    yAxis: { type: "value", min: minimo, max: maximo, axisLabel: EJE_PCT(1), splitLine: REJILLA },
+      axisLabel: { interval: 0, fontSize: 13, lineHeight: 16, formatter: (v: string) => (v === TEXTO_PORTADA.sinCalculoCorto ? v.replace(" ", "\n") : v) },
+    }, ...(hayBanda ? [{ type: "value", min: -0.5, max: cats.length - 0.5, show: false }] : [])],
+    yAxis: { type: "value", min: minimo, max: maximo, interval: paso, axisLabel: EJE_PCT(0), splitLine: REJILLA },
     series,
   };
   return { option, alto: 230 };

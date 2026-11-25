@@ -13,7 +13,8 @@ import {
 import {
   COLOR_CONTINUIDAD, COLOR_EGRESO, COLOR_ELIMINACION, opcionRangos, opcionUmbral, type FilaRango, type FilaUmbral,
 } from "../lib/neuralGraficosProyeccion";
-import { MODELO_TEXTOS, PROYECCION_TEXTOS as TX, llenar, periodoLegible, ventanaLegible } from "../lib/neuralLenguaSimple";
+import { notaListaDeFacultades, quienesSeCuentan, quienesSeCuentanUmbral } from "../lib/neuralProyeccionPoblacion";
+import { MODELO_TEXTOS, PROYECCION_TEXTOS as TX, llenar, periodoLegible, plazoEgresoLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
 import { Bloque, BloqueSinDatos, Clave, ComoUsarlo, PRIMERO_EN_CELULAR } from "./NeuralLoQuePasoTemas";
 import { EtiquetaModelo, PoblacionContext, textoPoblacion } from "./NeuralModeloEtiqueta";
@@ -28,7 +29,6 @@ const PREFIJO = "neural-proy";
 // ---------------------------------------------------------------------------
 // Textos de cifras (rango, corte, cohorte)
 // ---------------------------------------------------------------------------
-const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 export const rangoTexto = (lo: number, hi: number) => llenar(TX.rangoEtiqueta, { lo: entero(Math.round(lo)), hi: entero(Math.round(hi)) });
 const periodoCorto = (p: string) => periodoLegible(p).replace("semestre", "sem.");
 const textoCorte = (corte: string | null) => (corte ? llenar(TX.corte, { corte: `${periodoLegible(corte)} (${corte})` }) : "");
@@ -48,12 +48,13 @@ export function NeuralLoQueViene({ seleccion, onSeleccion }: { seleccion: Selecc
   useEffect(() => {
     if (estado.fase === "ok") setJerarquia(estado.datos.jerarquia ?? []);
   }, [estado]);
+  const notaFacultades = jerarquia ? notaListaDeFacultades(jerarquia.map((f) => f.facultad)) : null;
   return (
     <div className="space-y-5">
       <NeuralSelectorPoblacion idPrefijo="neural-proy" jerarquia={jerarquia} seleccion={r.seleccion} onSeleccion={onSeleccion} programaSinDatos={r.programaSinDatos} facultadSinDatos={r.facultadSinDatos}>
         {estado.fase === "ok" && estado.datos.disponible ? (
           <p className="min-w-0 basis-full text-xs leading-5 text-[var(--portal-muted)]">
-            {TX.soloGrupos}{estado.datos.corte ? ` ${textoCorte(estado.datos.corte)}.` : ""}
+            {TX.soloGrupos}{estado.datos.corte ? ` ${textoCorte(estado.datos.corte)}.` : ""}{notaFacultades ? ` ${notaFacultades}` : ""}
           </p>
         ) : null}
       </NeuralSelectorPoblacion>
@@ -76,10 +77,10 @@ function Bloques({ d }: { d: ProyeccionVista }) {
 function BloquesProyeccion({ d, corte }: { d: ProyeccionVista; corte: string }) {
   return (
     <div className="space-y-5">
-      <BloqueUmbral n={1} b={d.umbral} corte={corte} />
-      <BloqueContinuidad n={2} b={d.continuidad} corte={corte} sinProyeccion={d.filtro === UCN ? d.sin_proyeccion?.n ?? null : null} />
-      <BloqueEliminacion n={3} b={d.eliminacion} corte={corte} />
-      <BloqueEgreso n={4} b={d.egreso} corte={corte} />
+      <BloqueUmbral n={1} b={d.umbral} corte={corte} corteCrudo={d.corte} />
+      <BloqueContinuidad n={2} b={d.continuidad} corte={corte} corteCrudo={d.corte} sinProyeccion={d.filtro === UCN ? d.sin_proyeccion?.n ?? null : null} />
+      <BloqueEliminacion n={3} b={d.eliminacion} corte={corte} corteCrudo={d.corte} />
+      <BloqueEgreso n={4} b={d.egreso} corte={corte} corteCrudo={d.corte} />
       <Notas notas={TX.notas} titulo="Cómo se calcularon estas cifras" />
     </div>
   );
@@ -98,10 +99,10 @@ function Rango({ lo, hi, esperados }: { lo: number; hi: number; esperados: numbe
 // ---------------------------------------------------------------------------
 // 1. Umbral: dónde poner tutorías este semestre
 // ---------------------------------------------------------------------------
-function BloqueUmbral({ n, b, corte }: { n: number; b: ProyUmbral | null; corte: string }) {
+function BloqueUmbral({ n, b, corte, corteCrudo }: { n: number; b: ProyUmbral | null; corte: string; corteCrudo: string | null }) {
   const t = TX.umbral;
   return (
-    <Bloque modelo={b} idPrefijo={PREFIJO} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={`${corte}. ${t.nota}`}>
+    <Bloque modelo={b} idPrefijo={PREFIJO} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={`${corte}. ${t.nota} ${quienesSeCuentanUmbral(corteCrudo)}`}>
       {b === null ? <BloqueSinDatos /> : <ContenidoUmbral b={b} />}
       <ComoUsarlo>{t.comoUsar}</ComoUsarlo>
     </Bloque>
@@ -139,8 +140,30 @@ function ContenidoUmbral({ b }: { b: ProyUmbral }) {
         ) : null}
       </div>
       {b.lejos != null ? <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">{llenar(t.lejos, { n: entero(b.lejos) })}</p> : null}
+      {b.dispersion != null ? <Dispersion b={b} /> : null}
       {filas.some((f) => f.pocos) ? <LeyendaPocosCasos grafico /> : null}
       {b.nota_p58 ? <div className="max-w-3xl"><Aviso>{t.p58}</Aviso></div> : null}
+    </div>
+  );
+}
+
+/** «Dispersión»: junto al umbral, el mismo grupo de estudiantes vigentes y los mismos filtros. Es un conteo de lo que ya pasó (no un modelo) y lleva la misma marca «pocos casos». */
+function Dispersion({ b }: { b: ProyUmbral }) {
+  const t = TX.umbral.dispersion;
+  return (
+    <div className="max-w-3xl space-y-2 border-t border-[var(--boveda-linea)] pt-3">
+      <h3 className="text-sm font-semibold text-[var(--portal-fg)]">{t.titulo}</h3>
+      <Clave valor={entero(b.dispersion ?? 0)} texto={t.clave}>
+        <p className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">
+          {llenar(t.deTotal, { n: entero(b.n) })}{b.pocos_casos ? <> <PocosCasos /></> : null}
+        </p>
+      </Clave>
+      <p className="text-sm leading-6 text-[var(--portal-fg)]">{t.definicion}</p>
+      <details className="text-xs leading-5 text-[var(--portal-muted)]">
+        <summary className="min-h-11 cursor-pointer py-3 font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">Cómo se cuenta</summary>
+        <p>{t.regla}</p>
+      </details>
+      {b.dispersion_sin_duracion ? <p className="text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.sinDuracion, { k: entero(b.dispersion_sin_duracion) })}</p> : null}
     </div>
   );
 }
@@ -208,10 +231,10 @@ function filasDeCohortes(por: readonly ProyCohorte[]): FilaCohorte[] {
 // ---------------------------------------------------------------------------
 // 2. Continuidad
 // ---------------------------------------------------------------------------
-function BloqueContinuidad({ n, b, corte, sinProyeccion }: { n: number; b: ProyContinuidad | null; corte: string; sinProyeccion: number | null }) {
+function BloqueContinuidad({ n, b, corte, corteCrudo, sinProyeccion }: { n: number; b: ProyContinuidad | null; corte: string; corteCrudo: string | null; sinProyeccion: number | null }) {
   const t = TX.continuidad;
   return (
-    <Bloque modelo={b} idPrefijo={PREFIJO} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={`${corte}. Rango, no un número exacto.`}>
+    <Bloque modelo={b} idPrefijo={PREFIJO} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={`${corte}. Rango, no un número exacto. ${b ? quienesSeCuentan(b.por_cohorte, corteCrudo) : ""}`}>
       {b === null ? <BloqueSinDatos /> : <ContenidoContinuidad b={b} />}
       <ComoUsarlo>{t.comoUsar}</ComoUsarlo>
       {sinProyeccion != null ? (
@@ -251,10 +274,10 @@ function ContenidoContinuidad({ b }: { b: ProyContinuidad }) {
 // ---------------------------------------------------------------------------
 // 3. Eliminación (orientativa)
 // ---------------------------------------------------------------------------
-function BloqueEliminacion({ n, b, corte }: { n: number; b: ProyEliminacion | null; corte: string }) {
+function BloqueEliminacion({ n, b, corte, corteCrudo }: { n: number; b: ProyEliminacion | null; corte: string; corteCrudo: string | null }) {
   const t = TX.eliminacion;
   return (
-    <Bloque modelo={b} idPrefijo={PREFIJO} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={`${corte}. Rango, no un número exacto.`}>
+    <Bloque modelo={b} idPrefijo={PREFIJO} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={`${corte}. Rango, no un número exacto. ${b ? quienesSeCuentan(b.por_cohorte, corteCrudo) : ""}`}>
       {b === null ? <BloqueSinDatos /> : <ContenidoEliminacion b={b} />}
       <ComoUsarlo>{t.comoUsar}</ComoUsarlo>
     </Bloque>
@@ -305,10 +328,10 @@ function ContenidoEliminacion({ b }: { b: ProyEliminacion }) {
 // ---------------------------------------------------------------------------
 type Hito = "nominal" | "nominal_mas_2";
 
-function BloqueEgreso({ n, b, corte }: { n: number; b: ProyEgreso | null; corte: string }) {
+function BloqueEgreso({ n, b, corte, corteCrudo }: { n: number; b: ProyEgreso | null; corte: string; corteCrudo: string | null }) {
   const t = TX.egreso;
   return (
-    <Bloque modelo={b} idPrefijo={PREFIJO} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={`${corte}. Rango, no un número exacto.`}>
+    <Bloque modelo={b} idPrefijo={PREFIJO} n={n} titulo={t.titulo} definicion={t.definicion} poblacion={`${corte}. Rango, no un número exacto. ${b ? quienesSeCuentan(b.por_cohorte, corteCrudo) : ""}`}>
       {b === null ? <BloqueSinDatos /> : <ContenidoEgreso b={b} />}
       <ComoUsarlo>{t.comoUsar}</ComoUsarlo>
     </Bloque>
@@ -345,13 +368,13 @@ function VentanaEgreso({ titulo, hito, total, por, yaPasado, n, conModelo }: {
     return h ? [{
       etiqueta: etiquetaFila(c.cohorte, c.corte), cohorte: etiquetaCohorte(c.cohorte), corte: c.corte ? periodoLegible(c.corte) : "—",
       hasta: periodoLegible(h.hasta), n: c.n, pocos: c.pocos_casos, esperados: h.esperados, lo: h.lo, hi: h.hi, modelo: c.modelo ?? null,
-      nota: `Egresos ${ventanaLegible(h.desde, h.hasta)}`,
+      nota: llenar(t.notaAcumulado, { plazo: plazoEgresoLegible(h.desde, h.hasta) }),
     }] : [];
   });
   const clave: ReactNode = total ? (
     <Clave valor={entero(Math.round(total.esperados))} texto={<>{t.clave} (de {entero(n)} estudiantes)</>}>
       <Rango lo={total.lo} hi={total.hi} esperados={total.esperados} />
-      <p className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.periodo, { ventana: mayuscula(ventanaLegible(total.desde, total.hasta)) })}</p>
+      <p className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.periodo, { plazo: plazoEgresoLegible(total.desde, total.hasta) })}</p>
     </Clave>
   ) : <p className="text-sm leading-6 text-[var(--portal-muted)]">{t.noDisponible}</p>;
   return (

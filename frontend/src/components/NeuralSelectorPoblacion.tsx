@@ -262,7 +262,7 @@ export function NeuralSelectorPoblacion({ idPrefijo, jerarquia, seleccion, onSel
         <div className="min-w-0 flex-1 basis-56 sm:max-w-xs">
           <label htmlFor={`${idPrefijo}-facultad`} className={ETIQUETA_CAMPO}>{TX.facultad}</label>
           <select
-            id={`${idPrefijo}-facultad`} className={SELECT} value={seleccion.facultad}
+            id={`${idPrefijo}-facultad`} className={`${SELECT} min-h-11`} value={seleccion.facultad}
             onChange={(e) => onSeleccion({ facultad: e.target.value, programa: null, nombrePrograma: null })}
           >
             {facultades.map((f) => <option key={f} value={f}>{f}</option>)}
@@ -272,7 +272,7 @@ export function NeuralSelectorPoblacion({ idPrefijo, jerarquia, seleccion, onSel
           <div className="min-w-0 flex-1 basis-56 sm:max-w-md">
             <label htmlFor={`${idPrefijo}-programa`} className={ETIQUETA_CAMPO}>{TX.programa}</label>
             <select
-              id={`${idPrefijo}-programa`} className={SELECT} value={valorPrograma}
+              id={`${idPrefijo}-programa`} className={`${SELECT} min-h-11`} value={valorPrograma}
               onChange={(e) => {
                 const p = programas.find((x) => x.codigo === e.target.value);
                 onSeleccion({ facultad: seleccion.facultad, programa: p ? p.codigo : null, nombrePrograma: p ? p.nombre : null });

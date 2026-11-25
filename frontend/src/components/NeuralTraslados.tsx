@@ -5,17 +5,18 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  neuralApi, type BalancePrograma, type FlujoTraslado, type ParamsTraslados, type ResumenTraslados, type TipoTraslado,
-  type TrasladosPrograma,
+  neuralApi, type BalanceFacultad, type BalancePrograma, type FlujoTraslado, type ParamsTraslados, type ResumenTraslados,
+  type TipoTraslado, type TrasladosPrograma,
 } from "../lib/neural";
 import {
   COLOR_TIPO, ETIQUETA_TIPO, opcionBalance, opcionBalanceAnios, opcionSankey, opcionTipoPorAnio, recortar, valoresBalance,
 } from "../lib/neuralGraficosTraslados";
-import { limpiarCodigos } from "../lib/neuralLenguaSimple";
+import { TRASLADOS_TEXTOS as TX, limpiarCodigos, llenar } from "../lib/neuralLenguaSimple";
+import { flujosDelPrograma, modoSeccionTraslados, totalDeFlujos } from "../lib/neuralTrasladosFiltro";
 import { EChartsChart } from "./EChartsChart";
-import { UCN, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
+import { NeuralSelectorPoblacion, UCN, resolverFiltro, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
 import {
-  Aviso, BOTON, CARD, Carga, ETIQUETA_CAMPO, ErrorCarga, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, Metrica, Notas, PocosCasos,
+  Aviso, BOTON, CARD, Carga, ETIQUETA_CAMPO, ErrorCarga, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, Metrica, Notas, POCOS_CASOS, PocosCasos,
   SELECT, Segmentado, TD, TH, TablaScroll, Titulo, Vacio, entero, useAncho, useCarga,
 } from "./NeuralUI";
 
@@ -27,9 +28,9 @@ const TIPOS: readonly TipoTraslado[] = [
 const FLUJOS_GRAFICO = [15, 30, 60] as const;
 const PASO_FILAS = 25;
 
-/** Cifra con la marca «pocos casos» cuando el grupo tiene menos de 10 personas. */
+/** Cifra con la marca «pocos casos» cuando el grupo tiene entre 1 y 9 personas (un 0 es una cifra, no un grupo pequeño). */
 function Celda({ v, pocos = false }: { v: number; pocos?: boolean }) {
-  return <>{entero(v)}{pocos ? <> <PocosCasos /></> : null}</>;
+  return <>{entero(v)}{pocos && v > 0 ? <> <PocosCasos /></> : null}</>;      // zero is not a small group
 }
 
 function Neto({ v }: { v: number }) {
@@ -78,15 +79,24 @@ export function NeuralTraslados({ seleccion, onSeleccion }: {
   useEffect(() => {
     if (!irAlDetalle.current || elegido === null) return;
     irAlDetalle.current = false;
-    detalleRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    detalleRef.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
     detalleRef.current?.focus({ preventScroll: true });
   }, [elegido]);
+  // La lista de facultades y programas es la de «Histórico» (la misma con la que el servidor valida la facultad).
+  const lista = useCarga((s) => neuralApi.historico({ facultad: null, programa: null }, s), []);
+  const jerarquia = useMemo(
+    () => (lista.fase === "cargando" ? null : lista.fase === "ok" ? lista.datos.jerarquia ?? [] : []),
+    [lista],
+  );
+  const r = resolverFiltro(seleccion, jerarquia);
+  // Con un programa elegido se ve su detalle y el resumen sigue siendo de toda la UCN; sin programa, el resumen es de la facultad.
+  const facultad = elegido === null && !r.esperandoLista ? r.filtro.facultad : null;
   const elegir = (cod: string | null, nombre: string | null = null) => {
     if (cod === null) { onSeleccion({ ...seleccion, programa: null, nombrePrograma: null }); return; }
     irAlDetalle.current = true;
-    onSeleccion({ facultad: UCN, programa: cod, nombrePrograma: nombre });
+    // Desde el balance de una facultad el programa sigue dentro de ella; desde el de toda la UCN el selector lo ubica en la suya.
+    onSeleccion({ facultad: facultad ?? UCN, programa: cod, nombrePrograma: nombre });
   };
-  const soloFacultad = seleccion.programa === null && seleccion.facultad !== UCN;
 
   // Pages: the period replaces both selects and only sets `anio_desde` (`anio_hasta` is never sent).
   const desdeEf = MODO_PAGES
@@ -97,7 +107,8 @@ export function NeuralTraslados({ seleccion, onSeleccion }: {
     () => ({ anioDesde: desdeEf, anioHasta: hastaEf, tipo: tipo || null, soloAbandono }),
     [desdeEf, hastaEf, tipo, soloAbandono],
   );
-  const estado = useCarga((s) => neuralApi.trasladosResumen(params, s), [desdeEf, hastaEf, tipo, soloAbandono]);
+  const estado = useCarga((s) => neuralApi.trasladosResumen({ ...params, facultad }, s), [desdeEf, hastaEf, tipo, soloAbandono, facultad],
+    !r.esperandoLista);
   // Los filtros y el resultado anterior siguen visibles mientras llega la nueva consulta (sin parpadeo ni pérdida de foco).
   const [previo, setPrevio] = useState<ResumenTraslados | null>(null);
   useEffect(() => {
@@ -106,10 +117,20 @@ export function NeuralTraslados({ seleccion, onSeleccion }: {
       if (MODO_PAGES) setUltimoAnio((u) => u ?? estado.datos.anios_disponibles.hasta);
     }
   }, [estado]);
-  const d = estado.fase === "ok" ? estado.datos : previo;
+  const d = estado.fase === "ok" && !r.esperandoLista ? estado.datos : previo;
+  // With a program chosen only the flows are narrowed to it (see lib/neuralTrasladosFiltro); `total` follows the narrowed flows.
+  const dFlujos = useMemo(() => {
+    if (d == null || elegido === null || modoSeccionTraslados("flujos", elegido) !== "filtrada") return d;
+    const flujos = flujosDelPrograma(d.flujos, elegido);
+    return { ...d, flujos, total: totalDeFlujos(flujos) };
+  }, [d, elegido]);
 
   return (
     <div className="space-y-5">
+      <NeuralSelectorPoblacion
+        idPrefijo="neural-tras" jerarquia={jerarquia} seleccion={r.seleccion} onSeleccion={onSeleccion}
+        programaSinDatos={false} facultadSinDatos={r.facultadSinDatos}
+      />
       <Aviso titulo="Qué es un traslado">
         Es el paso de una persona de un programa de pregrado a otro. Los cambios de carrera y de sede cuentan como abandono del
         programa de origen; la elección de especialidad desde un plan común, no. Se muestran solo agregados y todos los grupos: los de menos de 10 personas llevan la marca «pocos casos».
@@ -122,25 +143,24 @@ export function NeuralTraslados({ seleccion, onSeleccion }: {
             onDesde={setDesde} onHasta={setHasta} onTipo={setTipo} onSoloAbandono={setSoloAbandono}
             periodo={periodo} onPeriodo={setPeriodo} />
           {estado.fase === "error" ? <ErrorCarga mensaje={estado.mensaje} status={estado.status} onReintentar={estado.reintentar} /> : null}
-          {soloFacultad ? (
-            <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">
-              Los traslados se ven por programa, no por facultad: el resumen es de toda la UCN. Elige un programa en el balance de abajo, o en
-              otra pestaña, para ver los suyos.
-            </p>
-          ) : null}
           {elegido ? (
             <section ref={detalleRef} tabIndex={-1} className={`${CARD} scroll-mt-24 focus:outline-none`} aria-label="Detalle del programa elegido">
-              <p className="mb-3 text-xs leading-5 text-[var(--portal-muted)]">
-                Programa elegido en el módulo; se mantiene en las demás pestañas. El resumen de abajo es de toda la UCN.
-              </p>
+              <p className="mb-3 text-xs leading-5 text-[var(--portal-muted)]">{TX.programaElegido}</p>
               <DetallePrograma key={elegido} cod={elegido} params={params} onCerrar={() => elegir(null)} />
             </section>
           ) : null}
-          <Indicadores d={d} />
-          <Tipos d={d} />
-          <Flujos d={d} />
-          <PorAnio d={d} />
-          <Balance d={d} sinEleccion={sinEleccion} onModo={setSinEleccion} elegido={elegido} onElegir={elegir} />
+          {d.facultad ? <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">{llenar(TX.reglaFacultad, { facultad: d.facultad })}</p> : null}
+          {modoSeccionTraslados("indicadores", elegido) === "completa" ? <Indicadores d={d} /> : null}
+          {d.balance_facultad ? <BalanceDeFacultad b={d.balance_facultad} /> : null}
+          {modoSeccionTraslados("tipos", elegido) === "completa" ? <Tipos d={d} /> : null}
+          <Flujos d={dFlujos ?? d} />
+          {modoSeccionTraslados("porAnio", elegido) === "completa" ? <PorAnio d={d} /> : null}
+          {modoSeccionTraslados("balance", elegido) === "completa" ? (
+            <Balance d={d} sinEleccion={sinEleccion} onModo={setSinEleccion} elegido={elegido} onElegir={elegir} />
+          ) : (
+            <p className="text-sm text-[var(--portal-muted)]">{TX.soloUcn}</p>
+          )}
+          {d.balance_facultad ? <Internos b={d.balance_facultad} /> : null}
           <Notas notas={d.notas} titulo="Cómo se cuenta cada traslado" />
         </div>
       )}
@@ -178,14 +198,14 @@ function Filtros({
           <>
             <div>
               <label htmlFor="tras-desde" className={ETIQUETA_CAMPO}>Año desde</label>
-              <select id="tras-desde" className={SELECT} value={desde ?? ""} onChange={(e) => onDesde(num(e.target.value))}>
+              <select id="tras-desde" className={`${SELECT} min-h-11`} value={desde ?? ""} onChange={(e) => onDesde(num(e.target.value))}>
                 <option value="">{min ?? "—"} (primero)</option>
                 {anios.map((a) => <option key={a} value={a}>{a}</option>)}
               </select>
             </div>
             <div>
               <label htmlFor="tras-hasta" className={ETIQUETA_CAMPO}>Año hasta</label>
-              <select id="tras-hasta" className={SELECT} value={hasta ?? ""} onChange={(e) => onHasta(num(e.target.value))}>
+              <select id="tras-hasta" className={`${SELECT} min-h-11`} value={hasta ?? ""} onChange={(e) => onHasta(num(e.target.value))}>
                 <option value="">{max ?? "—"} (último)</option>
                 {anios.map((a) => <option key={a} value={a}>{a}</option>)}
               </select>
@@ -194,13 +214,13 @@ function Filtros({
         )}
         <div>
           <label htmlFor="tras-tipo" className={ETIQUETA_CAMPO}>Tipo de traslado</label>
-          <select id="tras-tipo" className={SELECT} value={tipo} onChange={(e) => onTipo(e.target.value as TipoTraslado | "")}>
+          <select id="tras-tipo" className={`${SELECT} min-h-11`} value={tipo} onChange={(e) => onTipo(e.target.value as TipoTraslado | "")}>
             <option value="">Todos los tipos</option>
             {TIPOS.map((t) => <option key={t} value={t}>{ETIQUETA_TIPO[t]}</option>)}
           </select>
         </div>
-        <label className="flex h-9 cursor-pointer items-center gap-2 text-sm text-[var(--portal-fg)]">
-          <input type="checkbox" checked={soloAbandono} onChange={(e) => onSoloAbandono(e.target.checked)} className="h-4 w-4 accent-[var(--ucn-azul)]" />
+        <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--portal-fg)]">
+          <input type="checkbox" checked={soloAbandono} onChange={(e) => onSoloAbandono(e.target.checked)} className="h-5 w-5 accent-[var(--ucn-azul)]" />
           Solo los que cuentan como abandono
         </label>
       </div>
@@ -219,7 +239,7 @@ function Indicadores({ d }: { d: ResumenTraslados }) {
   const eleccion = d.por_tipo.find((t) => t.tipo === "eleccion_especialidad")?.n ?? 0;
   return (
     <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Metrica etiqueta="Traslados" valor={entero(d.total)} detalle="entre programas de pregrado" />
+      <Metrica etiqueta="Traslados" valor={entero(d.total)} detalle={d.facultad ? TX.indicadorTraslados : "entre programas de pregrado"} />
       <Metrica etiqueta="Cuentan como abandono" valor={entero(abandonoTotal)} detalle="cambio de carrera, de sede y otros" />
       <Metrica etiqueta="Elección de especialidad" valor={entero(eleccion)} detalle="no es pérdida del origen" />
       <Metrica etiqueta="Excluidos por ambiguos" valor={entero(d.ambiguos_excluidos)} detalle="empieza otro programa en la misma ventana: no se sabe cuál es el destino" />
@@ -320,8 +340,8 @@ function TablaFlujos({ flujos }: { flujos: readonly FlujoTraslado[] }) {
         <span className="text-xs text-[var(--portal-muted)]">Mostrando {entero(Math.min(visibles, flujos.length))} de {entero(flujos.length)} flujos.</span>
         {visibles < flujos.length ? (
           <>
-            <button type="button" className={BOTON} onClick={() => setVisibles((v) => v + 50)}>Mostrar 50 más</button>
-            <button type="button" className={BOTON} onClick={() => setVisibles(flujos.length)}>Mostrar todos</button>
+            <button type="button" className={`${BOTON} min-h-11`} onClick={() => setVisibles((v) => v + 50)}>Mostrar 50 más</button>
+            <button type="button" className={`${BOTON} min-h-11`} onClick={() => setVisibles(flujos.length)}>Mostrar todos</button>
           </>
         ) : null}
       </div>
@@ -344,6 +364,53 @@ function PorAnio({ d }: { d: ResumenTraslados }) {
   );
 }
 
+/** Lo que la facultad ganó de otras facultades, perdió hacia ellas y su neto; los traslados entre sus programas van aparte. */
+function BalanceDeFacultad({ b }: { b: BalanceFacultad }) {
+  const conPocos = (v: number) => <Celda v={v} pocos={v > 0 && v < POCOS_CASOS} />;
+  return (
+    <section className={CARD} aria-label={llenar(TX.tituloBalance, { facultad: b.facultad })}>
+      <Titulo sub={TX.subBalance}>{llenar(TX.tituloBalance, { facultad: b.facultad })}</Titulo>
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Metrica etiqueta={TX.ganados} valor={conPocos(b.ganados_total)} detalle={<>{TX.ganadosDetalle}; {TX.sinEleccion}: {conPocos(b.ganados_sin_eleccion)}</>} />
+        <Metrica etiqueta={TX.perdidos} valor={conPocos(b.perdidos_total)} detalle={<>{TX.perdidosDetalle}; {TX.sinEleccion}: {conPocos(b.perdidos_sin_eleccion)}</>} />
+        <Metrica etiqueta={TX.neto} valor={<Neto v={b.neto_total} />} detalle="con elección de especialidad" />
+        <Metrica etiqueta={TX.netoSinEleccion} valor={<Neto v={b.neto_sin_eleccion} />} detalle="sin el paso plan común → especialidad" />
+      </dl>
+      <p className="mt-3 text-sm text-[var(--portal-muted)]">
+        {TX.internos}: <span className="font-semibold text-[var(--portal-fg)]"><Celda v={b.internos.n} pocos={b.internos.n > 0 && b.internos.pocos_casos} /></span> ({TX.internosDetalle}).
+      </p>
+    </section>
+  );
+}
+
+/** Los traslados entre dos programas de la misma facultad, aparte del balance: una lista de agregados, no de personas. */
+function Internos({ b }: { b: BalanceFacultad }) {
+  const nombre = (n: string | null, cod: string) => n ?? cod;
+  return (
+    <section className={CARD} aria-label={TX.tituloInternos}>
+      <Titulo sub={TX.subInternos}>{TX.tituloInternos}</Titulo>
+      {b.internos.flujos.length === 0 ? (
+        <Vacio titulo="Sin traslados internos">{TX.internosVacio}</Vacio>
+      ) : (
+        <>
+          <ul className="space-y-2 text-sm">
+            {b.internos.flujos.map((f) => (
+              <li key={`${f.cod_origen}>${f.cod_destino}`} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-0.5 rounded-md border border-[var(--boveda-linea)] px-3 py-2">
+                <span className="min-w-0 max-w-full [overflow-wrap:anywhere]">
+                  {nombre(f.nombre_origen, f.cod_origen)} <span aria-label="hacia">→</span> {nombre(f.nombre_destino, f.cod_destino)}
+                  {f.tipo_principal ? <span className="ml-2 text-xs text-[var(--portal-muted)]"><Punto tipo={f.tipo_principal} />{ETIQUETA_TIPO[f.tipo_principal]}</span> : null}
+                </span>
+                <span className={`ml-auto max-w-full font-medium ${f.pocos_casos ? "opacity-60" : ""}`}><Celda v={f.n} pocos={f.pocos_casos} /></span>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-2"><LeyendaPocosCasos unidad="traslados" /></div>
+        </>
+      )}
+    </section>
+  );
+}
+
 function Balance({
   d, sinEleccion, onModo, elegido, onElegir,
 }: {
@@ -360,8 +427,8 @@ function Balance({
   );
   return (
     <section className={CARD} aria-label="Balance por programa">
-      <Titulo sub="Ganados: personas que llegan desde otro programa. Perdidos: personas que se van a otro programa. Neto = ganados − perdidos.">
-        Balance por programa
+      <Titulo sub={d.facultad ? TX.subBalanceProgramas : "Ganados: personas que llegan desde otro programa. Perdidos: personas que se van a otro programa. Neto = ganados − perdidos."}>
+        {d.facultad ? TX.balanceProgramas : "Balance por programa"}
       </Titulo>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Segmentado
@@ -424,7 +491,7 @@ function TablaBalance({
                   type="button"
                   onClick={() => (elegido === b.cod_programa ? onElegir(null) : onElegir(b.cod_programa, b.nombre_programa))}
                   aria-pressed={elegido === b.cod_programa}
-                  className="rounded border border-[var(--boveda-linea-fuerte)] px-3 py-1 text-xs font-semibold text-[var(--portal-fg)] hover:bg-white/[0.06]"
+                  className="min-h-11 rounded border border-[var(--boveda-linea-fuerte)] px-3 py-1 text-xs font-semibold text-[var(--portal-fg)] hover:bg-white/[0.06]"
                 >
                   {elegido === b.cod_programa ? "Ocultar" : "Ver detalle"}
                 </button>
@@ -438,8 +505,8 @@ function TablaBalance({
         <span className="text-xs text-[var(--portal-muted)]">Mostrando {entero(Math.min(visibles, filas.length))} de {entero(filas.length)} programas.</span>
         {visibles < filas.length ? (
           <>
-            <button type="button" className={BOTON} onClick={() => setVisibles((v) => v + 50)}>Mostrar 50 más</button>
-            <button type="button" className={BOTON} onClick={() => setVisibles(filas.length)}>Mostrar todos</button>
+            <button type="button" className={`${BOTON} min-h-11`} onClick={() => setVisibles((v) => v + 50)}>Mostrar 50 más</button>
+            <button type="button" className={`${BOTON} min-h-11`} onClick={() => setVisibles(filas.length)}>Mostrar todos</button>
           </>
         ) : null}
       </div>
@@ -473,7 +540,7 @@ function ContenidoPrograma({ d, onCerrar, compacto }: { d: TrasladosPrograma; on
       <div className="flex flex-wrap items-start justify-between gap-2">
         <Titulo sub={`Programa ${d.cod_programa}`}>Traslados de {d.nombre_programa ?? d.cod_programa}</Titulo>
         {onCerrar ? (
-          <button type="button" onClick={onCerrar} className="rounded border border-[var(--boveda-linea-fuerte)] px-3 py-1 text-xs font-semibold text-[var(--portal-fg)] hover:bg-white/[0.06]">
+          <button type="button" onClick={onCerrar} className="min-h-11 rounded border border-[var(--boveda-linea-fuerte)] px-3 py-1 text-xs font-semibold text-[var(--portal-fg)] hover:bg-white/[0.06]">
             Cerrar
           </button>
         ) : null}
@@ -541,7 +608,7 @@ function Contrapartes({ titulo, filas, vacio }: { titulo: string; filas: { cod_p
             ))}
           </ul>
           {filas.length > 10 ? (
-            <button type="button" className="mt-2 text-xs font-semibold text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline" onClick={() => setTodas((v) => !v)}>
+            <button type="button" className="mt-2 min-h-11 text-xs font-semibold text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline" onClick={() => setTodas((v) => !v)}>
               {todas ? "Ver solo los 10 mayores" : `Ver los ${entero(filas.length)}`}
             </button>
           ) : null}

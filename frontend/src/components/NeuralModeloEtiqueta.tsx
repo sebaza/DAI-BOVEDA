@@ -73,15 +73,19 @@ export function NeuralModeloEtiqueta({ bloque }: { bloque: ConModelo & { aplica_
   const varios = bloque.modelo ? [] : (bloque.modelos ?? []);
   // Un bloque que describe el modelo se calcula siempre sobre toda la UCN, sea cual sea la población elegida.
   const poblacion = bloque.aplica_a_poblacion === false ? "Toda la UCN" : null;
+  // The chips stay out of sight until opened: one closed disclosure per block, like «Qué se está mirando».
+  const modelos = bloque.modelo ? [bloque.modelo] : varios;
   const cuerpo = (
     <div className="mt-2 space-y-1.5">
-      {bloque.modelo ? (
-        <EtiquetaModelo modelo={bloque.modelo} />
-      ) : varios.length > 0 ? (
-        <>
-          <p className="text-xs leading-5 text-[var(--portal-muted)]">{TX.varios}</p>
-          {varios.map((m) => <EtiquetaModelo key={`${m.tarea}-${m.modelo}-${m.k}-${m.particion}-${m.tipo}`} modelo={m} />)}
-        </>
+      {modelos.length > 0 ? (
+        <details className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">
+          <summary className="cursor-pointer font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
+            {modelos.length === 1 ? TX.usado : llenar(TX.usados, { n: String(modelos.length) })}
+          </summary>
+          <div className="mt-2 space-y-1.5">
+            {modelos.map((m) => <EtiquetaModelo key={`${m.tarea}-${m.modelo}-${m.k}-${m.particion}-${m.tipo}`} modelo={m} />)}
+          </div>
+        </details>
       ) : bloque.modelo_no_identificado ? null : (
         <p className="text-xs leading-5 text-[var(--portal-muted)]">{TX.observado}</p>
       )}

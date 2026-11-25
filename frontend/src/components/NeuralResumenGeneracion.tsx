@@ -7,11 +7,13 @@
 // Solo cifras de grupos; nunca datos por estudiante.
 import type { ReactNode } from "react";
 
-import type { HistGeneracionFila, HistGeneracionResultado, HistoricoVista, ProyCohorte, ProyCohorteEgreso, ProyeccionVista } from "../lib/neural";
-import { GENERACION_TEXTOS as TX, llenar, periodoLegible, ventanaLegible } from "../lib/neuralLenguaSimple";
+import type { HistGeneracionFila, HistGeneracionResultado, HistTiempo, HistoricoVista, ProyCohorte, ProyCohorteEgreso, ProyeccionVista } from "../lib/neural";
+import { departamentosPorTipo, filasPaso, motivoSinProyeccion, parcialPrimerAnio, ramosPorTipo } from "../lib/neuralCohortes";
+import { GENERACION_TEXTOS as TX, PASO_ESPERA_TEXTOS as TXP, SEMAFORO, llenar, nivelTarea, periodoLegible, plazoEgresoLegible } from "../lib/neuralLenguaSimple";
 import { PALETA } from "../lib/paleta";
 import { COLORES_EMBUDO } from "../lib/paletaHistorico";
 import { rangoTexto } from "./NeuralLoQueViene";
+import { PanelTiposRamo, PasoSeEspera } from "./NeuralPasoEspera";
 import {
   Aviso, CARD, ErrorCarga, Esqueleto, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, PocosCasos, SELECT, TD, TH, TablaScroll, Titulo, Vacio,
   entero, pct, useAncho, type DatosGrafico, type EstadoCarga,
@@ -48,6 +50,7 @@ function pasoT2(f: HistGeneracionFila): ReactNode {
   const r = f.reprobacion_primer_anio;
   if (!r) return f.reprobacion_primer_anio_motivo === "pandemia" ? apagado(TX.t2SinRegistro) : apagado(TX.noObservado);
   const plantilla = f.reprobacion_primer_anio_motivo === "pandemia_parcial" ? TX.t2PasoPandemia : r.semestres_contados === 1 ? TX.t2PasoUnSemestre : TX.t2Paso;
+  // fixed copy of the one-semester case: it names the observed period when the document carries it
   return llenar(plantilla, { a: entero(r.reprobados), n: entero(r.evaluados), pct: r.evaluados > 0 ? pct(r.reprobados / r.evaluados, 1) : "—" });
 }
 
@@ -63,6 +66,7 @@ export function NeuralResumenGeneracion({ hist, proy, opciones, valor, onValor }
   return (
     <section className={CARD} aria-label={TX.titulo}>
       <Titulo sub={TX.sub}>{TX.titulo}</Titulo>
+      <p className="-mt-2 mb-3 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.notaCifras}</p>
       <div className="mb-4 w-full sm:w-64">
         <label htmlFor="neural-coh-sel" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-slate-400">{TX.selector}</label>
         <select id="neural-coh-sel" className={`${SELECT} min-h-11`} value={valor} onChange={(e) => onValor(e.target.value)}>
@@ -77,14 +81,14 @@ export function NeuralResumenGeneracion({ hist, proy, opciones, valor, onValor }
       ) : !hist.datos.generaciones || hist.datos.generaciones.filas.length === 0 ? (
         <Vacio titulo={TX.sinDatos}>{TX.sinDatosAyuda}</Vacio>
       ) : (
-        <Cuerpo g={hist.datos.generaciones} proy={proy} valor={valor} onValor={onValor} />
+        <Cuerpo g={hist.datos.generaciones} tiempo={hist.datos.tiempo_egreso} proy={proy} valor={valor} onValor={onValor} />
       )}
     </section>
   );
 }
 
-function Cuerpo({ g, proy, valor, onValor }: {
-  g: NonNullable<HistoricoVista["generaciones"]>; proy: EstadoCarga<ProyeccionVista>; valor: string; onValor: (v: string) => void;
+function Cuerpo({ g, tiempo, proy, valor, onValor }: {
+  g: NonNullable<HistoricoVista["generaciones"]>; tiempo: HistTiempo | null | undefined; proy: EstadoCarga<ProyeccionVista>; valor: string; onValor: (v: string) => void;
 }) {
   const anios = String(g.horizonte_sem / 2);
   const fila = valor === TODAS ? null : g.filas.find((f) => String(f.cohorte) === valor) ?? null;
@@ -93,7 +97,7 @@ function Cuerpo({ g, proy, valor, onValor }: {
       {valor === TODAS ? (
         <TablaGeneraciones filas={g.filas} proy={proy} anios={anios} corte={g.corte} onValor={onValor} />
       ) : fila ? (
-        <UnaGeneracion fila={fila} proy={proy} anios={anios} corte={g.corte} />
+        <UnaGeneracion fila={fila} todas={g.filas} tiempo={tiempo} proy={proy} anios={anios} corte={g.corte} />
       ) : (
         <Vacio>{llenar(TX.sinFila, { cohorte: valor })}</Vacio>
       )}
@@ -133,8 +137,13 @@ const apagado = (t: string): ReactNode => <span className="text-[var(--portal-mu
 // ---------------------------------------------------------------------------
 // Una generación
 // ---------------------------------------------------------------------------
-function UnaGeneracion({ fila, proy, anios, corte }: { fila: HistGeneracionFila; proy: EstadoCarga<ProyeccionVista>; anios: string; corte: string }) {
+function UnaGeneracion({ fila, todas, tiempo, proy, anios, corte }: {
+  fila: HistGeneracionFila; todas: readonly HistGeneracionFila[]; tiempo: HistTiempo | null | undefined; proy: EstadoCarga<ProyeccionVista>; anios: string; corte: string;
+}) {
   const enCurso = fila.estado === "en_curso";
+  // el gráfico usa la proyección solo cuando ya cargó; mientras tanto (o si falla) se ve lo que pasó y lo habitual, sin lo esperado
+  const filasGrafico = filasPaso(fila, todas, proy.fase === "ok" ? proy.datos : null, tiempo, anios);
+  const tipos = ramosPorTipo(fila, todas);
   const r = fila.resultado;
   const etiquetaEgreso = enCurso ? TX.partes.egresados_en_curso : llenar(TX.partes.egresados_cerrada, { anios });
   /** Cada solicitud es independiente: cargando o error se dicen aquí, sin tocar la columna «Lo que pasó». */
@@ -144,6 +153,11 @@ function UnaGeneracion({ fila, proy, anios, corte }: { fila: HistGeneracionFila;
     const lista = f(entradasDe(proy.datos, fila.cohorte));
     return lista.length ? <ul className="space-y-1">{lista}</ul> : apagado(TX.sinProyeccionGen);
   };
+  const corteDatos = proy.fase === "ok" ? proy.datos.corte : null;
+  /** Cuando una generación tiene varios grupos proyectados (cortes distintos), cada línea dice a cuál se refiere. */
+  const grupo = (cuantos: number, corteGrupo: string | null): ReactNode =>
+    cuantos > 1 && corteGrupo ? <strong className="font-medium">{llenar(TX.grupoCorte, { corte: periodoLegible(corteGrupo) })}</strong> : null;
+  const hayEliminacion = proy.fase === "ok" && entradasDe(proy.datos, fila.cohorte).eliminacion.length > 0;
   const filas: { id: string; pregunta: string; paso: ReactNode; espera: ReactNode }[] = [
     {
       id: "t1", pregunta: TX.filas.t1,
@@ -152,8 +166,10 @@ function UnaGeneracion({ fila, proy, anios, corte }: { fila: HistGeneracionFila;
         : apagado(TX.noObservado),
       espera: espera((x) => x.continuidad.map((c, i) => (
         <Item key={i} pocos={c.pocos_casos}>
+          {grupo(x.continuidad.length, c.corte)}
           {llenar(TX.continuidad, {
-            rango: rangoTexto(c.lo, c.hi), n: entero(c.n), corte: c.corte ? periodoLegible(c.corte) : TX.sinFechaCorte, esperado: entero(Math.round(c.esperados)),
+            rango: rangoTexto(c.lo, c.hi), n: entero(c.n), esperado: entero(Math.round(c.esperados)),
+            horizonte: c.horizonte ? llenar(TX.continuidadHorizonte, { periodo: periodoLegible(c.horizonte) }) : TX.continuidadSinHorizonte,
           })}
         </Item>
       ))),
@@ -167,29 +183,32 @@ function UnaGeneracion({ fila, proy, anios, corte }: { fila: HistGeneracionFila;
         const t = c[h];
         return t ? [(
           <Item key={`${i}-${h}`} pocos={c.pocos_casos}>
+            {grupo(x.egreso.length > 1 ? 2 : 1, c.corte)}
             {llenar(TX.egreso, {
-              hito: TX.hitos[h], rango: rangoTexto(t.lo, t.hi), n: entero(c.n), ventana: ventanaLegible(t.desde, t.hasta), esperado: entero(Math.round(t.esperados)),
+              hito: TX.hitos[h], rango: rangoTexto(t.lo, t.hi), n: entero(c.n), plazo: plazoEgresoLegible(t.desde, t.hasta), esperado: entero(Math.round(t.esperados)),
             })}
           </Item>
         )] : [];
       }))),
     },
-    { id: "t4", pregunta: TX.filas.t4, paso: cifra(r.cambio_programa, fila.n), espera: apagado(TX.sinPrediccion) },
+    { id: "t4", pregunta: TX.filas.t4, paso: cifra(r.cambio_programa, fila.n), espera: tieneProyeccion(proy, fila.cohorte) ? apagado(llenar(TX.sinPrediccionT4, { nivel: SEMAFORO[nivelTarea("t4", "completo")].titulo })) : apagado(TX.sinProyeccionGen) },
     {
-      id: "t5", pregunta: TX.filas.t5, paso: cifra(r.eliminados, fila.n),
+      id: "t5", pregunta: TX.filas.t5, paso: llenar(TX.eliminadosPaso, { a: entero(r.eliminados), n: entero(fila.n), pct: fila.n > 0 ? pct(r.eliminados / fila.n, 1) : "—" }),
       espera: espera((x) => x.eliminacion.map((c, i) => (
         <Item key={i} pocos={c.pocos_casos}>
+          {grupo(x.eliminacion.length, c.corte)}
           {llenar(TX.eliminacion, {
             rango: rangoTexto(c.lo, c.hi), n: entero(c.n), esperado: entero(Math.round(c.esperados)),
             ventana: c.horizonte_desde && c.horizonte
               ? llenar(TX.eliminacionVentana, { desde: periodoLegible(c.horizonte_desde), hasta: periodoLegible(c.horizonte) })
               : c.corte ? llenar(TX.eliminacionVentanaCorte, { corte: periodoLegible(c.corte) }) : TX.eliminacionVentanaSinCorte,
           })}{" "}
+          {c.horizonte_desde && corteDatos && c.horizonte_desde <= corteDatos ? <>{TX.eliminacionYaOcurrio}{" "}</> : null}
           <Insignia tono="aviso" titulo="El modelo no conoció el reglamento vigente desde el 2.º semestre 2025 y las eliminaciones recientes se registran con atraso.">{TX.orientativo}</Insignia>
         </Item>
       ))),
     },
-    { id: "t6", pregunta: TX.filas.t6, paso: apagado(TX.sinCifra), espera: apagado(TX.sinPrediccion) },
+    { id: "t6", pregunta: TX.filas.t6, paso: apagado(TX.sinCifra), espera: tieneProyeccion(proy, fila.cohorte) ? apagado(llenar(TX.sinPrediccionT6, { nivel: SEMAFORO[nivelTarea("t6", "exploratorio")].titulo })) : apagado(TX.sinProyeccionGen) },
   ];
   return (
     <div className="space-y-4">
@@ -198,12 +217,16 @@ function UnaGeneracion({ fila, proy, anios, corte }: { fila: HistGeneracionFila;
           {llenar(TX.encabezado, { cohorte: String(fila.cohorte), n: entero(fila.n) })}{fila.pocos_casos ? <> <PocosCasos /></> : null}
         </h4>
         <p className="mt-0.5 text-sm leading-6 text-[var(--portal-muted)]">
-          {enCurso ? llenar(TX.enCurso, { sem: entero(fila.semestres_observados), corte: corteCorto(corte) }) : llenar(TX.cerrada, { anios })}
+          {enCurso ? llenar(fila.semestres_observados === 1 ? TX.enCurso1 : TX.enCurso, { sem: entero(fila.semestres_observados), corte: corteCorto(corte) }) : llenar(TX.cerrada, { anios })}
         </p>
       </div>
+      <PasoSeEspera fila={fila} filas={filasGrafico} motivoSinProyeccion={proy.fase === "ok" ? motivoSinProyeccion(fila, proy.datos) : null} />
+      {proy.fase === "cargando" ? <p className="text-xs text-[var(--portal-muted)]">{TX.proyeccionCargando}</p> : proy.fase === "error" ? <p className="text-xs text-[var(--portal-muted)]">{TX.proyeccionNoDisponible}</p> : null}
+      {tipos ? <PanelTiposRamo tipos={tipos} departamentos={departamentosPorTipo(fila)} parcial={parcialPrimerAnio(fila)?.periodo ?? null} /> : null}
       <BarraResultado fila={fila} anios={anios} />
       {enCurso ? <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.sinCierreAyuda}</p> : null}
-      <div>
+      <details>
+        <summary className={`min-h-11 cursor-pointer py-3 text-sm font-medium text-[var(--portal-fg)] ${FOCO}`}>{TXP.detalleTexto}</summary>
         <h4 className="mb-2 text-sm font-semibold leading-5 text-[var(--portal-fg)]">{TX.preguntasTitulo}</h4>
         <TablaScroll etiqueta={TX.preguntasTitulo}>
           <table className="w-full min-w-[40rem] border-collapse">
@@ -224,7 +247,8 @@ function UnaGeneracion({ fila, proy, anios, corte }: { fila: HistGeneracionFila;
           {fila.pocos_casos ? <div className="border-t border-[var(--boveda-linea)] px-3 py-2"><LeyendaPocosCasos /></div> : null}
         </TablaScroll>
         <p className="mt-2 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.notaProyeccion}</p>
-      </div>
+        {hayEliminacion ? <p className="mt-1 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.notaEliminacion}</p> : null}
+      </details>
     </div>
   );
 }
@@ -249,7 +273,8 @@ function BarraResultado({ fila, anios }: { fila: HistGeneracionFila; anios: stri
   });
   const visibles = partes.filter((p) => p.n > 0);
   const disponible = Math.max(0, ancho - (visibles.length - 1) * 2);
-  const cabe = (p: { pct: number }) => ancho > 0 && p.pct * disponible >= ANCHO_ROTULO;
+  // en una generación en curso, la parte «sin cierre» no lleva rótulo: lo que importa es lo que ya pasó, no lo que aún no tiene registro
+  const cabe = (p: { pct: number; clave: ClaveResultado }) => ancho > 0 && p.pct * disponible >= ANCHO_ROTULO && !(enCurso && p.clave === "sin_cierre");
   const c = TX.columnasBarra;
   const datos: DatosGrafico = {
     columnas: [c.situacion, c.n, llenar(c.pct, { n: entero(fila.n) })],

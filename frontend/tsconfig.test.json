@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "module": "commonjs", "moduleResolution": "node", "noEmit": false, "incremental": false, "outDir": ".pruebas-out", "plugins": [] },
+  "include": ["src/lib/__pruebas__/**/*.ts", "src/lib/neuralCohortes.ts", "src/lib/paleta.ts"]
+}

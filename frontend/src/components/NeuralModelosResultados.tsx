@@ -4,16 +4,50 @@
 // Todo agregado (conjunto de prueba). No hay predicciones por persona en ninguna parte de esta vista.
 import { useMemo, useState } from "react";
 
-import type { ComparacionModelos, ResumenModelos, TareaModelo, Veredicto } from "../lib/neural";
+import type { ComparacionModelos, ComparacionReentrenamiento, ResumenModelos, TareaModelo, Veredicto } from "../lib/neural";
 import {
   COLOR_FAMILIA, ETIQUETA_FAMILIA, METRICAS_TAREA, TITULO_TAREA, cortesDe, modelosDe, opcionEscalera, textoDelta,
 } from "../lib/neuralGraficosModelos";
-import { limpiarCodigos } from "../lib/neuralLenguaSimple";
+import { PASO_ESPERA_TEXTOS as TXR, limpiarCodigos } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
-import { FILA, Insignia, MarcoGrafico, Segmentado, TD, TH, TablaScroll, Titulo, Vacio, entero } from "./NeuralUI";
+import { FILA, Insignia, MarcoGrafico, Segmentado, TD, TH, TablaScroll, Titulo, Vacio, entero, num } from "./NeuralUI";
 
 export const TONO: Record<Veredicto, "azul" | "neutro" | "aviso"> = { mejora: "azul", sin_diferencia: "neutro", empeora: "aviso" };
 export const TEXTO_VEREDICTO: Record<Veredicto, string> = { mejora: "Mejora", sin_diferencia: "Sin diferencia clara", empeora: "Empeora" };
+
+/** «Antes y después del reentrenamiento»: una fila por métrica. Solo se dibuja cuando el servidor trae la comparación; sin ella (lo habitual hoy) no hay nada, ni un marco vacío. */
+export function AntesYDespues({ filas }: { filas: readonly ComparacionReentrenamiento[] | null | undefined }) {
+  if (!filas || filas.length === 0) return null;
+  const c = TXR.reentrenamientoColumnas;
+  const valor = (v: number | null) => (v == null ? "—" : num(v, 3));
+  const tarea = (t: string) => (TITULO_TAREA as Record<string, { corto: string }>)[t]?.corto ?? t.toUpperCase();
+  return (
+    <section className="space-y-2" aria-label={TXR.reentrenamientoTitulo}>
+      <Titulo sub={TXR.reentrenamientoSub}>{TXR.reentrenamientoTitulo}</Titulo>
+      <TablaScroll etiqueta={TXR.reentrenamientoTitulo}>
+        <table className="w-full min-w-[40rem] border-collapse">
+          <caption className="sr-only">{TXR.reentrenamientoSub}</caption>
+          <thead>
+            <tr>{[c.tarea, c.modeloAntes, c.modeloDespues, c.metrica, c.antes, c.despues, c.ic].map((h) => <th key={h} className={TH}>{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {filas.map((f, i) => (
+              <tr key={`${f.tarea}-${f.k}-${f.metrica}-${i}`} className={FILA}>
+                <th scope="row" className={`${TD} whitespace-nowrap text-left font-semibold`}>{tarea(f.tarea)}{f.k != null ? ` · k = ${f.k}` : ""}</th>
+                <td className={TD}>{f.modelo_antes}</td>
+                <td className={TD}>{f.modelo_despues}</td>
+                <td className={TD}>{f.metrica}</td>
+                <td className={`${TD} tabular-nums`}>{valor(f.antes)}</td>
+                <td className={`${TD} tabular-nums`}>{valor(f.despues)}</td>
+                <td className={`${TD} tabular-nums`}>{f.ic_lo == null || f.ic_hi == null ? "—" : `${valor(f.ic_lo)} a ${valor(f.ic_hi)}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TablaScroll>
+    </section>
+  );
+}
 
 export function EtiquetaCorte({ tarea, k }: { tarea: TareaModelo; k: number }) {
   if (tarea === "t2") return <>Todos los cursos</>;

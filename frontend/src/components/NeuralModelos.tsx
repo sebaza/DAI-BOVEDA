@@ -7,25 +7,32 @@ import { useMemo, useState, type ReactNode } from "react";
 import { neuralApi, type ParametroModelo, type ResumenModelos, type TareaId, type TareaModelo, type TarjetaTarea } from "../lib/neural";
 import { textoCodigo, valorCodigo, valorParametro } from "../lib/neuralGraficosModelos";
 import { NOMBRE_CORTO, SELECTOR_TAREA, TAREAS } from "../lib/neuralGraficosTareas";
-import { FICHA_SIMPLE, PROPOSITO_MODELOS, etiquetaCorte, unaDeCada } from "../lib/neuralLenguaSimple";
+import { FICHA_SIMPLE, PROPOSITO_MODELOS, corteEnPalabras, unaDeCada } from "../lib/neuralLenguaSimple";
 import { DiagramaCatBoost, DiagramaGRU, DiagramaGraphSAGE, DiagramaMLP } from "./NeuralModelosDiagramas";
 import { PaginaTarea } from "./NeuralModelosTarea";
 import { Semaforo } from "./NeuralModelosSemaforo";
-import { PanelResultados } from "./NeuralModelosResultados";
+import { AntesYDespues, PanelResultados } from "./NeuralModelosResultados";
 import {
   CARD, Carga, ETIQUETA_CAMPO, Pestanas, SELECT, Segmentado, Titulo, Vacio, entero, fechaCorta, useCarga,
   type PestanaDef,
 } from "./NeuralUI";
 
-type Sub = "panorama" | "tareas" | "gru" | "graphsage" | "mlp" | "catboost";
-const SUBS: readonly PestanaDef<Sub>[] = [
+type Detalle = "gru" | "graphsage" | "mlp" | "catboost";
+type Sub = "panorama" | "tareas" | Detalle;
+/** Las pestañas visibles: las cuatro explicaciones de arquitectura van juntas bajo «Detalle técnico». */
+type PestanaSub = "panorama" | "tareas" | "tecnico";
+const SUBS: readonly PestanaDef<PestanaSub>[] = [
   { id: "panorama", label: "Resumen" },
   { id: "tareas", label: "Resultados por tarea" },
-  { id: "gru", label: "Cómo funciona: GRU (T1 Continuidad y T3 Tiempo hasta egreso)" },
-  { id: "graphsage", label: "Cómo funciona: GraphSAGE (T2 Aprobación por ramo)" },
-  { id: "mlp", label: "Cómo funciona: red de capas (T3 Tiempo hasta egreso)" },
-  { id: "catboost", label: "Cómo funciona: CatBoost" },
+  { id: "tecnico", label: "Detalle técnico" },
 ];
+const DETALLES: readonly { id: Detalle; label: string }[] = [
+  { id: "gru", label: "GRU (T1 Continuidad y T3 Tiempo hasta egreso)" },
+  { id: "graphsage", label: "GraphSAGE (T2 Aprobación por ramo)" },
+  { id: "mlp", label: "Red de capas (T3 Tiempo hasta egreso)" },
+  { id: "catboost", label: "CatBoost" },
+];
+const esDetalle = (s: Sub): s is Detalle => DETALLES.some((d) => d.id === s);
 const PREFIJO = "neural-modelos";
 
 const VARIABLES_T1 = [
@@ -60,12 +67,14 @@ export function NeuralModelos({ onVerFacultades }: { onVerFacultades?: () => voi
 function Contenido({
   datos, sub, onSub, tarea, onTarea, onVerFacultades,
 }: { datos: ResumenModelos; sub: Sub; onSub: (s: Sub) => void; tarea: TareaId; onTarea: (t: TareaId) => void; onVerFacultades?: () => void }) {
+  const pestana: PestanaSub = esDetalle(sub) ? "tecnico" : sub;
   return (
     <>
-      <Pestanas pestanas={SUBS} activa={sub} onCambio={onSub} etiqueta="Modelos" prefijo={PREFIJO} compacta />
+      <Pestanas pestanas={SUBS} activa={pestana} onCambio={(id) => onSub(id === "tecnico" ? (esDetalle(sub) ? sub : "gru") : id)} etiqueta="Modelos" prefijo={PREFIJO} compacta />
+      {esDetalle(sub) ? <Segmentado etiqueta="Qué modelo explicar" opciones={DETALLES} valor={sub} onCambio={onSub} /> : null}
       <p className="text-sm leading-6 text-[var(--portal-muted)]">{PROPOSITO_MODELOS[sub]}</p>
-      <div role="tabpanel" id={`${PREFIJO}-panel-${sub}`} aria-labelledby={`${PREFIJO}-tab-${sub}`} className="vista-entrar space-y-5">
-        {sub === "panorama" ? <Panorama onSub={onSub} onTarea={onTarea} onVerFacultades={onVerFacultades} />
+      <div role="tabpanel" id={`${PREFIJO}-panel-${pestana}`} aria-labelledby={`${PREFIJO}-tab-${pestana}`} className="vista-entrar space-y-5">
+        {sub === "panorama" ? <><Panorama onSub={onSub} onTarea={onTarea} onVerFacultades={onVerFacultades} /><AntesYDespues filas={datos.comparacion_reentrenamiento} /></>
           : sub === "tareas" ? <PorTarea tarea={tarea} onTarea={onTarea} />
           : sub === "gru" ? <VistaGRU datos={datos} />
           : sub === "graphsage" ? <VistaGraphSAGE datos={datos} />
@@ -190,7 +199,7 @@ function TarjetaDeTarea({
 }: { t: TarjetaTarea; onVer: () => void; onArquitectura?: () => void; textoArquitectura?: string }) {
   const ficha = FICHA_SIMPLE[t.tarea];
   const tasa = unaDeCada(t.tasa_prueba);
-  const corte = etiquetaCorte(t.tarea, t.corte_k);
+  const corte = corteEnPalabras(t.tarea, t.corte_k);
   return (
     <article className="flex min-w-0 flex-col rounded-md border border-[var(--boveda-linea)] p-4" aria-label={NOMBRE_CORTO[t.tarea]}>
       <div className="flex flex-wrap items-center gap-2">
@@ -200,7 +209,7 @@ function TarjetaDeTarea({
       <p className="mt-2 text-sm font-medium leading-6 text-[var(--portal-fg)]">{ficha.pregunta}</p>
       <p className="mt-2 flex-1 text-sm leading-6 text-[var(--portal-muted)]">{ficha.significado}</p>
       <p className="mt-3 text-xs leading-5 text-[var(--portal-subtle)]">
-        {tasa ? `${ficha.base(tasa)}.` : ""}{corte ? ` Vista principal: ${corte}.` : ""}{!t.concluyente ? " Resultado no concluyente." : ""}
+        {tasa ? `${ficha.base(tasa)}.` : ""}{corte ? ` ${corte}.` : ""}{!t.concluyente ? " Resultado no concluyente." : ""}
       </p>
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
         <button type="button" onClick={onVer} className="text-sm font-semibold text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline">Ver la tarea →</button>

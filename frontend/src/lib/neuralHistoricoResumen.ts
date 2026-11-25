@@ -1,7 +1,8 @@
 // «Histórico»: ayudantes puros de las cinco secciones (sin React ni DOM). Ordenan los datos que ya trae el servidor y arman las líneas de cuadre con la
 // cifra oficial; no calculan cifras nuevas. Todo campo nuevo del documento es opcional: ante un documento antiguo cada ayudante devuelve su caso vacío.
 import type {
-  HistCifraCuadre, HistCuadre, HistCuadreCohorte, HistEliminadoAnio, HistEliminados, HistEmbudo, HistNumDen, HistSiguieron, HistTiempoFila, HistTrayectoria,
+  HistCifraCuadre, HistCuadre, HistCuadreCohorte, HistEliminadoAnio, HistEliminados, HistEmbudo, HistEsperadoTotal, HistGeneraciones, HistNumDen, HistRamoFila, HistRamos,
+  HistSiguieron, HistTiempoFila, HistTrayectoria,
 } from "./neural";
 import { HISTORICO_TEXTOS as TX, llenar } from "./neuralLenguaSimple";
 
@@ -112,14 +113,83 @@ export function retencionPorTramo(t?: HistTrayectoria | null, s?: HistSiguieron 
   return tramos.sort((a, b) => a.desde - b.desde);
 }
 
+/** Primera generación de la serie continua de la retención (la de la sección 1 del histórico). */
+export const PRIMERA_GENERACION_RETENCION = 2015;
+/** Generaciones de la pandemia (docencia remota): se dibujan como banda, no como hueco. */
+export const GENERACIONES_PANDEMIA: readonly [number, number] = [2020, 2021];
+
+/** La serie continua de retención de 1.er año por generación desde 2015: Neural (`siguieron_2do_anio`) y SIES (`retencion_oficial`), una sola fuente por cifra.
+ *  Se omiten las generaciones cuyo segundo año aún no se observa. Vacía si el documento no trae `generaciones` (documento antiguo). */
+export function retencionDesdeGeneraciones(g?: HistGeneraciones | null): HistCuadreCohorte[] {
+  return (g?.filas ?? []).flatMap((f) => (f.cohorte >= PRIMERA_GENERACION_RETENCION && f.siguieron_2do_anio
+    ? [{ cohorte: f.cohorte, neural: f.siguieron_2do_anio, oficial: f.retencion_oficial ?? null }] : []));
+}
+
+/** La generación más reciente con cifra de Neural y de SIES (denominadores mayores que 0), o `null`. */
+export function ultimaConAmbas(serie: readonly HistCuadreCohorte[]): HistCuadreCohorte | null {
+  const ok = serie.filter((p) => p.neural.denominador > 0 && p.oficial != null && p.oficial.denominador > 0);
+  return ok.length > 0 ? ok.reduce((a, b) => (b.cohorte > a.cohorte ? b : a)) : null;
+}
+
 /** La proporción de un numerador sobre su denominador (de 0 a 1); 0 de 0 es 0, nunca NaN. */
 export function pctDe(n: HistNumDen): number {
   return n.denominador > 0 ? n.numerador / n.denominador : 0;
 }
 
-/** El nombre de cada programa por su código: el programa solo, o con « · sede» cuando otra fila comparte el mismo nombre de programa. */
+/** El nombre de cada programa por su código: el programa solo, o con « · sede» siempre que la fila trae la sede (varios programas comparten nombre en sedes distintas). */
 export function nombresConSede(filas: readonly HistTiempoFila[]): Map<string, string> {
-  const repetidos = new Map<string, number>();
-  for (const f of filas) repetidos.set(f.programa, (repetidos.get(f.programa) ?? 0) + 1);
-  return new Map(filas.map((f) => [f.cod_programa, (repetidos.get(f.programa) ?? 0) > 1 && f.sede ? `${f.programa} · ${f.sede}` : f.programa]));
+  return new Map(filas.map((f) => [f.cod_programa, f.sede ? `${f.programa} · ${f.sede}` : f.programa]));
+}
+
+
+/** Inscripciones evaluadas que hacen falta para que un ramo entre al orden por porcentaje (el mismo número que publica el documento). */
+export const MIN_INTENTOS_TASA = 100;
+
+/** El titular de «¿Cuál es el ramo más reprobado?»: el ramo con MÁS reprobaciones y, aparte, el de mayor porcentaje entre los que tienen al menos `minimo` inscripciones
+ *  evaluadas (nunca uno con menos, aunque un documento antiguo lo traiga primero). `null` sin ramos. */
+export function ramoMasReprobado(b: HistRamos | null | undefined): { masReprobaciones: HistRamoFila; mayorPorcentaje: HistRamoFila | null; minimo: number } | null {
+  const masReprobaciones = b?.por_volumen?.[0];
+  if (!b || !masReprobaciones) return null;
+  const minimo = b.minimo_intentos ?? MIN_INTENTOS_TASA;
+  const mayorPorcentaje = [...(b.por_tasa ?? [])].filter((f) => f.intentos >= minimo).sort((x, y) => y.tasa - x.tasa || y.intentos - x.intentos)[0] ?? null;
+  return { masReprobaciones, mayorPorcentaje, minimo };
+}
+
+/** La brecha general de un período: lo esperado y lo observado de TODOS los ramos (no solo los listados), y si el modelo subestima la reprobación. `null` sin inscripciones. */
+export function brechaGeneral(t: HistEsperadoTotal | null | undefined): { pctObservado: number; pctEsperado: number; intentos: number; subestima: boolean } | null {
+  if (!t || t.intentos <= 0) return null;
+  return { pctObservado: t.observados / t.intentos, pctEsperado: t.esperados / t.intentos, intentos: t.intentos, subestima: t.observados > t.esperados };
+}
+
+
+/** Por qué Neural y SIES difieren en la retención del 1.er año, con las partes del propio cuadre: los ingresos que Neural cuenta de más (reingresos a otra carrera de la UCN y otras
+ *  diferencias de registro) y cuántos de ellos siguieron matriculados. `null` sin cifra oficial o si Neural no cuenta más ingresos que SIES. Sin las partes, solo dice que las definiciones difieren. */
+export function explicacionBrecha(c: HistCuadre | null | undefined): string | null {
+  const o = c?.oficial, n = c?.neural;
+  if (!c || !o || !n || o.denominador == null || n.denominador == null || n.denominador <= o.denominador) return null;
+  const T = TX.secciones.cuadre.brecha;
+  const mas = n.denominador - o.denominador;
+  const parte = (concepto: string) => Math.abs((c.diferencia ?? []).find((d) => d.concepto === concepto)?.n ?? 0);
+  const rein = parte("reingreso_otra_carrera");
+  const otras = parte("otra_diferencia");
+  const extraNum = (n.numerador ?? 0) - (o.numerador ?? 0);
+  const siguieron = o.numerador != null && n.numerador != null && extraNum >= 0 && extraNum <= mas
+    ? ` ${llenar(T.siguieron, { a: entero(extraNum), n: entero(mas), pct: pct(extraNum / mas) })}` : "";
+  const cuerpo = rein > 0
+    ? llenar(T.partes, { mas: entero(mas), rein: entero(rein), otras: entero(otras) })
+    : llenar(T.sinPartes, { mas: entero(mas) });
+  return `${cuerpo}${siguieron}`;
+}
+
+/** Lo que se informa junto a la cifra de eliminados académicos de un año, sin entrar en su porcentaje: cuántos de ellos volvieron a matricularse el año siguiente, los
+ *  cierres administrativos (no inscribe, egresado sin titularse) y las personas con otra causa. Cada línea solo aparece si hay dato (nunca un 0 inventado). */
+export function lineasAparteAnio(f: HistEliminadoAnio): string[] {
+  const t = TX.eliminados;
+  const lineas: string[] = [];
+  if (f.volvieron != null && f.eliminados > 0) {
+    lineas.push(llenar(t.volvieron, { n: entero(f.volvieron), pct: pct(f.volvieron / f.eliminados, 1), siguiente: String(f.anio + 1) }));
+  }
+  if ((f.administrativos ?? 0) > 0) lineas.push(llenar(t.aparte, { n: entero(f.administrativos), anio: String(f.anio) }));
+  if ((f.otras ?? 0) > 0) lineas.push(llenar(t.aparteOtras, { n: entero(f.otras) }));
+  return lineas;
 }
