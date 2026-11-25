@@ -64,17 +64,22 @@ def predecir(model: RedGRU, c: Conjunto, device, lote: int = 4096) -> np.ndarray
     return np.concatenate(out).astype("float64")
 
 
-def entrenar(train: Conjunto, valid: Conjunto, cardinalidades: Sequence[int], seed: int, device=None) -> Dict:
-    """Train one seed. Returns the model, the best epoch, valid AP, time and peak GPU memory (MB)."""
+def entrenar(train: Conjunto, valid: Conjunto, cardinalidades: Sequence[int], seed: int, device=None,
+             hidden: Optional[int] = None, dropout: Optional[float] = None, pos_weight: Optional[float] = None) -> Dict:
+    """Train one seed. Returns the model, the best epoch, valid AP, time and peak GPU memory (MB).
+
+    ``hidden`` / ``dropout`` / ``pos_weight`` are the tuning knobs (evaluation/ajuste_hiperparametros.py); left as ``None`` the model is
+    exactly the kept one (``HIDDEN``, dropout 0.2, unweighted loss). Early stopping stays on the VALIDATION AP."""
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(seed)
     np.random.seed(seed)
     if device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(device)
         torch.cuda.manual_seed_all(seed)
-    model = RedGRU(train.seq.shape[2], train.num.shape[1], cardinalidades).to(device)
+    kw = {**({} if hidden is None else {"hidden": int(hidden)}), **({} if dropout is None else {"dropout": float(dropout)})}
+    model = RedGRU(train.seq.shape[2], train.num.shape[1], cardinalidades, **kw).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WD)
-    loss_fn = nn.BCEWithLogitsLoss()
+    loss_fn = nn.BCEWithLogitsLoss() if pos_weight is None else nn.BCEWithLogitsLoss(pos_weight=torch.tensor(float(pos_weight), device=device))
     seq, num, cats = _tensores(train, device)
     y = torch.as_tensor(train.y.astype("float32"), device=device)
     gen = torch.Generator(device="cpu").manual_seed(seed)

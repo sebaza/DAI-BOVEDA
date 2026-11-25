@@ -103,8 +103,11 @@ def _nll_valid(model, c: ConjuntoT3, device) -> float:
     return total / len(num)
 
 
-def entrenar(train: ConjuntoT3, valid: ConjuntoT3, cardinalidades: Sequence[int], U: int, seed: int, device=None) -> Dict:
-    """Train one seed. Returns the model, the best epoch, valid NLL, time and peak GPU memory (MB)."""
+def entrenar(train: ConjuntoT3, valid: ConjuntoT3, cardinalidades: Sequence[int], U: int, seed: int, device=None,
+             gru_hidden: Optional[int] = None, dropout: Optional[float] = None) -> Dict:
+    """Train one seed. Returns the model, the best epoch, valid NLL, time and peak GPU memory (MB).
+
+    ``gru_hidden`` / ``dropout`` are the tuning knobs (evaluation/ajuste_hiperparametros.py); ``None`` keeps the kept model."""
     device = device or torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -112,7 +115,8 @@ def entrenar(train: ConjuntoT3, valid: ConjuntoT3, cardinalidades: Sequence[int]
         torch.cuda.reset_peak_memory_stats(device)
         torch.cuda.manual_seed_all(seed)
     d_seq = None if train.seq is None else train.seq.shape[2]
-    model = RedRiesgos(train.num.shape[1], cardinalidades, U, d_seq).to(device)
+    kw = {**({} if gru_hidden is None else {"gru_hidden": int(gru_hidden)}), **({} if dropout is None else {"dropout": float(dropout)})}
+    model = RedRiesgos(train.num.shape[1], cardinalidades, U, d_seq, **kw).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=LR, weight_decay=WD)
     num, cats, seq, u, causa = _tensores(train, device)
     gen = torch.Generator(device="cpu").manual_seed(seed)
