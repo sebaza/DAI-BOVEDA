@@ -597,6 +597,7 @@ export const HISTORICO_TEXTOS = {
     definicion:
       "Cuenta, por año calendario, a las personas de pregrado que tuvieron su primera eliminación académica ese año (tercera oportunidad, segunda oportunidad, falta de avance o varias causas académicas a la vez). Cada persona cuenta una sola vez en toda la serie, en el año de su primera eliminación académica. Los cierres administrativos (no inscribe asignaturas, egresado sin titularse) se informan aparte y no entran en el porcentaje. El porcentaje divide por las personas matriculadas ese año en algún semestre regular, más quienes fueron eliminadas. Las barras reparten las eliminaciones académicas del año del resumen según la causa del reglamento, y suman su total. No hay un indicador oficial de eliminados: la cifra oficial que se compara es la matrícula de pregrado.",
     claveAnio: "personas de pregrado con su primera eliminación académica en {anio}",
+    notaParcial: "{anio}: solo está cerrado el 1.er semestre. Se muestran sus personas eliminadas ({eliminados}) y matriculadas ({matriculados}), pero no se calcula tasa ni se compara con los años completos.",
     volvieron: "De ellas, {n} ({pct}) volvieron a matricularse en {siguiente}.",
     aparte: "Aparte, {n} personas tuvieron un cierre administrativo en {anio} (no inscribe asignaturas o egresado sin titularse); no cuentan en el porcentaje.",
     aparteOtras: "Además, {n} quedaron con otra causa que no es académica ni administrativa.",
@@ -767,7 +768,9 @@ export const HISTORICO_TEXTOS = {
         dejaron_ucn: "Dejaron la UCN",
         eliminados: "Fueron eliminados",
         sin_informacion: "Sin información",
-        sin_cierre: "Sin cierre (generaciones en curso)",
+        matriculado_en_plazo: "Matriculado, dentro del plazo",
+        matriculado_sobre_plazo: "Matriculado, superó el plazo de titulación",
+        sin_matricula_actual: "Sin matrícula en 2026-1",
       } as Record<string, string>,
       definicion:
         "Cada ingreso a una carrera de las generaciones con {anios} años de seguimiento completo cuenta una vez, y se mira dónde quedó al cierre de ese período. El embudo, los semestres en que se pierden y el tiempo de egreso se calculan sobre exactamente los mismos ingresos. Un cambio de carrera es una salida de la carrera de origen, pero no de la UCN. " + FRASE_ELIMINADOS + "",
@@ -1083,9 +1086,15 @@ export const GENERACION_TEXTOS = {
     dejaron_ucn: "Dejaron la UCN",
     eliminados: "Fueron eliminados",
     sin_informacion: "Sin información",
-    sin_cierre: "Sin salida, egreso ni cambio registrados hasta ahora",
+    matriculado_en_plazo: "Matriculado, dentro del plazo",
+    matriculado_sobre_plazo: "Matriculado, superó el plazo de titulación",
+    sin_matricula_actual: "Sin matrícula en 2026-1",
   } as Record<string, string>,
-  sinCierreAyuda: "«Sin cierre» no significa «siguen matriculados»: es quien aún no tiene una salida, un egreso ni un cambio registrado.",
+  partesAyuda: {
+    matriculado_en_plazo: "Tiene matrícula en 2026-1 y lleva, desde su ingreso, no más semestres regulares que la duración de su carrera más 2.",
+    matriculado_sobre_plazo: "Tiene matrícula en 2026-1, pero lleva más semestres regulares desde su ingreso que la duración de su carrera más 2.",
+    sin_matricula_actual: "No tiene matrícula en 2026-1 ni un egreso, una salida o un cambio registrados: son interrupciones y ausencias que aún no se cuentan como salida.",
+  } as Record<string, string>,
   preguntasTitulo: "Las 6 preguntas del modelo para esta generación",
   columnas: { pregunta: "Pregunta", paso: "Lo que pasó", espera: "Lo que se espera" },
   filas: {
@@ -1135,7 +1144,7 @@ export const GENERACION_TEXTOS = {
   todasDescripcion: "Una fila por generación de ingreso, de la más reciente a la más antigua.",
   tabla: {
     generacion: "Generación", ingresos: "Ingresos", estado: "Estado", egresaron: "Egresaron en {anios} años (o hasta ahora)",
-    cambiaron: "Cambiaron de carrera", dejaron: "Dejaron la UCN", eliminados: "Eliminados", sinCierre: "Siguen matriculados (cerradas) o sin salida aún (en curso)",
+    cambiaron: "Cambiaron de carrera", dejaron: "Dejaron la UCN", eliminados: "Eliminados", sinCierre: "Siguen matriculados",
     segundoAnio: "Siguieron al 2.º año", reprobacion: "Ramos reprobados 1.er año", proyeccion: "Proyección",
   },
   tablaSinRegistro: "Sin registro (pandemia)",
@@ -1146,6 +1155,7 @@ export const GENERACION_TEXTOS = {
   conProyeccion: "con proyección",
   sinProyeccionMarca: "—",
   sinInfoSufijo: "(+{k} sin información)",
+  sinMatriculaSufijo: "(+{k} sin matrícula en 2026-1)",
   notaTabla: "«Cerrada»: 7 años de seguimiento; «en curso»: aún no los cumple. En una generación cerrada la columna muestra a quienes siguen matriculados; en una en curso, a quienes aún no tienen salida, egreso ni cambio registrados (no es lo mismo).",
   curvaGeneracion: "Se elige arriba, en «Resumen de la generación».",
   eliminacionVentanaSinCorte: "en los dos semestres siguientes al corte",
@@ -1256,7 +1266,7 @@ export const PASO_ESPERA_TEXTOS = {
   trayectoriaGraficoAria: "Barras apiladas al 100 %, una por generación de ingreso: egresados, siguen matriculados, cambio de programa, dejaron la UCN y eliminados.",
   trayectoriaTablaN: "Ingresos",
   trayectoriaGeneracion: "Generación",
-  trayectoriaEnCursoNota: "Las generaciones «en curso» muestran lo observado hasta {corte}: «sin cierre» es quien aún no tiene una salida, un egreso ni un cambio registrados, no quien sigue matriculado. No se proyecta nada para lo que aún no pasó.",
+  trayectoriaEnCursoNota: "Las generaciones «en curso» muestran lo observado hasta {corte}. Quien aún no tiene egreso, salida ni cambio registrados se reparte según su matrícula en 2026-1 y su plazo de titulación. No se proyecta nada para lo que aún no pasó.",
   // Modelos
   reentrenamientoTitulo: "Antes y después del reentrenamiento",
   reentrenamientoSub: "La misma métrica de cada tarea con el modelo anterior y con el reentrenado, con su intervalo del 95 %.",

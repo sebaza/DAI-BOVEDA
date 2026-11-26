@@ -6,6 +6,7 @@
 import type { ReactNode, RefObject } from "react";
 
 import type { HistCuadre, HistCuadreCohorte, HistEmbudo, HistTrayectoria, HistoricoVista } from "../lib/neural";
+import { etiquetaAnio } from "../lib/neuralAnioParcial";
 import { opcionRetencionCohortes, opcionTasaEliminacion } from "../lib/neuralGraficosHistorico";
 import { GENERACIONES_PANDEMIA, explicacionBrecha, partesEmbudo, pctDe, resumenAnio, retencionDesdeGeneraciones, retencionPorTramo, ultimaConAmbas, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
 import { HISTORICO_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
@@ -258,7 +259,7 @@ export function PortadaHistorico({ d, esUcn, onIr }: { d: HistoricoVista; esUcn:
   const graficoAnio = e && anio && anio.pct != null ? opcionTasaEliminacion(filasAnio, e.anio_reglamento, false, anio.anio) : null;
   const datosAnio: DatosGrafico = {
     columnas: ["Año", "Eliminados", "Matriculados", "% eliminado"],
-    filas: filasAnio.map((f) => [f.anio, f.eliminados, f.matriculados ?? null, f.pct == null ? "—" : pct(f.pct, 1)]),
+    filas: filasAnio.map((f) => [etiquetaAnio(f.anio, f.parcial), f.eliminados, f.matriculados ?? null, f.pct == null ? "—" : pct(f.pct, 1)]),
   };
 
   const a = d.alcance;

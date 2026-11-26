@@ -6,7 +6,7 @@ import { esc } from "./neuralGraficos";
 import { etiquetaGeneracion, notaObservacionGeneracion, partesGeneraciones, type ParteGeneracion } from "./neuralGeneraciones";
 import { HISTORICO_TEXTOS, PASO_ESPERA_TEXTOS as TX, llenar } from "./neuralLenguaSimple";
 import { PALETA } from "./paleta";
-import { CATEGORICO, COLORES_EMBUDO, COLOR_NEURAL } from "./paletaHistorico";
+import { CATEGORICO, COLOR_NEURAL, colorParteGeneracion } from "./paletaHistorico";
 
 type Opcion = { option: Record<string, unknown>; alto: number };
 
@@ -21,11 +21,11 @@ export const COLOR_ESPERADO: string = CATEGORICO[3];
 export const COLOR_PASO: string = COLOR_NEURAL;
 export const COLOR_HABITUAL: string = PALETA.fg;
 
-/** Color de una parte: las del embudo usan el de la portada; «sin cierre» (generaciones en curso) y «sin información» van en el neutro. */
-const colorParte = (k: ParteGeneracion): string => (k === "sin_cierre" || k === "sin_informacion" ? PALETA.neutro : COLORES_EMBUDO[k]);
+/** Color de una parte: las del embudo usan el de la portada; las tres de quien aún no tiene egreso, salida ni cambio (generaciones en curso) y «sin información» van en neutros. */
+const colorParte = (k: ParteGeneracion): string => colorParteGeneracion(k);
 
 /** Una barra apilada al 100 % por generación de ingreso (de la más antigua a la más nueva), con las mismas partes, colores y orden que la barra del embudo de la portada.
- *  Entran todas las generaciones: la que sigue en curso lleva «(en curso)» y muestra lo observado hasta el corte, con «sin cierre» para lo que aún no tiene salida, egreso ni cambio (no se
+ *  Entran todas las generaciones: la que sigue en curso lleva «(en curso)» y muestra lo observado hasta el corte, con tres partes para lo que aún no tiene salida, egreso ni cambio: matriculado dentro del plazo, sobre el plazo y sin matrícula (no se
  *  extrapola ni se rellena con ceros). Solo se dibujan (y entran a la leyenda) las partes que alguna generación tiene. */
 export function opcionGeneracionesApiladas(filas: readonly HistGeneracionFila[]): Opcion {
   const x = HISTORICO_TEXTOS.secciones.trayectoria;

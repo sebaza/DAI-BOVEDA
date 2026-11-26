@@ -22,8 +22,9 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import pandas as pd
 
-from evaluation.vista_historica import (GRUPOS_ACADEMICOS, GRUPOS_ADMINISTRATIVOS, GRUPOS_CAUSAL, HORIZONTE_SEM, PERIODO_CAUSAL_DESDE,
-                                        PERIODO_TOTALES_HASTA, causales_de, con_clase, grupo_causal)
+from evaluation.vista_historica import (GRUPOS_ACADEMICOS, GRUPOS_ADMINISTRATIVOS, GRUPOS_CAUSAL, HORIZONTE_SEM, PERIODO_ANUAL_HASTA,
+                                        PERIODO_CAUSAL_DESDE, PERIODO_TOTALES_HASTA, anio_parcial, causales_de, con_clase, grupo_causal,
+                                        periodos_cerrados_anio)
 
 REGLA_DURACION = ("Duración nominal = mayor semestre de la malla de cada generación; se cuentan los egresos dentro de los 7 años desde "
                   "el ingreso. «A tiempo» = egreso dentro de la duración; «+1» y «+2» = hasta 2 y 4 semestres más; los tramos que no caben "
@@ -58,7 +59,7 @@ def una_por_persona_anio(causas: pd.DataFrame) -> pd.DataFrame:
     last one of the year, with its ``anio``. A person eliminated twice in one year (two episodes or two programs) counts once. Compute
     it ONCE over the whole undergraduate frame and filter afterwards, so the rows of the programs add up to their faculty and the
     faculties to the UCN. The person is ``persona_key`` (frames only, never published); without it the episode stands in."""
-    d = causas.loc[(causas["periodo"] >= PERIODO_CAUSAL_DESDE) & (causas["periodo"] <= PERIODO_TOTALES_HASTA)]
+    d = causas.loc[(causas["periodo"] >= PERIODO_CAUSAL_DESDE) & (causas["periodo"] <= PERIODO_ANUAL_HASTA)]
     persona = d["persona_key"] if "persona_key" in d else d["episodio_id"]
     d = d.assign(anio=d["periodo"].str[:4].astype(int), _persona=persona.to_numpy())
     d = d.sort_values("periodo", kind="stable").drop_duplicates(["_persona", "anio"], keep="last")
@@ -88,7 +89,7 @@ def cierres_por_anio(historia: pd.DataFrame, primeras: pd.DataFrame) -> pd.DataF
     ``(person, year, tipo)`` (``tipo`` is ``administrativo`` or ``otras``; the last event of the year decides the ``grupo``), WITHOUT
     the persons who are in the academic numerator of that year (``primeras``): a figure apart, never a rate. Computed once over the whole
     undergraduate frame and filtered afterwards, so programs add up to their faculty and faculties to the UCN."""
-    d = historia.loc[(historia["periodo"] >= PERIODO_CAUSAL_DESDE) & (historia["periodo"] <= PERIODO_TOTALES_HASTA)]
+    d = historia.loc[(historia["periodo"] >= PERIODO_CAUSAL_DESDE) & (historia["periodo"] <= PERIODO_ANUAL_HASTA)]
     d = d.assign(grupo=d["cod_causal"].map(grupo_causal))
     d = d.loc[d["grupo"].isin(GRUPOS_ADMINISTRATIVOS + ("otras",))]
     d = d.assign(persona_key=_persona(d).to_numpy(), anio=d["periodo"].str[:4].astype(int),
@@ -121,17 +122,22 @@ def bloque_causales_programa(primeras: pd.DataFrame, cierres: pd.DataFrame, por:
     makes each row a faculty. ``None`` when the filter has no academic elimination in the window.
 
     ``primeras``: ``primera_academica`` of this filter (``anio``, ``grupo``, ``cod_programa``, ``programa``, ``facultad``); only the years of
-    the window ``PERIODO_CAUSAL_DESDE`` .. ``PERIODO_TOTALES_HASTA`` count. ``cierres``: ``cierres_por_anio`` of the filter. In every row
+    the window ``PERIODO_CAUSAL_DESDE`` .. ``PERIODO_ANUAL_HASTA`` count (the last year, 2026, is partial: its ``anios`` entry carries
+    ``parcial`` and ``periodos_cerrados`` and is left out of the whole-period ``filas``). ``cierres``: ``cierres_por_anio`` of the filter. In every row
     ``causales`` are the academic groups (they add up to ``total``) and ``aparte`` the administrative closures and ``otras`` of the persons
     who are not in that year's academic total; ``filas`` adds the years of the window (a person apart may repeat in different years)."""
-    desde, hasta = int(PERIODO_CAUSAL_DESDE[:4]), int(PERIODO_TOTALES_HASTA[:4])
-    d = primeras.loc[(primeras["periodo"] >= PERIODO_CAUSAL_DESDE) & (primeras["periodo"] <= PERIODO_TOTALES_HASTA)] if len(primeras) else primeras
+    desde, hasta = int(PERIODO_CAUSAL_DESDE[:4]), int(PERIODO_ANUAL_HASTA[:4])
+    d = primeras.loc[(primeras["periodo"] >= PERIODO_CAUSAL_DESDE) & (primeras["periodo"] <= PERIODO_ANUAL_HASTA)] if len(primeras) else primeras
     if d.empty:
         return None
     c = cierres.loc[(cierres["anio"] >= desde) & (cierres["anio"] <= hasta)] if len(cierres) else cierres
-    anios = [{"anio": int(a), "total": int(len(g)), "filas": _filas_causales(g, c.loc[c["anio"] == a] if len(c) else c, por)}
+    anios = [{"anio": int(a), "total": int(len(g)), "parcial": anio_parcial(int(a)), "periodos_cerrados": periodos_cerrados_anio(int(a)),
+              "filas": _filas_causales(g, c.loc[c["anio"] == a] if len(c) else c, por)}
              for a, g in d.groupby("anio", sort=True)]
-    return {"desde": PERIODO_CAUSAL_DESDE, "hasta": PERIODO_TOTALES_HASTA, "nivel": por, "filas": _filas_causales(d, c, por), "anios": anios}
+    # the whole-period rows (``filas``) cover the FULL years only: a partial year is never added into a period total
+    completos = d.loc[~d["anio"].map(anio_parcial)]
+    cc = c.loc[~c["anio"].map(anio_parcial)] if len(c) else c
+    return {"desde": PERIODO_CAUSAL_DESDE, "hasta": PERIODO_TOTALES_HASTA, "nivel": por, "filas": _filas_causales(completos, cc, por), "anios": anios}
 
 
 def _pct_acumulado(egr: int, n: int) -> Optional[float]:

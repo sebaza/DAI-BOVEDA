@@ -346,7 +346,7 @@ GENERACIONES_UCN = {"horizonte_sem": 14, "corte": "202520", "filas": [
      "resultado": {"egresados": 20, "matriculados": 5, "cambio_programa": 4, "dejaron_ucn": 6, "eliminados": 4, "sin_informacion": 1},
      "siguieron_2do_anio": {"numerador": 35, "denominador": 40}},
     {"cohorte": 2024, "n": 6, "pocos_casos": True, "estado": "en_curso", "semestres_observados": 1,
-     "resultado": {"egresados": 0, "cambio_programa": 1, "dejaron_ucn": 0, "eliminados": 0, "sin_cierre": 5}, "siguieron_2do_anio": None}]}
+     "resultado": {"egresados": 0, "cambio_programa": 1, "dejaron_ucn": 0, "eliminados": 0, "matriculado_en_plazo": 2, "matriculado_sobre_plazo": 1, "sin_matricula_actual": 2}, "siguieron_2do_anio": None}]}
 
 META_HISTORICO = {"version": 1, "modelo_t1": "cb_acad", "modelo_t5": "gru_adm", "programas": PROGRAMAS, "horizonte_sem": 14,
                   "filtros": ["Toda la UCN", "Facultad A", "Facultad Chica"], "periodo_causales_desde": "201610",

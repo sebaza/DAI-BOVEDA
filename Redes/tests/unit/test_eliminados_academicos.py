@@ -67,8 +67,8 @@ def test_cierres_administrativos_y_otras_una_por_persona_anio_sin_los_del_numera
 
 
 def test_cierres_respetan_la_ventana_publicada():
-    h = _h([("a", "P1", "201510", "0D"), ("b", "P1", "202610", "0D"), ("c", "P1", "202510", "0D")])
-    assert list(VE.cierres_por_anio(h, VE.primera_academica(h))["persona_key"]) == ["c"]
+    h = _h([("a", "P1", "201510", "0D"), ("b", "P1", "202610", "0D"), ("c", "P1", "202510", "0D"), ("z", "P1", "202620", "0D")])
+    assert list(VE.cierres_por_anio(h, VE.primera_academica(h))["persona_key"]) == ["c", "b"]      # 2026-1 is in; 202620 (in progress) never
 
 
 # ------------------------------------------------------------------------------------------------------ yearly block

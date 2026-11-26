@@ -414,10 +414,12 @@ export interface HistPrimerAnio {
 export interface HistTrayectoria extends ConModelo {
   horizonte_sem: number; cohortes: number[]; n: number; pocos_casos: boolean; embudo: HistEmbudo; primer_anio: HistPrimerAnio; cuadre?: HistCuadre[];
 }
-/** Resultado de una generación. Cerrada: las seis partes del embudo (con `matriculados` y `sin_informacion`). En curso: sin esas dos, con `sin_cierre`. Suman `HistGeneracionFila.n`. */
+/** Resultado de una generación. Cerrada: las seis partes del embudo (con `matriculados` y `sin_informacion`). En curso: sin esas dos, con las tres partes de quien aún no tiene egreso, salida ni cambio:
+ *  matriculado dentro del plazo, matriculado sobre el plazo de titulación y sin matrícula en el corte. Suman `HistGeneracionFila.n`. */
 export interface HistGeneracionResultado {
   egresados: number; cambio_programa: number; dejaron_ucn: number; eliminados: number;
-  matriculados?: number | null; sin_informacion?: number | null; sin_cierre?: number | null;
+  matriculados?: number | null; sin_informacion?: number | null;
+  matriculado_en_plazo?: number | null; matriculado_sobre_plazo?: number | null; sin_matricula_actual?: number | null;
 }
 /** Una cohorte de ingreso de un filtro. `pocos_casos` es una marca, nunca un filtro; `siguieron_2do_anio` es nulo mientras no se observe su segundo año. */
 export interface HistGeneracionFila {
@@ -492,12 +494,14 @@ export interface HistEliminadoAnio {
   volvieron?: number | null;
   /** Personas con cierre administrativo (no inscribe, egresado sin titularse) o con otra causa ese año, aparte del porcentaje. */
   administrativos?: number; administrativos_causales?: HistCausalPrograma[]; otras?: number;
+  /** Año con solo parte de sus semestres cerrados (2026: el 1.er): trae sus conteos, sin tasa (`pct` nulo) ni comparación con años completos. */
+  parcial?: boolean; periodos_cerrados?: string[]; sin_tasa?: string | null;
 }
 export interface HistEliminados extends ConModelo {
   anios: HistAnio[]; anio_reglamento: number;
   por_anio?: HistEliminadoAnio[]; anio_resumen?: number | null;
   /** Total de eliminados de pregrado por año calendario (todas las cohortes). */
-  totales: { anio: number; eliminados: number }[];
+  totales: { anio: number; eliminados: number; parcial?: boolean }[];
   clave: { anio: number; eliminados: number } | null;
   causales: { total: number; filas: HistCausal[] } | null;
 }
@@ -528,7 +532,7 @@ export interface HistSemestreMallaFila { semestre: number; intentos: number; rep
 export interface HistSemestreMalla extends ConModelo { filas: HistSemestreMallaFila[] }
 export interface HistCausalPrograma { grupo: string; etiqueta: string; n: number }
 export interface HistProgramaCausales { cod_programa: string | null; programa: string; total: number; pocos_casos: boolean; causales: HistCausalPrograma[] | null; aparte?: HistCausalPrograma[] | null }
-export interface HistCausalesAnio { anio: number; total: number; filas: HistProgramaCausales[] }
+export interface HistCausalesAnio { anio: number; total: number; filas: HistProgramaCausales[]; parcial?: boolean; periodos_cerrados?: string[] }
 export interface HistCausalesPrograma extends ConModelo { desde: string; hasta: string; nivel: string; filas: HistProgramaCausales[]; anios?: HistCausalesAnio[] }
 export type TramoTiempo = "a_tiempo" | "mas_1" | "mas_2";
 export interface HistTiempoFila {

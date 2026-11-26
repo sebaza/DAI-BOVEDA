@@ -4,8 +4,11 @@ import type { HistGeneracionFila, HistGeneracionResultado } from "./neural";
 
 export type ParteGeneracion = keyof HistGeneracionResultado;
 
-/** Orden de las partes de una barra: primero lo que ya cerró, al final «sin cierre» (solo en las generaciones en curso). */
-export const ORDEN_PARTES: readonly ParteGeneracion[] = ["egresados", "matriculados", "cambio_programa", "dejaron_ucn", "eliminados", "sin_informacion", "sin_cierre"];
+/** Orden de las partes de una barra: primero lo que ya cerró, al final las tres de quien aún no tiene egreso, salida ni cambio (solo en las generaciones en curso): matriculado dentro del plazo, sobre el plazo y sin matrícula. */
+export const ORDEN_PARTES: readonly ParteGeneracion[] = [
+  "egresados", "matriculados", "cambio_programa", "dejaron_ucn", "eliminados", "sin_informacion",
+  "matriculado_en_plazo", "matriculado_sobre_plazo", "sin_matricula_actual",
+];
 
 /** Todas las generaciones con ingresos, de la más antigua a la más nueva; no se descarta ninguna por tener poco seguimiento. */
 export function filasTrayectoriaGeneraciones(filas: readonly HistGeneracionFila[]): HistGeneracionFila[] {

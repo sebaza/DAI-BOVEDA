@@ -12,7 +12,7 @@ const cerrada = (cohorte: number): HistGeneracionFila => ({
 });
 const enCurso = (cohorte: number, sem: number): HistGeneracionFila => ({
   cohorte, n: 200, pocos_casos: false, estado: "en_curso", semestres_observados: sem,
-  resultado: { egresados: 3, cambio_programa: 10, dejaron_ucn: 30, eliminados: 20, sin_cierre: 137 }, siguieron_2do_anio: null,
+  resultado: { egresados: 3, cambio_programa: 10, dejaron_ucn: 30, eliminados: 20, matriculado_en_plazo: 100, matriculado_sobre_plazo: 7, sin_matricula_actual: 30 }, siguieron_2do_anio: null,
 });
 
 describe("trayectoria de todas las generaciones", () => {
@@ -27,9 +27,9 @@ describe("trayectoria de todas las generaciones", () => {
     assert.equal(etiquetaGeneracion(cerrada(2019)), "2019");
     assert.equal(etiquetaGeneracion(enCurso(2022, 8)), "2022 (en curso)");
   });
-  it("las partes dibujadas son las que alguna generación tiene, con «sin cierre» al final", () => {
+  it("las partes dibujadas son las que alguna generación tiene, con las tres de quien aún no cierra al final", () => {
     assert.deepEqual(partesGeneraciones([cerrada(2019)]), ["egresados", "matriculados", "cambio_programa", "dejaron_ucn", "eliminados"]);
-    assert.deepEqual(partesGeneraciones([cerrada(2019), enCurso(2022, 8)]), ["egresados", "matriculados", "cambio_programa", "dejaron_ucn", "eliminados", "sin_cierre"]);
+    assert.deepEqual(partesGeneraciones([cerrada(2019), enCurso(2022, 8)]), ["egresados", "matriculados", "cambio_programa", "dejaron_ucn", "eliminados", "matriculado_en_plazo", "matriculado_sobre_plazo", "sin_matricula_actual"]);
   });
   it("dice hasta dónde llega la observación de una generación en curso, sin extrapolar", () => {
     assert.match(notaObservacionGeneracion(enCurso(2022, 8)) ?? "", /8 semestres/);

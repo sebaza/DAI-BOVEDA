@@ -13,6 +13,7 @@ import {
   opcionSemestres, opcionTasaEliminacion, ordenarCausales,
 } from "../lib/neuralGraficosHistorico";
 import { COLORES_SEMESTRES } from "../lib/paletaHistorico";
+import { anioParcialDe, etiquetaAnio, rangoAnios, tasaDelAnio } from "../lib/neuralAnioParcial";
 import { lineasAparteAnio, resumenAnio, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
 import { HISTORICO_TEXTOS as TX, llenar, periodoLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
@@ -108,7 +109,7 @@ function BloquesDeLaSeccion({ d, seccion }: { d: HistoricoVista; seccion: Seccio
       {seccion === "anio" ? (
         <>
           <ResumenAnio e={d.eliminados} esUcn={esUcn} />
-          <BloqueEliminadosAnio b={d.eliminados} anios={d.cohortes.eliminados ? `${d.cohortes.eliminados[0]} a ${d.cohortes.eliminados[1]}` : "—"} causalesDesde={d.periodo_causales_desde} />
+          <BloqueEliminadosAnio b={d.eliminados} anios={rangoAnios(d.cohortes.eliminados, anioParcialDe(d.eliminados?.por_anio))} causalesDesde={d.periodo_causales_desde} />
           <BloqueCausalesPrograma n={2} b={d.causales_programa} anio={anioResumen ?? undefined} />
         </>
       ) : null}
@@ -278,6 +279,7 @@ function ContenidoEliminadosAnio({ b, causalesDesde }: { b: HistEliminados; caus
   const t = TX.eliminados;
   const fila = resumenAnio(b);
   const porAnio = b.por_anio && b.por_anio.length > 0 ? b.por_anio : null;
+  const parcial = porAnio?.find((a) => a.parcial) ?? null;
   // El gráfico principal es la tasa (eliminados ÷ matriculados); los conteos van en el tooltip y en «Ver los datos». Sin años con porcentaje (documento antiguo) no hay gráfico.
   const tasa = porAnio && porAnio.some((a) => a.pct != null) ? opcionTasaEliminacion(porAnio, b.anio_reglamento, true, b.anio_resumen ?? null) : null;
   // Las causas del año del resumen suman su total de eliminados; sin ellas (documento antiguo) se muestran las de todo el período, como antes.
@@ -291,7 +293,7 @@ function ContenidoEliminadosAnio({ b, causalesDesde }: { b: HistEliminados; caus
   const datosTasa: DatosGrafico | undefined = porAnio
     ? {
       columnas: ["Año", "Tasa de eliminación", "Personas eliminadas", "Matriculados"],
-      filas: porAnio.map((a) => [String(a.anio), a.pct == null ? "sin dato" : pct(a.pct, 1), a.eliminados, a.matriculados ?? null]),
+      filas: porAnio.map((a) => [etiquetaAnio(a.anio, a.parcial), a.parcial ? "sin tasa (año parcial)" : tasaDelAnio(a) == null ? "sin dato" : pct(a.pct, 1), a.eliminados, a.matriculados ?? null]),
     }
     : undefined;
   const datosCausales: DatosGrafico | undefined = causales
@@ -318,6 +320,7 @@ function ContenidoEliminadosAnio({ b, causalesDesde }: { b: HistEliminados; caus
               <EChartsChart option={tasa.option} height={tasa.alto} ariaLabel="Línea por año: tasa de eliminación de los matriculados." />
             </MarcoGrafico>
           ) : <Vacio>{TX.sinDatos}</Vacio>}
+          {parcial ? <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.notaParcial, { anio: etiquetaAnio(parcial.anio, true), eliminados: entero(parcial.eliminados), matriculados: parcial.matriculados == null ? "—" : entero(parcial.matriculados) })}</p> : null}
         </div>
         <div ref={ref} className="min-w-0">
           <p className="mb-1 text-sm font-semibold text-[var(--portal-fg)]">{delAnio && fila ? llenar(TX.secciones.anio.causalesTitulo, { anio: String(fila.anio) }) : "Por causa (reglamento)"}</p>

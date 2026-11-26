@@ -155,7 +155,7 @@ def _generaciones() -> dict:
          "resultado": {"egresados": 20, "matriculados": 5, "cambio_programa": 4, "dejaron_ucn": 6, "eliminados": 4, "sin_informacion": 1},
          "siguieron_2do_anio": {"numerador": 35, "denominador": 40}},
         {"cohorte": 2024, "n": 6, "pocos_casos": False, "estado": "en_curso", "semestres_observados": 1,
-         "resultado": {"egresados": 0, "cambio_programa": 1, "dejaron_ucn": 0, "eliminados": 0, "sin_cierre": 5},
+         "resultado": {"egresados": 0, "cambio_programa": 1, "dejaron_ucn": 0, "eliminados": 0, "matriculado_en_plazo": 2, "matriculado_sobre_plazo": 1, "sin_matricula_actual": 2},
          "siguieron_2do_anio": None}]}
 
 
@@ -260,3 +260,25 @@ def test_generaciones_primer_semestre_y_habitual_a_la_fecha_son_opcionales_y_con
     assert f0["ramos_por_tipo_primer_semestre"]["basicas"] == {"reprobados": 1, "evaluados": 4}
     assert f0["habitual_a_la_fecha"] == {"semestres": 1, "n_cerradas": 5, "egresados": None, "cambio_programa": None, "dejaron_ucn": None, "eliminados": 0.02}
     assert f1["habitual_a_la_fecha"] is None and f1["reprobacion_primer_semestre"] is None
+
+
+def test_generaciones_en_curso_publica_las_tres_partes_y_descarta_sin_cierre():
+    doc = _documento_antiguo()
+    g = _generaciones()
+    g["filas"][1]["resultado"]["sin_cierre"] = 5                         # the removed key: not in the allow-list any more
+    doc["generaciones"] = g
+    curso = schemas.HistoricoVista.model_validate(doc).model_dump()["generaciones"]["filas"][1]["resultado"]
+    assert (curso["matriculado_en_plazo"], curso["matriculado_sobre_plazo"], curso["sin_matricula_actual"]) == (2, 1, 2)
+    assert "sin_cierre" not in curso
+
+
+def test_anio_parcial_conserva_sus_marcas_y_un_documento_antiguo_sigue_valido():
+    a = schemas.HistEliminadoAnio.model_validate({"anio": 2026, "eliminados": 12, "matriculados": 9000, "pct": None, "parcial": True,
+                                                  "periodos_cerrados": ["202610"], "sin_tasa": "anio_parcial"}).model_dump()
+    assert a["parcial"] is True and a["periodos_cerrados"] == ["202610"] and a["sin_tasa"] == "anio_parcial" and a["pct"] is None
+    antiguo = schemas.HistEliminadoAnio.model_validate({"anio": 2025, "eliminados": 12}).model_dump()
+    assert antiguo["parcial"] is False and antiguo["periodos_cerrados"] == [] and antiguo["sin_tasa"] is None
+    assert schemas.HistTotalAnio.model_validate({"anio": 2026, "eliminados": 3, "parcial": True}).parcial is True
+    assert schemas.HistTotalAnio.model_validate({"anio": 2025, "eliminados": 3}).parcial is False
+    c = schemas.HistCausalesAnio.model_validate({"anio": 2026, "total": 3, "filas": [], "parcial": True, "periodos_cerrados": ["202610"]})
+    assert c.parcial is True and c.periodos_cerrados == ["202610"]

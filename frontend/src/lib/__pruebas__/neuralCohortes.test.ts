@@ -21,7 +21,7 @@ const cerrada = (cohorte: number, o: Partial<HistGeneracionFila> & { egr?: numbe
 });
 const enCurso = (cohorte: number, o: Partial<HistGeneracionFila> = {}): HistGeneracionFila => ({
   cohorte, n: 200, pocos_casos: false, estado: "en_curso", semestres_observados: 3,
-  resultado: { egresados: 0, cambio_programa: 10, dejaron_ucn: 30, eliminados: 20, sin_cierre: 140 },
+  resultado: { egresados: 0, cambio_programa: 10, dejaron_ucn: 30, eliminados: 20, matriculado_en_plazo: 100, matriculado_sobre_plazo: 10, sin_matricula_actual: 30 },
   siguieron_2do_anio: null, reprobacion_primer_anio: null, ...o,
 });
 const hist = [cerrada(2015, { sig: 78 }), cerrada(2016, { sig: 80 }), cerrada(2017, { sig: 82 }), cerrada(2018, { sig: 90 })];
@@ -74,7 +74,7 @@ describe("filas del gráfico", () => {
   });
 
   it("T3 con proyección: lo ya egresado es su propia fila y los hitos son solo esperado = (ya egresados + esperados entre los vigentes) / ingresos", () => {
-    const f = enCurso(2024, { resultado: { egresados: 10, cambio_programa: 0, dejaron_ucn: 0, eliminados: 0, sin_cierre: 190 } });
+    const f = enCurso(2024, { resultado: { egresados: 10, cambio_programa: 0, dejaron_ucn: 0, eliminados: 0, matriculado_en_plazo: 150, matriculado_sobre_plazo: 10, sin_matricula_actual: 30 } });
     const p = proy({ egreso: { por_cohorte: [{ cohorte: 2024, n: 150, corte: "202520", nominal: { ...rango(30, 20, 40), desde: "202620", hasta: "202710" }, nominal_mas_2: { ...rango(50, 40, 60), desde: "202620", hasta: "202810" } }] } });
     const filas = filasPaso(f, hist, p, null);
     assert.equal(filas.find((x) => x.id === "t3_hasta")!.observado, 0.05);
@@ -224,7 +224,7 @@ describe("resumen de a lo más 3 frases", () => {
   const egresoEsperado = (e1: number, e2: number) => proy({ egreso: { por_cohorte: [{ cohorte: 2025, n: 90, corte: "202520", nominal: { ...rango(e1, e1, e1), desde: "a", hasta: "b" }, nominal_mas_2: { ...rango(e2, e2, e2), desde: "a", hasta: "b" } }] } });
 
   it("abre con lo que se aparta de lo habitual, con las dos cifras", () => {
-    const f = enCurso(2025, { n: 100, resultado: { egresados: 0, cambio_programa: 5, dejaron_ucn: 10, eliminados: 2, sin_cierre: 83 } });
+    const f = enCurso(2025, { n: 100, resultado: { egresados: 0, cambio_programa: 5, dejaron_ucn: 10, eliminados: 2, matriculado_en_plazo: 60, matriculado_sobre_plazo: 3, sin_matricula_actual: 20 } });
     const s = resumenGeneracion(f, filasPaso(f, hist, egresoEsperado(10, 60), tiempo));
     assert.ok(s.length >= 1 && s.length <= 3);
     assert.match(s[0], /Se espera que egrese menos que lo habitual dentro de la duración oficial: 10,0 % frente a 25,0 %/);

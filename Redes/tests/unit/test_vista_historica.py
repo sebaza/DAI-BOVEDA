@@ -176,13 +176,15 @@ def test_years_with_few_eliminations_are_published():
                                      "esperados": None, "tasa_esperada": None}]
 
 
-def test_yearly_totals_count_distinct_episodes_per_calendar_year_up_to_202520():
+def test_yearly_totals_count_distinct_episodes_per_calendar_year_up_to_202610():
     filas = [(e, "201910", "0B") for e in range(12)] + [(e, "201920", "0B") for e in range(6, 20)]   # episodes 6-11 twice in 2019
     filas += [(100 + e, "202520", "5B") for e in range(15)] + [(300 + e, "202610", "5B") for e in range(30)] + [(500, "202010", "0D")]
+    filas += [(700 + e, "202620", "5B") for e in range(9)]                                           # 202620 is in progress: never read
     d = pd.DataFrame(filas, columns=["episodio_id", "periodo", "cod_causal"])
-    assert VH.bloque_totales(d) == [{"anio": 2019, "eliminados": 20}, {"anio": 2020, "eliminados": 1}, {"anio": 2025, "eliminados": 15}]   # 2026 out of range
+    assert VH.bloque_totales(d) == [{"anio": 2019, "eliminados": 20}, {"anio": 2020, "eliminados": 1}, {"anio": 2025, "eliminados": 15},
+                                    {"anio": 2026, "eliminados": 30}]                                # 2026: its 1st semester only
     b = VH.bloque_eliminados([], None, VH.bloque_totales(d))
-    assert b["clave"] == {"anio": 2025, "eliminados": 15} and b["totales"][0]["anio"] == 2019
+    assert b["clave"] == {"anio": 2025, "eliminados": 15} and b["totales"][0]["anio"] == 2019      # the headline is the last FULL year
 
 
 def test_document_has_no_person_level_keys():
@@ -376,7 +378,7 @@ def test_program_blocks_have_no_person_level_keys():
 
 # ------------------------------------------------------------------------------------------- section 1: trajectory of a generation
 def _ep(causa, tiempo, *, seg=16, coh=2019, cambio=False, elim=False, **extra):
-    return {"cohorte_anio": coh, "seguimiento_max": seg, "causa": causa, "tiempo": tiempo, "cambio_programa": cambio, "eliminado": elim, **extra}
+    return {"cohorte_anio": coh, "seguimiento_max": seg, "causa": causa, "tiempo": tiempo, "cambio_programa": cambio, "eliminado": elim, "matriculado_actual": False, **extra}
 
 
 def test_cohortes_elegibles_exigen_14_semestres_a_todos_sus_episodios():
@@ -506,6 +508,10 @@ def _matricula_anual():
     return pd.DataFrame(filas)
 
 
+def _matricula_2026():
+    return pd.DataFrame([{"anio": 2026, "sem": "10", "persona_key": f"n{i}", "cod_programa": "P1", "facultad": "Facultad A"} for i in range(5)])
+
+
 def _documento_anual(oficial=None, matricula="si"):
     rng = np.random.default_rng(8)
     n = 60
@@ -517,7 +523,8 @@ def _documento_anual(oficial=None, matricula="si"):
     prog = pd.DataFrame({"nombre_programa": ["Uno", "Dos", "Tres"], "facultad_nombre": ["Facultad A", "Facultad A", "Facultad B"]},
                         index=pd.Index(["P1", "P2", "P3"], name="cod_programa"))
     return VH.construir_documento(t3, t1, (rng.random(n) < 0.2).astype(int), rng.random(n), t5, _causas_anuales(), programas=prog,
-                                  matricula=_matricula_anual() if matricula == "si" else None, oficial=oficial)
+                                  matricula=(pd.concat([_matricula_anual(), _matricula_2026()], ignore_index=True) if matricula == "2026"
+                                             else _matricula_anual() if matricula == "si" else None), oficial=oficial)
 
 
 def _por_anio(doc, filtro):
@@ -563,8 +570,9 @@ def test_filas_de_programa_suman_el_total_de_la_facultad_en_cada_anio():
 def test_totales_heredados_igualan_por_anio():
     doc = _documento_anual()
     for filtro, bloque in doc["eliminados"].items():
-        assert bloque["totales"] == [{"anio": a["anio"], "eliminados": a["eliminados"]} for a in bloque["por_anio"]], filtro
-        assert bloque["clave"] == bloque["totales"][-1]
+        assert bloque["totales"] == [{"anio": a["anio"], "eliminados": a["eliminados"], "parcial": a["parcial"]} for a in bloque["por_anio"]], filtro
+        completos = [t for t in bloque["totales"] if not t["parcial"]]
+        assert bloque["clave"] == {k: completos[-1][k] for k in ("anio", "eliminados")}               # the headline is the last FULL year, never 2026
     assert doc["eliminados"][VH.UCN]["anio_resumen"] == 2025
     d = pd.DataFrame({"persona_key": ["a", "a", "b"], "episodio_id": [1, 2, 3], "periodo": ["202010", "202020", "202010"], "cod_causal": "0B"})
     assert VH.bloque_totales(d) == [{"anio": 2020, "eliminados": 2}]
@@ -585,8 +593,42 @@ def test_matriculados_son_personas_distintas_del_filtro():
 def test_anio_resumen_es_2025_aunque_haya_filas_de_202610():
     doc = _documento_anual()
     assert any(r == "202610" for r in _causas_anuales()["periodo"])
-    assert doc["eliminados"][VH.UCN]["anio_resumen"] == 2025 and 2026 not in _por_anio(doc, VH.UCN)
-    assert all(b["anio_resumen"] == max(a["anio"] for a in b["por_anio"]) for b in doc["eliminados"].values())
+    assert doc["eliminados"][VH.UCN]["anio_resumen"] == 2025 and 2026 in _por_anio(doc, VH.UCN)
+    assert all(b["anio_resumen"] == 2025 for b in doc["eliminados"].values())
+
+
+def test_el_ano_2026_se_publica_parcial_con_sus_conteos_y_sin_tasa_ni_cuadre_ni_volvieron():
+    oficial = {"indicadores": {"matricula_pregrado": {VH.UCN: {"2026": {"numerador": None, "denominador": 9, "pct": None, "nivel": "ucn"}}}}}
+    doc = _documento_anual(oficial=oficial, matricula="2026")
+    a = _por_anio(doc, VH.UCN)
+    assert a[2026]["parcial"] is True and a[2026]["periodos_cerrados"] == ["202610"] and a[2026]["sin_tasa"] == "anio_parcial"
+    assert a[2026]["eliminados"] == 1 and a[2026]["matriculados"] == 6                                      # z + the 5 persons enrolled in 2026-1
+    assert a[2026]["pct"] is None and a[2026]["cuadre"] is None and a[2026]["volvieron"] is None
+    assert sum(c["n"] for c in a[2026]["causales"]) == a[2026]["eliminados"]
+    for anio in (2023, 2024, 2025):                                                                         # the full years are untouched
+        assert a[anio]["parcial"] is False and a[anio]["periodos_cerrados"] == [f"{anio}10", f"{anio}20"] and a[anio]["sin_tasa"] is None
+        assert a[anio]["pct"] is not None
+    assert a[2025]["volvieron"] is None                                                                      # 2026 is not a full next year
+    assert [t["parcial"] for t in doc["eliminados"][VH.UCN]["totales"]][-2:] == [False, True]
+    assert VH.verificar_conciliacion(doc) == []
+
+
+def test_causales_por_programa_trae_2026_parcial_y_no_lo_suma_al_periodo_completo():
+    doc = _documento_anual()
+    b = doc["causales_programa"][VH.UCN]
+    por = {a["anio"]: a for a in b["anios"]}
+    assert por[2026]["parcial"] is True and por[2026]["periodos_cerrados"] == ["202610"] and por[2026]["total"] == 1
+    assert por[2025]["parcial"] is False and b["hasta"] == VH.PERIODO_TOTALES_HASTA
+    assert sum(f["total"] for f in b["filas"]) == sum(a["total"] for a in b["anios"] if not a["parcial"])     # the period total is full years only
+    assert por[2026]["total"] == _por_anio(doc, VH.UCN)[2026]["eliminados"]
+
+
+def test_las_consultas_anuales_no_leen_nada_despues_del_corte():
+    assert VH.PERIODO_ANUAL_HASTA == VH.CORTE_SEGUIMIENTO == "202610" and VH.ANIO_COMPLETO_HASTA == 2025 and VH.ANIO_PARCIAL == 2026
+    assert "e.periodo <= %s" in VH.Q_MATRICULA and "e.periodo <= %s" in VH.Q_CAUSAS and "AND periodo <= %s" in VH.Q_T3
+    assert VH.Q_MATRICULA.count("%s") == 3 and VH.Q_CAUSAS.count("%s") == 1 and VH.Q_T3.count("%s") == 2
+    assert VH.periodos_cerrados_anio(2026) == ["202610"] and VH.periodos_cerrados_anio(2025) == ["202510", "202520"]
+    assert VH.anio_parcial(2026) and not VH.anio_parcial(2025)
 
 
 def test_cuadre_de_matricula_solo_en_ucn():
@@ -1014,6 +1056,12 @@ def _gen_t3():
                 _ep(2, 3, seg=4, coh=2023), _ep(0, 3, seg=3, coh=2023), _ep(0, 5, seg=5, coh=2023)]
     d = pd.DataFrame(cerrada + en_curso)
     d["matriculado_siguiente"] = [True, True, False, False, False, True, True] + [True, False, False, True, True, True]
+    # in-progress cohort 2023 (entry 202310, nominal duration 8): the two censored episodes are the last two rows; the first of them is
+    # enrolled in 202610 and the second is not
+    d["matriculado_actual"] = [False] * 7 + [False, False, False, False, True, False]
+    d["periodo_admision"] = ["201810"] * 7 + ["202310"] * 6
+    d["duracion_nominal_sem"] = 8
+    d["cod_programa"] = "P1"
     return d.assign(clase=VH.clasificar(d))
 
 
@@ -1027,7 +1075,8 @@ def test_generaciones_una_fila_por_cohorte_con_resultado_que_suma_n():
     assert cerrada["resultado"] == {"egresados": 1, "matriculados": 2, "cambio_programa": 1, "dejaron_ucn": 1, "eliminados": 1,
                                     "sin_informacion": 1}                                # egress at 15 and the censored 16 are still enrolled
     assert curso["estado"] == "en_curso" and curso["n"] == 6 and curso["semestres_observados"] == 3
-    assert curso["resultado"] == {"egresados": 1, "cambio_programa": 1, "dejaron_ucn": 1, "eliminados": 1, "sin_cierre": 2}
+    assert curso["resultado"] == {"egresados": 1, "cambio_programa": 1, "dejaron_ucn": 1, "eliminados": 1,
+                                  "matriculado_en_plazo": 1, "matriculado_sobre_plazo": 0, "sin_matricula_actual": 1}
     assert all(sum(f["resultado"].values()) == f["n"] for f in b["filas"])
 
 
@@ -1086,7 +1135,7 @@ def test_verificar_conciliacion_detecta_una_generacion_que_no_cuadra_con_el_embu
 
 def test_verificar_conciliacion_detecta_una_fila_que_no_suma_n():
     doc = _documento_generaciones()
-    doc["generaciones"]["P2"]["filas"][0]["resultado"]["sin_cierre"] += 1
+    doc["generaciones"]["P2"]["filas"][0]["resultado"]["sin_matricula_actual"] += 1
     msgs = VH.verificar_conciliacion(doc)
     assert any("generaciones" in m and "P2" in m for m in msgs)
     doc = _documento_generaciones()
@@ -1521,3 +1570,76 @@ def test_documento_tiempo_egreso_trae_la_distribucion_de_atraso_de_todas_las_gen
     assert a["n"] == 40 and a["cohortes"] == [2019, 2022]                      # every cohort, not only the closed ones
     assert [f["anios"] for f in a["filas"]][:2] == [0, 1] and a["filas"][0]["observados"] == 30       # the 2022 cohort (4 semesters) lives no year of delay yet
     assert a["filas"][0]["sin_seguimiento"] == 10 and d["tiempo_egreso"][VH.UCN]["n"] == 30            # the closed-cohort block is unchanged
+
+
+# ------------------------------------------------- «sin cierre» split: enrolled within the term / beyond it / not enrolled in 2026-1
+def _en_curso(filas):
+    """In-progress episodes ``(causa, matriculado_actual, periodo_admision, duracion)`` of one program, one cohort per admission year."""
+    d = pd.DataFrame([{"causa": c, "matriculado_actual": m, "periodo_admision": p, "duracion_nominal_sem": dur, "cod_programa": "P1"}
+                      for c, m, p, dur in filas])
+    return d.assign(cohorte_anio=d["periodo_admision"].str[:4].astype(int), seguimiento_max=3, tiempo=3, cambio_programa=False, eliminado=False,
+                    episodio_id=range(len(d)))
+
+
+def test_sin_cierre_se_parte_en_plazo_sobre_plazo_y_sin_matricula_actual():
+    # corte 202610 (the admission semester is the 1st): entry 202310 is semester 7, 202120 is semester 10 = 8 + 2 (the boundary, still
+    # within), 202110 is semester 11 and 201810 semester 17 (beyond)
+    d = _en_curso([(0, True, "202310", 8), (0, True, "202120", 8), (0, True, "202110", 8), (0, True, "201810", 8),
+                   (0, False, "202310", 8), (0, False, "201810", 8), (1, True, "202310", 8), (2, False, "202310", 8)])
+    clase = VH.clasificar_en_curso(VH.con_estado_plazo(d, "202610"))
+    assert list(clase) == ["matriculado_en_plazo", "matriculado_en_plazo", "matriculado_sobre_plazo", "matriculado_sobre_plazo",
+                           "sin_matricula_actual", "sin_matricula_actual", "egresado", "dejo_ucn"]
+    # the same boundary with another duration: 10 + 2 = 12 -> entry 202020 (semester 12) within, 202010 (semester 13) beyond
+    limite = VH.con_estado_plazo(_en_curso([(0, True, "202020", 10), (0, True, "202010", 10)]), "202610")
+    assert list(VH.clasificar_en_curso(limite)) == ["matriculado_en_plazo", "matriculado_sobre_plazo"]
+
+
+def test_sin_cierre_usa_la_duracion_modal_del_programa_cuando_falta_la_propia():
+    d = _en_curso([(0, True, "201810", 8), (0, True, "201810", 8), (0, True, "201810", np.nan), (0, True, "202510", np.nan)])
+    clase = VH.clasificar_en_curso(VH.con_estado_plazo(d, "202610"))
+    assert list(clase) == ["matriculado_sobre_plazo"] * 3 + ["matriculado_en_plazo"]       # the NaN of 2018 takes the program mode (8): beyond
+
+
+def test_las_tres_partes_suman_el_antiguo_sin_cierre_en_cada_cohorte_y_filtro():
+    rng = np.random.default_rng(3)
+    n = 400
+    d = _en_curso([(int(c), bool(m), p, 8) for c, m, p in zip(rng.choice([0, 1, 2], n, p=[0.6, 0.2, 0.2]), rng.random(n) < 0.7,
+                                                              rng.choice(["201810", "202010", "202210", "202310", "202410", "202510"], n))])
+    d = d.assign(facultad=np.where(rng.random(n) < 0.5, "Facultad A", "Facultad B"), programa="Uno", reingreso=False)
+    d = VH.con_estado_plazo(d, "202610")
+    viejo = VH.clasificar_en_curso(d).eq("sin_cierre")                               # removed class: nothing may be left under it
+    assert not viejo.any()
+    pendientes = d["causa"] == 0
+    partes = VH.clasificar_en_curso(d)[pendientes]
+    assert set(partes) <= {"matriculado_en_plazo", "matriculado_sobre_plazo", "sin_matricula_actual"} and len(partes) == int(pendientes.sum())
+    for fac, g in d.groupby("facultad"):
+        b = VH.bloque_generaciones(g, [], "202610")
+        for fila in b["filas"]:
+            r = fila["resultado"]
+            esperado = int(((g["cohorte_anio"] == fila["cohorte"]) & (g["causa"] == 0)).sum())
+            assert r["matriculado_en_plazo"] + r["matriculado_sobre_plazo"] + r["sin_matricula_actual"] == esperado
+            assert sum(r.values()) == fila["n"] and "sin_cierre" not in r
+
+
+def test_documento_publica_las_tres_partes_y_sigue_conciliando():
+    doc = _documento_generaciones()
+    fila = doc["generaciones"][VH.UCN]["filas"][1]
+    assert fila["resultado"]["matriculado_en_plazo"] + fila["resultado"]["matriculado_sobre_plazo"] + fila["resultado"]["sin_matricula_actual"] == 2
+    assert "sin_cierre" not in json.dumps(doc["generaciones"])
+    assert VH.verificar_conciliacion(doc) == []
+
+
+def test_clasificar_en_curso_exige_la_matricula_actual_para_partir_los_pendientes():
+    d = pd.DataFrame({"causa": [0, 1], "cambio_programa": False, "eliminado": False})
+    with pytest.raises(ValueError, match="matriculado_actual"):
+        VH.clasificar_en_curso(d)
+    assert list(VH.clasificar_en_curso(d.iloc[1:])) == ["egresado"]                   # nothing pending: no enrolment needed
+
+
+def test_q_t3_trae_la_matricula_del_corte_con_la_misma_definicion_que_el_resto_de_la_vista():
+    q = VH.Q_T3
+    assert q.count("%s") == 2                                                      # the cut period is the only parameter (last state and enrolment; none in a comment)
+    parte = q.split("AS matriculado_actual")[0].rsplit("EXISTS", 1)[1]
+    assert "clase_estado = 'matricula'" in parte and "cod_estado <> 'J'" in parte and "NOT em.es_correccion_sistema" in parte
+    assert "em.episodio_id = s.episodio_id" in parte and "em.periodo = %s" in parte
+    assert "cod_estado <> 'J'" in VH.Q_MATRICULA                                    # the same "Matrícula en trámite" exclusion as the yearly enrollment

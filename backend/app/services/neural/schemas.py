@@ -680,7 +680,9 @@ class HistTrayectoria(ConModelo, ConPocosCasos):
 
 class HistGeneracionResultado(BaseModel):
     """Counts of one cohort. A closed cohort uses the six parts of the funnel (``matriculados``, ``sin_informacion``); a cohort still
-    being followed uses ``sin_cierre`` instead of both. Every key is optional so one allow-list serves both; the parts add up to ``n``."""
+    being followed uses, instead of both, three parts for who has no graduation, exit or change yet: ``matriculado_en_plazo`` (enrolled
+    in 2026-1, within the nominal duration plus 2 semesters), ``matriculado_sobre_plazo`` (enrolled, beyond that) and
+    ``sin_matricula_actual`` (not enrolled in 2026-1). Every key is optional so one allow-list serves both; the parts add up to ``n``."""
 
     egresados: int
     matriculados: int | None = None
@@ -688,7 +690,9 @@ class HistGeneracionResultado(BaseModel):
     dejaron_ucn: int
     eliminados: int
     sin_informacion: int | None = None
-    sin_cierre: int | None = None
+    matriculado_en_plazo: int | None = None
+    matriculado_sobre_plazo: int | None = None
+    sin_matricula_actual: int | None = None
 
 
 class HistReprobacionPrimerAnio(BaseModel):
@@ -851,6 +855,7 @@ class HistClave(BaseModel):
 class HistTotalAnio(BaseModel):
     anio: int
     eliminados: int
+    parcial: bool = False
 
 
 class HistCausal(BaseModel):
@@ -883,6 +888,10 @@ class HistEliminadoAnio(ConPocosCasos):
     administrativos_causales: list[HistCausalPrograma] = []
     otras: int = 0
     cuadre: HistCuadre | None = None
+    # A partial year (2026: only its 1st semester is closed) carries its counts without a rate (``pct`` None) and says why.
+    parcial: bool = False
+    periodos_cerrados: list[str] = []
+    sin_tasa: str | None = None
 
 
 class HistEliminados(ConModelo):
@@ -1044,6 +1053,8 @@ class HistProgramaCausales(ConPocosCasos):
 class HistCausalesAnio(BaseModel):
     anio: int
     total: int
+    parcial: bool = False
+    periodos_cerrados: list[str] = []
     filas: list[HistProgramaCausales]
 
 

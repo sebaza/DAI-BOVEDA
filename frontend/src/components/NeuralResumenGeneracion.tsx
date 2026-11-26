@@ -10,8 +10,8 @@ import type { ReactNode } from "react";
 import type { HistGeneracionFila, HistGeneracionResultado, HistTiempo, HistoricoVista, ProyCohorte, ProyCohorteEgreso, ProyeccionVista } from "../lib/neural";
 import { departamentosPorTipo, filasPaso, motivoSinProyeccion, parcialPrimerAnio, ramosPorTipo } from "../lib/neuralCohortes";
 import { GENERACION_TEXTOS as TX, PASO_ESPERA_TEXTOS as TXP, SEMAFORO, llenar, nivelTarea, periodoLegible, plazoEgresoLegible } from "../lib/neuralLenguaSimple";
-import { PALETA } from "../lib/paleta";
-import { COLORES_EMBUDO } from "../lib/paletaHistorico";
+import { ORDEN_PARTES } from "../lib/neuralGeneraciones";
+import { colorParteGeneracion } from "../lib/paletaHistorico";
 import { rangoTexto } from "./NeuralLoQueViene";
 import { PanelTiposRamo, PasoSeEspera } from "./NeuralPasoEspera";
 import {
@@ -224,7 +224,7 @@ function UnaGeneracion({ fila, todas, tiempo, proy, anios, corte }: {
       {proy.fase === "cargando" ? <p className="text-xs text-[var(--portal-muted)]">{TX.proyeccionCargando}</p> : proy.fase === "error" ? <p className="text-xs text-[var(--portal-muted)]">{TX.proyeccionNoDisponible}</p> : null}
       {tipos ? <PanelTiposRamo tipos={tipos} departamentos={departamentosPorTipo(fila)} parcial={parcialPrimerAnio(fila)?.periodo ?? null} /> : null}
       <BarraResultado fila={fila} anios={anios} />
-      {enCurso ? <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.sinCierreAyuda}</p> : null}
+      {enCurso ? <AyudaPartesEnCurso fila={fila} /> : null}
       <details>
         <summary className={`min-h-11 cursor-pointer py-3 text-sm font-medium text-[var(--portal-fg)] ${FOCO}`}>{TXP.detalleTexto}</summary>
         <h4 className="mb-2 text-sm font-semibold leading-5 text-[var(--portal-fg)]">{TX.preguntasTitulo}</h4>
@@ -257,7 +257,18 @@ function UnaGeneracion({ fila, todas, tiempo, proy, anios, corte }: {
 // La barra al 100 %: dónde quedó cada ingreso
 // ---------------------------------------------------------------------------
 type ClaveResultado = keyof HistGeneracionResultado;
-const ORDEN: readonly ClaveResultado[] = ["egresados", "matriculados", "cambio_programa", "dejaron_ucn", "eliminados", "sin_informacion", "sin_cierre"];
+
+/** Una frase sencilla por cada una de las tres partes de quien aún no tiene egreso, salida ni cambio, solo de las que esta generación tiene. */
+function AyudaPartesEnCurso({ fila }: { fila: HistGeneracionFila }) {
+  const claves = (["matriculado_en_plazo", "matriculado_sobre_plazo", "sin_matricula_actual"] as const).filter((k) => (fila.resultado[k] ?? 0) > 0);
+  if (claves.length === 0) return null;
+  return (
+    <ul className="max-w-3xl space-y-1 text-xs leading-5 text-[var(--portal-muted)]">
+      {claves.map((k) => <li key={k}><span className="font-medium text-[var(--portal-fg)]">{TX.partes[k]}.</span> {TX.partesAyuda[k]}</li>)}
+    </ul>
+  );
+}
+const ORDEN: readonly ClaveResultado[] = ORDEN_PARTES;
 /** Ancho en píxeles que necesita un rótulo como «37,6 %» más un margen (igual que en la portada del histórico). */
 const ANCHO_ROTULO = 52;
 
@@ -266,15 +277,14 @@ function BarraResultado({ fila, anios }: { fila: HistGeneracionFila; anios: stri
   const enCurso = fila.estado === "en_curso";
   const nombre = (k: ClaveResultado): string =>
     k === "egresados" ? (enCurso ? TX.partes.egresados_en_curso : llenar(TX.partes.egresados_cerrada, { anios })) : TX.partes[k] ?? k;
-  const color = (k: ClaveResultado): string => (k === "sin_cierre" || k === "sin_informacion" ? PALETA.neutro : COLORES_EMBUDO[k]);
+  const color = (k: ClaveResultado): string => colorParteGeneracion(k);
   const partes = ORDEN.flatMap((k) => {
     const v = fila.resultado[k];
     return v == null ? [] : [{ clave: k, n: v, pct: fila.n > 0 ? v / fila.n : 0 }];
   });
   const visibles = partes.filter((p) => p.n > 0);
   const disponible = Math.max(0, ancho - (visibles.length - 1) * 2);
-  // en una generación en curso, la parte «sin cierre» no lleva rótulo: lo que importa es lo que ya pasó, no lo que aún no tiene registro
-  const cabe = (p: { pct: number; clave: ClaveResultado }) => ancho > 0 && p.pct * disponible >= ANCHO_ROTULO && !(enCurso && p.clave === "sin_cierre");
+  const cabe = (p: { pct: number; clave: ClaveResultado }) => ancho > 0 && p.pct * disponible >= ANCHO_ROTULO;
   const c = TX.columnasBarra;
   const datos: DatosGrafico = {
     columnas: [c.situacion, c.n, llenar(c.pct, { n: entero(fila.n) })],
@@ -359,8 +369,9 @@ function TablaGeneraciones({ filas, proy, anios, corte, onValor }: {
                   <td className={TD}><Conteo v={r.dejaron_ucn} n={f.n} /></td>
                   <td className={TD}><Conteo v={r.eliminados} n={f.n} /></td>
                   <td className={TD}>
-                    <Conteo v={enCurso ? r.sin_cierre : r.matriculados} n={f.n} />
+                    <Conteo v={enCurso ? (r.matriculado_en_plazo ?? 0) + (r.matriculado_sobre_plazo ?? 0) : r.matriculados} n={f.n} />
                     {!enCurso && r.sin_informacion ? <span className="block text-xs text-[var(--portal-subtle)]">{llenar(TX.sinInfoSufijo, { k: entero(r.sin_informacion) })}</span> : null}
+                    {enCurso && r.sin_matricula_actual ? <span className="block text-xs text-[var(--portal-subtle)]">{llenar(TX.sinMatriculaSufijo, { k: entero(r.sin_matricula_actual) })}</span> : null}
                   </td>
                   <td className={TD}>
                     {f.siguieron_2do_anio
