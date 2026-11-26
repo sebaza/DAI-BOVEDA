@@ -562,6 +562,10 @@ export const MODELO_TEXTOS = {
 // ---------------------------------------------------------------------------
 // Pestaña «Histórico»: texto de cada bloque (los números salen siempre de los datos, nunca de aquí)
 // ---------------------------------------------------------------------------
+/** Shown next to every yearly academic-elimination figure from 2024 on (P75): the count is incomplete, not a real drop. */
+const AVISO_REGISTRO_ELIMINACION =
+  "Cifra incompleta: desde el 2.º semestre de 2024 casi no se registran eliminaciones académicas, aunque los cierres administrativos siguen en su nivel habitual. La DAI lo está verificando en Banner; la cifra real probablemente es mayor.";
+
 export const HISTORICO_TEXTOS = {
   leyenda: "Cada cifra indica de cuántos estudiantes sale; los grupos de menos de 10 llevan la marca «pocos casos».",
   noDisponible: "Aún no hay datos de esta vista. Cuando se carguen, aparecerán aquí.",
@@ -790,6 +794,7 @@ export const HISTORICO_TEXTOS = {
       resumenSinMatricula: "En {anio} tuvieron su primera eliminación académica {x} personas. Este documento no trae la matrícula del año, así que no hay porcentaje.",
       fuenteBanner: "Matriculados según Banner en cualquier semestre regular del año, más las personas eliminadas.",
       fuenteOtra: "Fuente de los matriculados: {fuente}.",
+      avisoRegistro: AVISO_REGISTRO_ELIMINACION,
       causalesTitulo: "Causas de las eliminaciones académicas de {anio}",
       causalesSuman: "Las causas suman {suma}, igual al total de eliminados de {anio}.",
       causalesTotal: "Total de {anio}",
@@ -847,7 +852,7 @@ export const HISTORICO_TEXTOS = {
       sinOficial: "Sin cifra oficial",
       soloUcn: "La cifra oficial existe solo para toda la UCN.",
       reglamento: "reglamento nuevo",
-      registro: "Desde 2024 el sistema registra menos eliminaciones; la DAI lo está revisando.",
+      registro: AVISO_REGISTRO_ELIMINACION,
     },
     /** Cuadre con la cifra oficial: la línea de SIES, la de Neural y la diferencia con cada causa y su signo. */
     cuadre: {

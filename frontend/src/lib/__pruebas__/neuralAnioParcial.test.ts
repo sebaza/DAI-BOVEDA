@@ -2,7 +2,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { anioParcialDe, etiquetaAnio, rangoAnios, tasaDelAnio } from "../neuralAnioParcial";
+import { anioParcialDe, etiquetaAnio, rangoAnios, registroEliminacionIncompleto, tasaDelAnio } from "../neuralAnioParcial";
+
+describe("registroEliminacionIncompleto", () => {
+  it("flags the years whose academic eliminations are under-recorded (from the 2nd semester of 2024, P75)", () => {
+    assert.equal(registroEliminacionIncompleto(2023), false);
+    assert.equal(registroEliminacionIncompleto(2024), true);
+    assert.equal(registroEliminacionIncompleto(2025), true);
+    assert.equal(registroEliminacionIncompleto(2026), true);
+  });
+});
 
 describe("etiquetaAnio", () => {
   it("labels a full year with its number and a partial one with its closed semesters", () => {

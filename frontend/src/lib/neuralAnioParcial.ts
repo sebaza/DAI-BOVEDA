@@ -21,6 +21,14 @@ export function rangoAnios(rango: readonly number[] | null | undefined, anioParc
   return anioParcial != null && rango[1] === anioParcial ? `${base} (${anioParcial} ${TEXTO_ANIO_PARCIAL})` : base;
 }
 
+/** First calendar year whose academic eliminations are under-recorded: the `E` states drop from 2024-2 on while administrative closures keep their level (P75, pending DAI check in Banner). */
+export const ANIO_DESDE_REGISTRO_INCOMPLETO = 2024;
+
+/** True when a year's academic-elimination count is known to be incomplete, so the page must say so next to the figure. */
+export function registroEliminacionIncompleto(anio: number): boolean {
+  return anio >= ANIO_DESDE_REGISTRO_INCOMPLETO;
+}
+
 /** La tasa que se puede dibujar de un año: nunca la de un año parcial. */
 export function tasaDelAnio(f: FilaAnio & { pct?: number | null }): number | null {
   return f.parcial ? null : f.pct ?? null;

@@ -6,7 +6,7 @@
 import type { ReactNode, RefObject } from "react";
 
 import type { HistCuadre, HistCuadreCohorte, HistEmbudo, HistTrayectoria, HistoricoVista } from "../lib/neural";
-import { etiquetaAnio } from "../lib/neuralAnioParcial";
+import { etiquetaAnio, registroEliminacionIncompleto } from "../lib/neuralAnioParcial";
 import { opcionRetencionCohortes, opcionTasaEliminacion } from "../lib/neuralGraficosHistorico";
 import { GENERACIONES_PANDEMIA, explicacionBrecha, partesEmbudo, pctDe, resumenAnio, retencionDesdeGeneraciones, retencionPorTramo, ultimaConAmbas, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
 import { HISTORICO_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
@@ -292,7 +292,7 @@ export function PortadaHistorico({ d, esUcn, onIr }: { d: HistoricoVista; esUcn:
             <>
               <p>{anio.matriculados == null ? llenar(P.eliminados.notaSinMatricula, { anio: String(anio.anio), eliminados: entero(anio.eliminados) }) : llenar(P.eliminados.nota, { anio: String(anio.anio), eliminados: entero(anio.eliminados), matriculados: entero(anio.matriculados) })}</p>
               {anio.pocos_casos ? <p><PocosCasos /></p> : null}
-              {anio.anio >= 2024 ? <p>{P.registro}</p> : null}
+              {registroEliminacionIncompleto(anio.anio) ? <p>{P.registro}</p> : null}
             </>
           )}
         >
