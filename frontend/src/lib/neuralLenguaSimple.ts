@@ -952,6 +952,8 @@ export function periodoLegible(periodo: string): string {
 // ---------------------------------------------------------------------------
 export const PROYECCION_TEXTOS = {
   soloGrupos: "Cada cifra indica de cuántos estudiantes sale; los grupos de menos de 10 llevan la marca «pocos casos».",
+  /** Qué pregunta responde toda la pestaña: el horizonte y el corte de los datos. */
+  horizonte: "Las proyecciones responden sobre 2027 con datos hasta el cierre del 1.er semestre de 2026 (2026-1); el 2.º semestre de 2026 está en curso y no se lee.",
   corte: "Corte: {corte}",
   sinDatos: "Este grupo no tiene datos para este bloque.",
   noDisponible: "Aún no hay una proyección publicada.",
@@ -1000,20 +1002,23 @@ export const PROYECCION_TEXTOS = {
     },
   },
   continuidad: {
-    titulo: "¿Cuántos continuarán el próximo año?",
+    titulo: "¿Cuántos seguirán estudiando en 2027?",
     definicion:
-      "Para los estudiantes de las cohortes más recientes se estima cuántos seguirán matriculados un año después de su fecha de corte. El modelo da una probabilidad a cada estudiante; aquí solo se suman para el grupo, y el rango muestra cuánto puede variar esa suma.",
+      "Con datos hasta 2026-1, se estima cuántos de los estudiantes actuales seguirán en la carrera en 2027. Para la generación 2026 el modelo de continuidad mira un año después de su corte (matriculados en el 1.er semestre de 2027). Para las generaciones 2025 y 2024 se usa el modelo de tiempo hasta el egreso: siguen en 2027 quienes, al terminar 2026, ni egresaron ni salieron. El modelo da una probabilidad a cada estudiante; aquí solo se suman para el grupo, y el rango muestra cuánto puede variar esa suma.",
     comoUsar: "Si la continuidad esperada de un grupo es baja, el apoyo del primer año conviene fortalecerlo ahí.",
-    clave: "de los estudiantes proyectados se espera que continúe",
+    clave: "de los estudiantes proyectados se espera que siga en 2027",
     ejeX: "% del grupo",
     historial: "{n} estudiantes no tienen historial de beneficios; el modelo los proyecta con el resto de su información.",
+    notaContinuidad: "Matriculados en el 1.er semestre de 2027 (modelo de continuidad)",
+    notaTiempoEgreso: "Siguen estudiando en 2027: ni egresaron ni salieron al terminar 2026 (modelo de tiempo hasta el egreso)",
   },
   eliminacion: {
     titulo: "¿Cuántos podrían ser eliminados?",
     definicion:
-      "Para las cohortes 2024 y 2025 se estima cuántos serían eliminados en los dos semestres siguientes a su fecha de corte. Una parte de ese período ya ocurrió: eso se muestra aparte como «observado hasta hoy», y nunca se suma a lo esperado.",
+      "Para las cohortes 2024 y 2025 se estima cuántos serían eliminados en los dos semestres siguientes a su fecha de corte; el modelo no mira más lejos, así que el período llega solo hasta donde dice cada fila. Una parte de ese período ya ocurrió: eso se muestra aparte como «observado hasta hoy», y nunca se suma a lo esperado.",
     comoUsar: "Úselo como orden de magnitud para dimensionar el apoyo, no como una meta ni una lista de personas.",
-    clave: "eliminaciones esperadas en los dos semestres siguientes al corte",
+    clave: "eliminaciones esperadas hasta el {hasta}",
+    claveSinPeriodo: "eliminaciones esperadas en los dos semestres siguientes al corte",
     observado: "Observado hasta hoy",
     observadoTexto: "eliminaciones ya registradas en {periodo}",
     observadoSeparado: "Se muestra aparte: no se suma a lo esperado.",
@@ -1023,10 +1028,17 @@ export const PROYECCION_TEXTOS = {
     ejeX: "% del grupo",
   },
   egreso: {
-    titulo: "¿Cuántos podrían egresar?",
+    titulo: "¿Cuántos podrían egresar hasta fines de 2027?",
     definicion:
-      "Para las cohortes 2024, 2025 y 2026 se estima cuántos egresarían hasta el final de la duración nominal de su programa y hasta dos semestres después. Cada cifra trae el período calendario al que corresponde, porque cada cohorte parte desde un corte distinto; por eso los totales no se interpretan como una sola fecha.",
+      "Con datos hasta 2026-1, para los estudiantes actuales de las cohortes 2024, 2025 y 2026 se estima cuántos egresarán, cuántos saldrán (la eliminación incluida: el modelo no las separa) y cuántos seguirán estudiando al terminar 2027. Debajo se estima también cuántos egresarían hasta el final de la duración nominal de su programa y hasta dos semestres después. Cada cifra trae el período calendario al que corresponde, porque cada cohorte parte desde un corte distinto; por eso los totales no se interpretan como una sola fecha.",
     comoUsar: "Sirve para dimensionar cuántos egresos esperar en cada ventana de años, no para saber quién egresará.",
+    horizonte: {
+      titulo: "Hasta el final de 2027",
+      clave: "egresos esperados hasta el final de 2027 (de {n} estudiantes actuales)",
+      salidas: "Se espera además que {salidas} hayan salido (la eliminación incluida) y que {siguen} sigan estudiando al terminar 2027.",
+      sinDatos: "Esta cifra no está disponible para este grupo.",
+    },
+    ventanas: "Según la duración de la carrera",
     nominal: "Dentro de la duración oficial de la carrera",
     nominalMas2: "Dentro de la duración oficial más 2 semestres (incluye a los anteriores)",
     clave: "egresos esperados",
@@ -1271,4 +1283,25 @@ export const PASO_ESPERA_TEXTOS = {
   reentrenamientoTitulo: "Antes y después del reentrenamiento",
   reentrenamientoSub: "La misma métrica de cada tarea con el modelo anterior y con el reentrenado, con su intervalo del 95 %.",
   reentrenamientoColumnas: { tarea: "Tarea", modeloAntes: "Modelo anterior", modeloDespues: "Modelo reentrenado", metrica: "Métrica", antes: "Antes", despues: "Después", ic: "Intervalo del 95 %" },
+} as const;
+
+/** «Cohortes»: perspectiva año a año de los estudiantes que siguen de la generación elegida (modelo de tiempo hasta el egreso). */
+export const PERSPECTIVA_TEXTOS = {
+  titulo: "Qué pasaría con los estudiantes que siguen",
+  intro: "De los {n} estudiantes de la generación {cohorte} que siguen en la carrera al cierre de {corte}, se estima cuántos habrán egresado, habrán salido o seguirán estudiando al terminar cada año.",
+  aclaracion: "Es una estimación del modelo de tiempo hasta el egreso, no una decisión sobre ninguna persona. «Salidas» incluye las eliminaciones y cualquier otro retiro: el modelo no los separa. En generaciones pasadas con seguimiento completo el modelo acertó el orden de magnitud, pero tendió a sobrestimar el egreso (hasta unos 6 puntos porcentuales a largo plazo) y a subestimar las salidas (2 a 4 puntos); el rango no incluye ese sesgo.",
+  primerAnio: "El primer año es una proyección: el 2.º semestre de 2026 está en curso y sus datos no se leen.",
+  hasta: "El modelo llega hasta {anio} para esta generación; más allá no se proyecta.",
+  grupos: { egresados: "Egresados", salidas: "Salidas", siguen: "Siguen estudiando" },
+  columnas: { anio: "Al cierre de", egresados: "Egresados", salidas: "Salidas", siguen: "Siguen estudiando", total: "Estudiantes" },
+  verTabla: "Ver las cifras de cada año",
+  rango: "entre {lo} y {hi}",
+  ejeY: "Parte de la generación",
+  descripcion: "Parte de los estudiantes actuales de la generación que se espera que hayan egresado, hayan salido o sigan estudiando, al cierre de cada año.",
+  aria: "Barras apiladas por año: egresados, salidas y estudiantes que siguen.",
+  cargando: "Cargando la perspectiva de la generación…",
+  noDisponible: "La perspectiva no está disponible ahora.",
+  sinVigentes: "La generación {cohorte} no tiene estudiantes actuales que proyectar en este programa.",
+  sinModelo: "Para la generación {cohorte} no hay perspectiva: sus estudiantes actuales ya pasaron las etapas que cubren los modelos (la primera generación proyectada es la {desde}).",
+  sinProyeccion: "Aún no hay una proyección publicada para este programa.",
 } as const;

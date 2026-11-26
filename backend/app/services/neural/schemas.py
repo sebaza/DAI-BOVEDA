@@ -1254,6 +1254,45 @@ class ProyCohorteEgreso(ConPocosCasos):
     nominal_mas_2: ProyHito | None = None
 
 
+class ProyAnio(BaseModel):
+    """One calendar year of the outlook of a cohort: at the end of ``periodo`` (``AAAA20``), how many of its current students are expected to have
+    graduated, to have left (elimination included) and to still be studying. The three expected counts add up to the cohort's ``n``."""
+
+    anio: int
+    periodo: str
+    egresados: ProyRango
+    salidas: ProyRango
+    siguen: ProyRango
+
+
+class ProyPerspectivaCohorte(ConPocosCasos):
+    """Year-by-year outlook of the current students of one cohort (T3 competing risks), up to the last year its model predicts."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _etiqueta(cls, datos: Any) -> Any:
+        return _etiquetas_de({**datos, "modelos": None}) if isinstance(datos, dict) else datos
+
+    cohorte: int
+    n: int
+    k: int | None = None
+    corte: str | None = None
+    ultimo_anio: int | None = None
+    modelo: ModeloVisible | None = None
+    modelo_no_identificado: bool = False
+    anios: list[ProyAnio]
+
+
+class ProyHorizonte(ConPocosCasos):
+    """The whole block at the end of the projected year (2027): expected graduated, left and still studying."""
+
+    periodo: str
+    n: int
+    egresados: ProyRango
+    salidas: ProyRango
+    siguen: ProyRango
+
+
 class ProyContinuidad(ConModelo, ProyRango, ConPocosCasos):
     n: int
     por_cohorte: list[ProyCohorte]
@@ -1276,6 +1315,8 @@ class ProyEgreso(ConModelo, ConPocosCasos):
     ya_pasado_nominal_mas_2: int | None = None
     horizonte_truncado: int | None = None
     por_cohorte: list[ProyCohorteEgreso]
+    horizonte_2027: ProyHorizonte | None = None           # absent in a document exported before the 2027 horizon
+    perspectiva: list[ProyPerspectivaCohorte] = []
 
 
 class ProyUmbral(ConModelo, ConPocosCasos):

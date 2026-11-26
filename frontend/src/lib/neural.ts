@@ -597,6 +597,14 @@ export interface ProyCohorteEgreso {
   cohorte: number | string; k: number | null; modelo: ModeloVisible | null; corte: string | null; horizonte: string | null; n: number; pocos_casos: boolean;
   nominal: ProyHito | null; nominal_mas_2: ProyHito | null;
 }
+/** Un año calendario de la perspectiva de una generación: al cierre de `periodo` (`AAAA20`), cuántos de sus estudiantes actuales se espera que hayan egresado, salido (la eliminación incluida) o sigan estudiando. */
+export interface ProyAnio { anio: number; periodo: string; egresados: ProyRango; salidas: ProyRango; siguen: ProyRango }
+export interface ProyPerspectivaCohorte {
+  cohorte: number; n: number; pocos_casos: boolean; k: number | null; corte: string | null; ultimo_anio: number | null;
+  modelo: ModeloVisible | null; modelo_no_identificado: boolean; anios: ProyAnio[];
+}
+/** Todo el bloque al cierre de 2027 (`periodo` 202720). */
+export interface ProyHorizonte { periodo: string; n: number; pocos_casos: boolean; egresados: ProyRango; salidas: ProyRango; siguen: ProyRango }
 export interface ProyContinuidad extends ProyRango, ConModelo { n: number; pocos_casos: boolean; por_cohorte: ProyCohorte[] }
 export interface ProyEliminacion extends ProyRango, ConModelo {
   n: number; pocos_casos: boolean; por_cohorte: ProyCohorte[]; observados_hasta_hoy: number | null; periodo_observado: string; orientativo: boolean;
@@ -605,6 +613,8 @@ export interface ProyEgreso extends ConModelo {
   n: number; pocos_casos: boolean; regla: string; nominal: ProyHito | null; nominal_mas_2: ProyHito | null;
   ya_pasado_nominal: number | null; ya_pasado_nominal_mas_2: number | null; horizonte_truncado: number | null;
   por_cohorte: ProyCohorteEgreso[];
+  /** Ausentes en un documento exportado antes del horizonte 2027. */
+  horizonte_2027?: ProyHorizonte | null; perspectiva?: ProyPerspectivaCohorte[];
 }
 export interface ProyUmbral extends ConModelo {
   n: number; pocos_casos: boolean; en_umbral: number | null; a_1: number | null; a_2: number | null; lejos: number | null;

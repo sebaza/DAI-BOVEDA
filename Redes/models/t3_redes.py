@@ -80,7 +80,8 @@ def nll(logits: torch.Tensor, u: torch.Tensor, causa: torch.Tensor) -> torch.Ten
 
 
 @torch.no_grad()
-def predecir_cif(model: RedRiesgos, c: ConjuntoT3, device, lote: int = 4096) -> np.ndarray:
+def predecir_cifs(model: RedRiesgos, c: ConjuntoT3, device, lote: int = 4096) -> Dict[str, np.ndarray]:
+    """``F1`` (egress), ``F2`` (exit) and ``S`` (still at risk), each ``[n, U]``, from the cause-specific hazards of the network."""
     model.eval()
     num, cats, seq, _, _ = _tensores(c, device)
     h1, h2 = [], []
@@ -88,7 +89,11 @@ def predecir_cif(model: RedRiesgos, c: ConjuntoT3, device, lote: int = 4096) -> 
         p = torch.softmax(model(num[i:i + lote], cats[i:i + lote], None if seq is None else seq[i:i + lote]), dim=2)
         h1.append(p[:, :, 1].double().cpu().numpy())
         h2.append(p[:, :, 2].double().cpu().numpy())
-    return cif_desde_riesgos(np.concatenate(h1), np.concatenate(h2))["F1"]
+    return cif_desde_riesgos(np.concatenate(h1), np.concatenate(h2))
+
+
+def predecir_cif(model: RedRiesgos, c: ConjuntoT3, device, lote: int = 4096) -> np.ndarray:
+    return predecir_cifs(model, c, device, lote)["F1"]
 
 
 @torch.no_grad()

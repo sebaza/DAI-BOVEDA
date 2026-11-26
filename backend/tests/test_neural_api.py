@@ -496,6 +496,11 @@ def _entrada(cohorte, n, esperados, lo, hi, **extra):
             "esperados": esperados, "lo": lo, "hi": hi, **extra}
 
 
+def _est(esperados, n):
+    """A range around an expected count, inside ``[0, n]``."""
+    return {"esperados": esperados, "lo": max(0.0, esperados - 5.0), "hi": min(float(n), esperados + 5.0)}
+
+
 def _cargar_proyeccion(cur):
     """Lo que viene: the UCN with blocks that break the rules on purpose (the export is not trusted), a normal faculty and a small one."""
     hito = {"esperados": 100.0, "lo": 80.0, "hi": 120.0, "desde": "202620", "hasta": "203220"}
@@ -507,7 +512,15 @@ def _cargar_proyeccion(cur):
         {**_entrada(2024, 1000, 80.0, 70.0, 90.0), "horizonte_desde": "202610"}],
         "observados_hasta_hoy": 7, "periodo_observado": "202610", "orientativo": True}
     egreso = {"n": 3000, "regla": "Egresados esperados acumulados.", "nominal": hito, "nominal_mas_2": None, "ya_pasado_nominal": 5,
-              "ya_pasado_nominal_mas_2": 40, "horizonte_truncado": 0, "por_cohorte": [
+              "ya_pasado_nominal_mas_2": 40, "horizonte_truncado": 0,
+              "horizonte_2027": {"periodo": "202720", "n": 3000, "egresados": _est(150.0, 3000), "salidas": _est(300.0, 3000), "siguen": _est(2550.0, 3000)},
+              "perspectiva": [
+                  {"cohorte": 2025, "n": 3000, "k": 4, "corte": "202610", "ultimo_anio": 2027, "modelo": MODELO_PROY_EGRESO, "anios": [
+                      {"anio": 2026, "periodo": "202620", "egresados": _est(40.0, 3000), "salidas": _est(150.0, 3000), "siguen": _est(2810.0, 3000)},
+                      {"anio": 2027, "periodo": "202720", "egresados": _est(150.0, 3000), "salidas": _est(300.0, 3000), "siguen": _est(2550.0, 3000)}]},
+                  {"cohorte": 2024, "n": 6, "k": 4, "corte": "202610", "ultimo_anio": 2026, "modelo": MODELO_PROY_EGRESO, "anios": [
+                      {"anio": 2026, "periodo": "202620", "egresados": _est(1.0, 6), "salidas": _est(1.0, 6), "siguen": _est(4.0, 6)}]}],
+              "por_cohorte": [
                   {"cohorte": 2025, "k": 4, "modelo": MODELO_PROY_EGRESO, "corte": "202610", "horizonte": "203220", "n": 3000,
                    "nominal": hito, "nominal_mas_2": None}]}
     umbral = {"n": 4000, "en_umbral": 300, "a_1": 200, "a_2": 7, "lejos": 3493, "nota_p58": True, "dispersion": 120, "dispersion_sin_duracion": 3}
@@ -1208,6 +1221,12 @@ def test_proyeccion_serves_four_blocks_with_ranges_and_cut(api):
     g = j["egreso"]
     assert g["nominal"]["lo"] < g["nominal"]["esperados"] < g["nominal"]["hi"] and g["nominal_mas_2"] is None
     assert g["por_cohorte"][0]["nominal"]["desde"] == "202620"
+    h = g["horizonte_2027"]                                       # the whole block at the end of 2027 and each cohort year by year
+    assert h["periodo"] == "202720" and h["n"] == 3000 and h["egresados"]["esperados"] == 150.0 and h["pocos_casos"] is False
+    p = g["perspectiva"]
+    assert [(x["cohorte"], x["n"], x["pocos_casos"], x["ultimo_anio"]) for x in p] == [(2025, 3000, False, 2027), (2024, 6, True, 2026)]
+    assert [a["anio"] for a in p[0]["anios"]] == [2026, 2027] and p[0]["anios"][1]["siguen"]["esperados"] == 2550.0
+    assert p[0]["modelo"]["tarea"] == "T3" and p[0]["modelo"]["modelo_nombre"] and p[0]["corte"] == "202610"
     assert j["umbral"]["nota_p58"] is True and j["umbral"]["lejos"] == 3493
     assert j["umbral"]["dispersion"] == 120 and j["umbral"]["dispersion_sin_duracion"] == 3 and j["umbral"]["en_umbral"] == 300
     assert "Art. 46" in " ".join(j["notas"]) and "subregistro" in " ".join(j["notas"])

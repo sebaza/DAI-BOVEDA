@@ -63,12 +63,17 @@ def logistica_ajustar(prep: Preprocesador, tr: pd.DataFrame, va: pd.DataFrame, k
                       "filas_persona_periodo": int(len(y_tr)), "busqueda": busqueda}
 
 
-def logistica_cif(modelo: LogisticRegression, prep: Preprocesador, df: pd.DataFrame, k: int) -> np.ndarray:
+def logistica_cifs(modelo: LogisticRegression, prep: Preprocesador, df: pd.DataFrame, k: int) -> Dict[str, np.ndarray]:
+    """``F1`` (egress), ``F2`` (exit) and ``S`` (still at risk), each ``[n, JMAX - k]``, from the cause-specific hazards of the model."""
     est = prep.transform(df)
     fila, j = _rejilla(df, k)
     p = modelo.predict_proba(_x_logistica(prep, df, fila, j, k, est))
     p = p.reshape(len(df), JMAX - k, 3)
-    return cif_desde_riesgos(p[:, :, 1], p[:, :, 2])["F1"]
+    return cif_desde_riesgos(p[:, :, 1], p[:, :, 2])
+
+
+def logistica_cif(modelo: LogisticRegression, prep: Preprocesador, df: pd.DataFrame, k: int) -> np.ndarray:
+    return logistica_cifs(modelo, prep, df, k)["F1"]
 
 
 def _x_catboost(prep: Preprocesador, df: pd.DataFrame, fila: np.ndarray, j: np.ndarray) -> pd.DataFrame:

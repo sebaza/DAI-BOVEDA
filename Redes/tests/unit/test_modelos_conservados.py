@@ -136,3 +136,21 @@ def test_t2_rows_carry_the_basic_science_and_course_type_signals(monkeypatch):
     assert out["intento_id"].tolist() == [3, 1, 2] and len(leidas) == 2
     assert set(RB.COLS_T2 + TRM.COLS_T2) <= set(out.columns)
 
+
+# ------------------------------------------------------------------------------------------------ T3: both causes
+def test_t3_predecir_is_the_graduation_curve_of_predecir_causas(monkeypatch):
+    from models import t3_discreto as DT
+
+    cifs = {"F1": np.array([[0.1, 0.2]]), "F2": np.array([[0.05, 0.1]]), "S": np.array([[0.85, 0.7]])}
+    monkeypatch.setattr(DT, "logistica_cifs", lambda lr, prep, filas, k: cifs)
+    m = MC.ModeloConservado("t3", 0, "dt_lr_adm", "t3_lr", {"lr": None, "prep": None})
+    filas = pd.DataFrame({"episodio_id": [1]})
+    assert np.array_equal(m.predecir(filas), cifs["F1"])
+    out = m.predecir_causas(filas)
+    assert set(out) == {"F1", "F2", "S"} and np.array_equal(out["F2"], cifs["F2"])
+
+
+def test_only_a_t3_model_gives_causes():
+    m = MC.ModeloConservado("t1", 2, "lr_acad", "t1_lr", {})
+    with pytest.raises(ValueError):
+        m.predecir_causas(pd.DataFrame({"episodio_id": [1]}))

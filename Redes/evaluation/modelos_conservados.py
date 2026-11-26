@@ -85,16 +85,25 @@ class ModeloConservado:
             X = c["prep"].transform_catboost(filas)
             return np.mean([cb_predecir(m, X, list(c["prep"].cat_cols)) for m in c["cbs"]], axis=0)
         if self.tipo == "t3_lr":
-            from models import t3_discreto as DT
-
-            return DT.logistica_cif(c["lr"], c["prep"], filas, self.k)
+            return self.predecir_causas(filas, sem)["F1"]
         if self.tipo == "t3_nn":
-            return self._predecir_red_t3(filas, sem)
+            return self.predecir_causas(filas, sem)["F1"]
         if self.tipo == "t5_gru":
             return self._predecir_gru_t5(filas, sem, secuencias)
         if self.tipo == "t5_lr":
             return c["lr"].predict_proba(c["prep"].transform(filas))[:, 1]
         raise ValueError(f"unknown model type {self.tipo!r}")
+
+    def predecir_causas(self, filas: pd.DataFrame, sem: Optional[pd.DataFrame] = None) -> Dict[str, np.ndarray]:
+        """T3 only: ``F1`` (cumulative incidence of egress, what ``predecir`` returns), ``F2`` (of exit, elimination included) and ``S``
+        (still at risk), each ``[n, U]`` with ``U = 20 - k``; ``F1 + F2 + S = 1``. Same hazards, nothing is retrained."""
+        if self.tipo == "t3_lr":
+            from models import t3_discreto as DT
+
+            return DT.logistica_cifs(self.componentes["lr"], self.componentes["prep"], filas, self.k)
+        if self.tipo == "t3_nn":
+            return self._predecir_red_t3(filas, sem)
+        raise ValueError(f"{self.tipo!r} has no competing risks (T3 models only)")
 
     # -- networks ------------------------------------------------------------------------------------------------
     def _dispositivo(self):
@@ -114,7 +123,7 @@ class ModeloConservado:
             self._redes = redes
         return self._redes
 
-    def _predecir_red_t3(self, filas: pd.DataFrame, sem: Optional[pd.DataFrame]) -> np.ndarray:
+    def _predecir_red_t3(self, filas: pd.DataFrame, sem: Optional[pd.DataFrame]) -> Dict[str, np.ndarray]:
         from models import t3_data as TD3
         from models import t3_redes as NR
 
@@ -126,7 +135,8 @@ class ModeloConservado:
         conj = NR.ConjuntoT3(prep.transform_num(filas), prep.transform_cat_codes(filas), np.ones(len(filas), "int64"),
                              np.zeros(len(filas), "int64"), TD3.construir_secuencias_t3(filas, sem, k))
         dev = self._dispositivo()
-        return np.mean([NR.predecir_cif(r, conj, dev) for r in redes], axis=0)
+        por_red = [NR.predecir_cifs(r, conj, dev) for r in redes]
+        return {c_: np.mean([x[c_] for x in por_red], axis=0) for c_ in ("F1", "F2", "S")}
 
     def _predecir_gru_t5(self, filas: pd.DataFrame, sem: Optional[pd.DataFrame], secuencias: Optional[np.ndarray] = None) -> np.ndarray:
         from models import gru as G

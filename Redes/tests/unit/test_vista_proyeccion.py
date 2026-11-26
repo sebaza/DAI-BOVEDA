@@ -61,7 +61,8 @@ def test_poblaciones_match_the_spec_table():
     assert VP.CORTE_ACTUAL == "202610"
     assert VP.POBLACIONES == (
         {"bloque": "continuidad", "tarea": "t1", "k": 1, "modelo": "cb_ben_pit", "cohorte": 2026},
-        {"bloque": "continuidad", "tarea": "t1", "k": 2, "modelo": "lr_acad", "cohorte": 2025},
+        {"bloque": "continuidad", "tarea": "t3", "k": 2, "modelo": "nn_gru", "cohorte": 2025},
+        {"bloque": "continuidad", "tarea": "t3", "k": 4, "modelo": "nn_gru", "cohorte": 2024},
         {"bloque": "eliminacion", "tarea": "t5", "k": 2, "modelo": "lr_umb", "cohorte": 2025},
         {"bloque": "eliminacion", "tarea": "t5", "k": 4, "modelo": "lr_umb", "cohorte": 2024},
         {"bloque": "egreso", "tarea": "t3", "k": 0, "modelo": "dt_lr_adm", "cohorte": 2026},
@@ -396,6 +397,9 @@ def test_mart_rows_are_one_per_block_and_filter_plus_meta():
     assert meta["corte"] == "202610" and meta["sin_proyeccion"]["n"] == 58 and "n_min" not in meta
 
 
+PT1 = {"bloque": "continuidad", "tarea": "t1", "k": 2, "modelo": "lr_acad", "cohorte": 2025}      # a T1 population for the cache tests
+
+
 class ModeloFalso:
     def __init__(self):
         self.llamadas = 0
@@ -416,7 +420,7 @@ def _preparar_cache(monkeypatch, filas):
 def test_a_changed_feature_value_with_the_same_ids_is_a_cache_miss(tmp_path, monkeypatch):
     f = {"f": pd.DataFrame({"episodio_id": [1, 2], "persona_key": ["a", "b"], "cod_programa": "P1", "periodo_admision": "202510", "x": [1.0, 2.0]})}
     modelo, _ = _preparar_cache(monkeypatch, f)
-    pob = VP.POBLACIONES[1]                                        # t1 lr_acad
+    pob = PT1                                                      # t1 lr_acad
     VP._salida_modelo(None, pob, tmp_path)
     VP._salida_modelo(None, pob, tmp_path)
     assert modelo.llamadas == 1 and len(list((tmp_path / "proyeccion_cache").glob("*.npy"))) == 1
@@ -428,7 +432,7 @@ def test_a_changed_feature_value_with_the_same_ids_is_a_cache_miss(tmp_path, mon
 def test_a_cache_hit_still_runs_the_reproduction_check(tmp_path, monkeypatch):
     f = {"f": pd.DataFrame({"episodio_id": [1, 2], "persona_key": ["a", "b"], "cod_programa": "P1", "periodo_admision": "202510", "x": [1.0, 2.0]})}
     modelo, verificaciones = _preparar_cache(monkeypatch, f)
-    pob = VP.POBLACIONES[1]
+    pob = PT1
     VP._salida_modelo(None, pob, tmp_path)
     VP._salida_modelo(None, pob, tmp_path)                         # hit
     assert len(verificaciones) == 2 and modelo.llamadas == 1       # verified both times, predicted once
@@ -445,7 +449,7 @@ def test_a_cache_hit_still_runs_the_reproduction_check(tmp_path, monkeypatch):
 def test_cache_key_covers_the_model_file_and_the_saved_predictions_file(tmp_path, monkeypatch):
     f = {"f": pd.DataFrame({"episodio_id": [1], "persona_key": ["a"], "cod_programa": "P1", "periodo_admision": "202510", "x": [1.0]})}
     modelo, _ = _preparar_cache(monkeypatch, f)
-    pob = VP.POBLACIONES[1]
+    pob = PT1
     VP._salida_modelo(None, pob, tmp_path)
     (tmp_path / "preds").mkdir()
     (tmp_path / "preds" / "t1_nuevas_k2.npz").write_bytes(b"saved predictions v2")        # the file it is verified against appeared / changed
@@ -465,9 +469,12 @@ def test_population_is_selected_by_cohort_k_cut_and_current_at_that_cut_never_by
     # at 202610) but they were at their cut and the model predicts exactly those events: they stay in. d was not current at the cut.
     # f (admission 202520) has its cut at 202610 and is current then. e belongs to another cohort.
     personas = {"202520": {"a", "b", "c", "e"}, "202610": {"a", "f"}}
-    for pob in (VP.POBLACIONES[5], VP.POBLACIONES[2]):             # T3 k=2 and T5 k=2, cohort 2025
-        filas, _ = VP._filas_de_poblacion(None, pob, personas=personas)
-        assert sorted(filas["episodio_id"]) == [1, 2, 3, 6]
+    t5 = next(p for p in VP.POBLACIONES if p["tarea"] == "t5" and p["cohorte"] == 2025)
+    filas, _ = VP._filas_de_poblacion(None, t5, personas=personas)
+    assert sorted(filas["episodio_id"]) == [1, 2, 3, 6]
+    t3 = next(p for p in VP.POBLACIONES if p["bloque"] == "egreso" and p["cohorte"] == 2025)       # T3 asks for who is still current at the close
+    filas, _ = VP._filas_de_poblacion(None, t3, personas=personas)
+    assert sorted(filas["episodio_id"]) == [1, 6]
 
 
 def test_current_at_an_earlier_cut_ignores_what_happened_afterwards():
@@ -624,3 +631,112 @@ def test_a_unit_without_its_own_duration_uses_the_most_frequent_one_of_its_progr
     r = VP.completar_duracion(d, moda)
     assert list(r["duracion_nominal_sem"].iloc[:3]) == [12.0, 10.0, 8.0] and np.isnan(r["duracion_nominal_sem"].iloc[3])   # P9: unknown
     assert list(VP.marcar_dispersion(r)["sin_duracion"]) == [False, False, False, True]
+
+
+# ------------------------------------------------------------------------------------------------ yearly outlook (T3) and the 2027 horizon
+def salida_t3(n, adm, k, modelo="nn_gru", h1=0.02, h2=0.01, U=None, inicio=1, persona=None):
+    """What ``_salida_modelo`` returns for a T3 population: base columns and the three curves ``[F1, F2, S]`` of constant hazards."""
+    from models.t3_data import JMAX, cif_desde_riesgos
+
+    U = JMAX - k if U is None else U
+    c = cif_desde_riesgos(np.full((n, U), h1), np.full((n, U), h2))
+    ids = np.arange(inicio, inicio + n)
+    base = pd.DataFrame({"episodio_id": ids, "persona_key": [f"t{i}" for i in ids] if persona is None else persona, "cod_programa": "P1",
+                         "periodo_admision": adm, "duracion_nominal": 10})
+    return {"base": base, "salida": np.stack([c["F1"], c["F2"], c["S"]])}
+
+
+def filas_t3(n=50, adm="202510", k=2, cohorte=2025, bloque="egreso", **kw):
+    pob = {"bloque": bloque, "tarea": "t3", "k": k, "modelo": "dt_lr_adm" if k == 0 else "nn_gru", "cohorte": cohorte}
+    return VP._a_filas(pob, salida_t3(n, adm, k, **kw)).assign(facultad="Ingeniería")
+
+
+def test_poblaciones_continuity_uses_t1_for_the_newest_cohort_and_t3_for_the_rest():
+    cont = [(p["tarea"], p["k"], p["modelo"], p["cohorte"]) for p in VP.POBLACIONES if p["bloque"] == "continuidad"]
+    assert cont == [("t1", 1, "cb_ben_pit", 2026), ("t3", 2, "nn_gru", 2025), ("t3", 4, "nn_gru", 2024)]
+
+
+def test_t3_rows_carry_the_yearly_outlook_conditioned_on_the_close():
+    f = filas_t3(40)
+    assert {"egresados_2026", "salidas_2026", "siguen_2026", "egresados_2027", "siguen_2034"} <= set(f)
+    for y in range(2026, 2035):
+        assert np.allclose(f[f"egresados_{y}"] + f[f"salidas_{y}"] + f[f"siguen_{y}"], 1.0)
+    assert f["egresados_2035"].isna().all()                                      # slot 20 of 202510 is 203420: nothing beyond is predicted
+    assert (f["egresados_2027"] > f["egresados_2026"]).all()
+
+
+def test_the_egress_block_gives_each_cohort_year_by_year_and_the_counts_add_up_to_n():
+    d = pd.concat([filas_t3(40, "202610", 0, 2026, inicio=1), filas_t3(30, "202510", 2, 2025, inicio=1000)], ignore_index=True)
+    b = VP.bloque_egreso(d)
+    por = {e["cohorte"]: e for e in b["perspectiva"]}
+    assert list(por) == [2026, 2025] and por[2026]["n"] == 40 and por[2025]["n"] == 30
+    assert [a["anio"] for a in por[2025]["anios"]][:2] == [2026, 2027] and por[2025]["anios"][-1]["anio"] == 2034
+    assert por[2026]["anios"][-1]["anio"] == 2035                                # slot 20 of 202610 is 203520
+    for e in por.values():
+        for a in e["anios"]:
+            tot = a["egresados"]["esperados"] + a["salidas"]["esperados"] + a["siguen"]["esperados"]
+            assert tot == pytest.approx(e["n"], abs=0.15), (e["cohorte"], a["anio"])
+            assert a["periodo"] == f"{a['anio']}20"
+            for m in ("egresados", "salidas", "siguen"):
+                assert 0 <= a[m]["lo"] <= a[m]["esperados"] <= a[m]["hi"] <= e["n"]
+    assert por[2025]["modelo"]["tarea"] == "T3" and por[2025]["modelo"]["k"] == 2 and por[2025]["modelo"]["tipo"] == "proyeccion"
+
+
+def test_the_egress_block_has_the_horizon_2027_with_every_cohort_inside():
+    d = pd.concat([filas_t3(40, "202610", 0, 2026, inicio=1), filas_t3(30, "202510", 2, 2025, inicio=1000)], ignore_index=True)
+    h = VP.bloque_egreso(d)["horizonte_2027"]
+    assert h["periodo"] == "202720" and h["n"] == 70
+    assert h["egresados"]["esperados"] == pytest.approx(d["egresados_2027"].sum(), abs=0.06)
+    assert h["egresados"]["esperados"] + h["salidas"]["esperados"] + h["siguen"]["esperados"] == pytest.approx(70, abs=0.15)
+
+
+def test_a_cohort_stops_at_the_last_year_every_student_of_it_has():
+    d = filas_t3(20, "202510", 2, 2025)
+    d.loc[:4, "egresados_2030"] = np.nan                                       # five of them have no prediction that far
+    e = VP.bloque_egreso(d)["perspectiva"][0]
+    assert e["anios"][-1]["anio"] == 2029 and e["ultimo_anio"] == 2029
+
+
+def test_an_egress_block_without_yearly_columns_keeps_its_old_shape():
+    b = VP.bloque_egreso(poblacion(1, 40, 2026, 0, "dt_lr_adm", "202610", "nominal_mas_2", 0.2, p2=0.4))
+    assert "perspectiva" not in b and "horizonte_2027" not in b
+
+
+def test_t3_continuity_is_the_probability_of_still_being_at_risk_at_the_end_of_2026():
+    f = filas_t3(40, bloque="continuidad")
+    assert f["p"].to_numpy() == pytest.approx(f["siguen_2026"].to_numpy()) and (f["horizonte"] == "202620").all()
+    d = pd.concat([poblacion(5000, 40, 2026, 1, "cb_ben_pit", "202610", "202710", 0.9).assign(tarea="t1"), f.assign(episodio_id=f["episodio_id"] + 9000)],
+                  ignore_index=True)
+    b = VP.bloque_continuidad(d)
+    modelos = {c["cohorte"]: c["modelo"]["tarea"] for c in b["por_cohorte"]}
+    assert modelos == {2026: "T1", 2025: "T3"} and b["n"] == 80
+    assert all("tarea" not in c for c in b["por_cohorte"])
+    assert b["esperados"] == pytest.approx(40 * 0.9 + f["p"].sum(), abs=0.15)
+
+
+def test_the_nominal_milestones_use_the_students_who_are_still_current_and_the_same_conditioning():
+    from models.t3_data import cif_desde_riesgos
+
+    c = cif_desde_riesgos(np.full((2, 18), 0.03), np.full((2, 18), 0.02))
+    p, per, _ = VP.hito_egreso(c["F1"], ["202510"] * 2, np.array([10, 10]), 2, 0, causas=c)
+    s0 = c["S"][:, 0]                                                           # 202610 is slot 3, u0 = 1
+    assert p[0] == pytest.approx((c["F1"][0, 7] - c["F1"][0, 0]) / s0[0]) and per[0] == "202920"
+    assert p[0] != pytest.approx(c["F1"][0, 7])                                 # not the plain curve from the cut: what happened in 202610 is known
+
+
+def test_the_t3_populations_keep_only_who_is_current_at_the_close_of_202610(monkeypatch):
+    snap = pd.DataFrame({"episodio_id": [1, 2, 3], "persona_key": list("abc"), "k": 2, "cohorte_anio": 2025, "periodo_admision": "202510",
+                         "causa": 0, "resultado": "censurado"})
+    monkeypatch.setattr(VP.MC, "snapshot_t3", lambda conn: (snap, None))
+    personas = {"202520": {"a", "b", "c"}, "202610": {"a", "c"}}               # b was current at the cut and left in 202610
+    pob = next(p for p in VP.POBLACIONES if p["bloque"] == "egreso" and p["cohorte"] == 2025)
+    filas, _ = VP._filas_de_poblacion(None, pob, personas=personas)
+    assert sorted(filas["episodio_id"]) == [1, 3]
+
+
+def test_the_milestone_figure_is_the_yearly_outlook_of_the_year_it_falls_in():
+    f = filas_t3(60, "202510", 2, 2025, h1=0.03, h2=0.02)                       # duration 10: slot 12 of 202510 is 203020
+    b = VP.bloque_egreso(f)
+    anio = next(a for a in b["perspectiva"][0]["anios"] if a["anio"] == 2030)
+    assert b["nominal_mas_2"]["hasta"] == "203020"
+    assert b["nominal_mas_2"]["esperados"] == pytest.approx(anio["egresados"]["esperados"], abs=0.06)

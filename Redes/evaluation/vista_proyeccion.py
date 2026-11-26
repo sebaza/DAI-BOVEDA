@@ -10,18 +10,27 @@ kept models are rebuilt with the validated configuration and must reproduce thei
 Four blocks, each for "Toda la UCN", for every faculty and for every program (``vista_historica.por_filtro``; a program is keyed by its
 program code and listed in ``programas`` with its name and faculty; ``filtros`` keeps "Toda la UCN" and the faculties):
 
-* ``continuidad``  V-1, T1: expected number that continue, summed from the probability of continuing (``1 - p(no continua)``).
+Horizon: every model block answers about 2027 from data up to ``CORTE_ACTUAL``.
+
+* ``continuidad``  V-1: expected current students still studying in 2027. Cohort 2026 by T1 (k = 1 asks exactly about enrolment one year after
+  its cut, ``1 - p(no continua)``); every other cohort by T3 (not graduated and not left by the end of 202620, ``siguen_2026``). Each
+  ``por_cohorte`` entry keeps the ``modelo`` of its own task.
 * ``eliminacion``  V-2, T5 (``orientativo``: the model did not see the 2025 regulation and the ``E`` states are under-recorded since
-  202420, P75): expected eliminations in the two semesters after the cut (``k + 1``, ``k + 2``). Part of that horizon has already
-  happened (202610): ``observados_hasta_hoy`` is reported APART and never added to ``esperados``.
-* ``egreso``       V-3, T3: expected graduates, cumulative from each cohort's cut, at the end of the nominal duration of the program
-  and two semesters later (``regla`` in the block), each with its range and the calendar period it corresponds to.
+  202420, P75): expected eliminations in the two semesters after the cut (``k + 1``, ``k + 2``). The cut of both populations is 202520, so the
+  horizon is 202610-202620: T5 never reaches 2027. Part of that horizon has already happened (202610): ``observados_hasta_hoy`` is
+  reported APART and never added to ``esperados``.
+* ``egreso``       V-3, T3, among the students CURRENT at the close (the curves are conditioned on being at risk at 202610, see
+  ``evaluation.perspectiva_t3``): ``horizonte_2027`` (graduated, left, still studying at the end of 2027, whole block) and ``perspectiva``
+  (per cohort, year by year from 2026 on, each with its range; a cohort stops at the last year its model predicts). Exits include elimination
+  (T3 does not separate it). The nominal-duration milestones stay (``nominal``, ``nominal_mas_2``), conditioned the same way.
 * ``umbral``       V-4, descriptive: current students at 0, 1 or 2 "reprobaciones" of the Art. 46 threshold in force since 202520.
                    Its block also carries ``dispersion``: the current students whose time since entry exceeds the nominal duration of the
                    program plus two years (``MARGEN_DISPERSION_SEM`` regular semesters). A count of what is, not a model.
 
 Populations (``POBLACIONES``): the snapshot rows of the cohort and ``k`` of each model whose cut is closed (<= 202610) and whose
-person is a current student at the close of 202610; never selected by the snapshot label (it may carry 202620 data). Each
+person is a current student at the close of their cut (T1, T5) and, for T3, also at the close of 202610; never selected by the snapshot
+label (it may carry 202620 data). Cohorts before 2024 have no T3 cut that is still ahead (their current students are past ``k = 4``): they
+have no entry and no outlook. Each
 entry of ``por_cohorte`` carries its ``corte`` and ``horizonte`` so the reader knows exactly what is projected. Inside one block
 nobody is counted twice (checked). The same person may appear in two blocks: they answer different questions.
 
@@ -51,6 +60,7 @@ import pandas as pd
 
 from evaluation import facultades as FA
 from evaluation import modelos_conservados as MC
+from evaluation import perspectiva_t3 as PT
 from evaluation import vista_modelo_visible as MVIS
 from evaluation.grupos_facultad import poner_facultad, sin_nan
 from evaluation.vista_historica import UCN, codigos_presentes, construir_filtros, lista_programas, por_filtro
@@ -68,7 +78,8 @@ COHORTE_PROYECTADA_DESDE = 2024
 Z95 = 1.96
 POBLACIONES: Tuple[Dict[str, Any], ...] = (
     {"bloque": "continuidad", "tarea": "t1", "k": 1, "modelo": "cb_ben_pit", "cohorte": 2026},
-    {"bloque": "continuidad", "tarea": "t1", "k": 2, "modelo": "lr_acad", "cohorte": 2025},
+    {"bloque": "continuidad", "tarea": "t3", "k": 2, "modelo": "nn_gru", "cohorte": 2025},
+    {"bloque": "continuidad", "tarea": "t3", "k": 4, "modelo": "nn_gru", "cohorte": 2024},
     {"bloque": "eliminacion", "tarea": "t5", "k": 2, "modelo": "lr_umb", "cohorte": 2025},
     {"bloque": "eliminacion", "tarea": "t5", "k": 4, "modelo": "lr_umb", "cohorte": 2024},
     {"bloque": "egreso", "tarea": "t3", "k": 0, "modelo": "dt_lr_adm", "cohorte": 2026},
@@ -76,6 +87,9 @@ POBLACIONES: Tuple[Dict[str, Any], ...] = (
     {"bloque": "egreso", "tarea": "t3", "k": 4, "modelo": "nn_gru", "cohorte": 2024})
 BLOQUES = ("continuidad", "eliminacion", "egreso", "umbral")
 GRUPO = ["cohorte", "k", "modelo", "corte", "horizonte"]
+ANIO_META = 2027                        # horizon of every projection block: the end of 2027 (period 202720) from data up to CORTE_ACTUAL
+ANIOS = tuple(range(2026, 2037))        # calendar years of the yearly outlook (end = ``AAAA20``); each cohort stops where its model stops
+ESTADISTICAS_ANUALES = ("egresados", "salidas", "siguen")
 CATEGORIAS_UMBRAL = ("en_umbral", "a_1", "a_2", "lejos")
 MARGEN_DISPERSION_SEM = 4               # "dispersion": more than the nominal duration + 2 years (4 regular semesters) since entry
 
@@ -103,7 +117,7 @@ def _sin_repetidos(d: pd.DataFrame) -> None:
 
 def _grupos(d: pd.DataFrame) -> List[Tuple[Dict[str, Any], pd.DataFrame]]:
     """Sub-frames per (cohort, k, model, cut, horizon), newest cohort first. ``horizonte_desde`` rides along when present."""
-    claves = GRUPO + (["horizonte_desde"] if "horizonte_desde" in d else [])
+    claves = GRUPO + [c for c in ("horizonte_desde", "tarea") if c in d]
     out = []
     for valores, sub in d.groupby(claves, sort=False, dropna=False):
         out.append((dict(zip(claves, valores)), sub))
@@ -117,11 +131,13 @@ def _modelo_de_cohorte(tarea: str, clave: Mapping[str, Any]) -> Dict[str, Any]:
 
 
 def _entradas(d: pd.DataFrame, resumir, tarea: str) -> List[Dict[str, Any]]:
-    """``por_cohorte`` rows: one per (cohort, k, model, cut, horizon), whatever its size, each with the ``modelo`` object of its task."""
+    """``por_cohorte`` rows: one per (cohort, k, model, cut, horizon), whatever its size, each with the ``modelo`` object of its task
+    (the ``tarea`` column of the rows when there is one: a block may mix tasks, e.g. continuity by T1 and by T3)."""
     out = []
     for clave, sub in _grupos(d):
         c = {k: _python(v) for k, v in clave.items()}
-        c["modelo"] = _modelo_de_cohorte(tarea, c)
+        tarea_fila = c.pop("tarea", tarea)
+        c["modelo"] = _modelo_de_cohorte(tarea_fila, c)
         out.append({**c, "n": int(len(sub)), **resumir(sub)})
     return out
 
@@ -170,9 +186,10 @@ def bloque_eliminacion(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
 
 
 HITOS_EGRESO = ("nominal", "nominal_mas_2")
-REGLA_EGRESO = ("Egresados esperados acumulados desde el corte de cada cohorte hasta el final de la duración nominal del programa y "
-                "hasta dos semestres después (incidencia acumulada del modelo T3 conservado de esa cohorte). Cada cifra indica el "
-                "período calendario al que corresponde; la suma de todas las cohortes mezcla períodos distintos.")
+REGLA_EGRESO = ("Egresados esperados, entre los estudiantes vigentes al cierre de 2026-1, hasta el final de la duración nominal del programa y "
+                "hasta dos semestres después (incidencia acumulada del modelo T3 conservado de cada cohorte, condicionada a seguir en la "
+                "carrera al cierre de 2026-1). Cada cifra indica el período calendario al que corresponde; la suma de todas las cohortes "
+                "mezcla períodos distintos. El avance año a año de cada cohorte y el horizonte 2027 salen de las mismas curvas.")
 
 
 def _por_hito(d: pd.DataFrame) -> Dict[str, Optional[Dict[str, Any]]]:
@@ -186,11 +203,52 @@ def _por_hito(d: pd.DataFrame) -> Dict[str, Optional[Dict[str, Any]]]:
     return out
 
 
+def _estadisticas_del_anio(v: pd.DataFrame, anio: int) -> Dict[str, Dict[str, Any]]:
+    """Graduated / left / still studying at the end of ``anio`` over the rows ``v``, each with its range. ``siguen`` is ``1 - graduated - left``
+    per student, so the three expected counts add up to the number of students."""
+    return {m: _estadistico(v[f"{m}_{anio}"].to_numpy(dtype="float64")) for m in ESTADISTICAS_ANUALES}
+
+
+def _anios_en(d: pd.DataFrame) -> List[int]:
+    return [a for a in ANIOS if f"egresados_{a}" in d]
+
+
+def perspectiva_anual(d: pd.DataFrame) -> List[Dict[str, Any]]:
+    """Per cohort (newest first), year by year from 2026 on: the expected graduated, left (elimination included) and still studying at the end of
+    each calendar year among the cohort's current students, each with its range. A cohort stops at the last year every one of its students has a
+    model prediction for (``ultimo_anio``); nothing is extrapolated. ``modelo`` is the T3 model that scored the cohort."""
+    out: List[Dict[str, Any]] = []
+    for cohorte, sub in sorted(d.groupby("cohorte", sort=False), key=lambda g: -int(g[0])):
+        anios = []
+        for a in _anios_en(sub):
+            if sub[f"egresados_{a}"].isna().any():
+                break
+            anios.append({"anio": a, "periodo": f"{a}20", **_estadisticas_del_anio(sub, a)})
+        if not anios:
+            continue
+        fila = sub.iloc[0]
+        clave = {"cohorte": int(cohorte), "k": int(fila["k"]), "modelo": str(fila["modelo"])}
+        out.append({"cohorte": int(cohorte), "n": int(len(sub)), "k": clave["k"], "corte": CORTE_ACTUAL, "ultimo_anio": anios[-1]["anio"],
+                    "modelo": _modelo_de_cohorte("t3", clave), "anios": anios})
+    return out
+
+
+def horizonte_2027(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
+    """The whole block at the end of 2027 (period 202720): expected graduated, left and still studying over the students with a prediction up to there."""
+    col = f"egresados_{ANIO_META}"
+    if col not in d:
+        return None
+    v = d.loc[d[col].notna()]
+    return {"periodo": f"{ANIO_META}20", "n": int(len(v)), **_estadisticas_del_anio(v, ANIO_META)} if len(v) else None
+
+
 def bloque_egreso(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
-    """V-3. ``d.p_nominal`` / ``d.p_nominal_mas_2`` are the cumulative probabilities of graduating from the cut up to the end of the
+    """V-3. ``d.p_nominal`` / ``d.p_nominal_mas_2`` are the cumulative probabilities of graduating from the close up to the end of the
     nominal duration of the program and two semesters later; ``d.per_*`` the calendar period (``AAAA10`` / ``AAAA20``) of each.
     A milestone that already happened (period up to the close, ``p`` NaN) is left out of its figure and counted apart
-    (``ya_pasado_*``); ``d.trunc`` marks rows whose milestone went past the horizon of the model (``horizonte_truncado``)."""
+    (``ya_pasado_*``); ``d.trunc`` marks rows whose milestone went past the horizon of the model (``horizonte_truncado``).
+    With the yearly columns of the T3 rows (``egresados_AAAA`` / ``salidas_AAAA`` / ``siguen_AAAA``) the block also carries ``perspectiva`` (per
+    cohort, year by year) and ``horizonte_2027`` (the whole block at the end of 2027)."""
     _sin_repetidos(d)
     n = int(len(d))
     if n == 0:
@@ -198,22 +256,30 @@ def bloque_egreso(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
     aparte = {f"ya_pasado_{h}": int(d[f"p_{h}"].isna().sum()) for h in HITOS_EGRESO}
     truncados = int(d["trunc"].astype(bool).sum()) if "trunc" in d else 0
     entradas = _entradas(d, _por_hito, "t3")
-    return {"n": n, "regla": REGLA_EGRESO, **_por_hito(d), **aparte, "horizonte_truncado": truncados,
-            "por_cohorte": entradas, **_modelos(entradas)}
+    out = {"n": n, "regla": REGLA_EGRESO, **_por_hito(d), **aparte, "horizonte_truncado": truncados,
+           "por_cohorte": entradas, **_modelos(entradas)}
+    if _anios_en(d):
+        out["horizonte_2027"] = horizonte_2027(d)
+        out["perspectiva"] = perspectiva_anual(d)
+    return out
 
 
 def hito_egreso(cif: np.ndarray, periodos_admision: Sequence[str], duracion: np.ndarray, k: int,
-                extra: int) -> Tuple[np.ndarray, List[Optional[str]], np.ndarray]:
+                extra: int, causas: Optional[Mapping[str, np.ndarray]] = None) -> Tuple[np.ndarray, List[Optional[str]], np.ndarray]:
     """Cumulative incidence and calendar period at the end of slot ``duracion + extra`` (``u = slot - k`` semesters after the cut).
 
     A milestone that already happened (``u < 1`` or its period is not after ``CORTE_ACTUAL``) gets ``p = NaN`` and no period: it is
-    not a projection. ``u`` above the horizon of the model is clipped to it and flagged in the third value."""
+    not a projection. ``u`` above the horizon of the model is clipped to it and flagged in the third value. With ``causas`` (the T3 curves
+    ``F1`` / ``F2`` / ``S``) the probability is conditioned on being at risk at ``CORTE_ACTUAL``: the figure is about the CURRENT students."""
     U = cif.shape[1]
     slot = np.asarray(duracion, dtype="int64") + extra
     u = slot - int(k)
     periodos = [R.ordinal_a_periodo(base_ordinal(a) + int(x) - 1) for a, x in zip(periodos_admision, slot)]
     pasado = (u < 1) | np.array([per <= CORTE_ACTUAL for per in periodos], dtype=bool)
-    p = np.clip(cif[np.arange(len(cif)), np.clip(u, 1, U) - 1], 0.0, 1.0)
+    if causas is None:
+        p = np.clip(cif[np.arange(len(cif)), np.clip(u, 1, U) - 1], 0.0, 1.0)
+    else:
+        p = PT.condicionado(causas, PT.semestres_al_cierre(periodos_admision, k, CORTE_ACTUAL), np.clip(u, 1, U))[0]
     return np.where(pasado, np.nan, p), [None if x else per for per, x in zip(periodos, pasado)], (u > U) & ~pasado
 
 
@@ -447,6 +513,8 @@ def _filas_de_poblacion(conn, pob: Mapping[str, Any], personas: Optional[Mapping
         for c in cortes[m].dropna().unique():
             vigente |= (cortes == c) & snap["persona_key"].isin(personas.get(c, set()))
         m &= vigente
+        if pob["tarea"] == "t3":                        # the yearly outlook is about who is still current at the close: the curves are conditioned on it
+            m &= snap["persona_key"].isin(personas.get(CORTE_ACTUAL, set()))
     return snap.loc[m].reset_index(drop=True), sem
 
 
@@ -500,14 +568,18 @@ def _prediccion_en_cache(modelo, pob: Mapping[str, Any], entrada: pd.DataFrame, 
     if sem is not None:
         sem = sem.loc[sem["episodio_id"].isin(entrada["episodio_id"])].sort_values(["episodio_id", "j"])
     clave = hashlib.sha256("|".join([
-        str(VERSION_CACHE), CORTE_ACTUAL, str(sorted(pob.items())), _hash_frame(entrada), _hash_frame(sem),
+        str(VERSION_CACHE), CORTE_ACTUAL, str(sorted(pob.items())), "causas" if pob["tarea"] == "t3" else "", _hash_frame(entrada), _hash_frame(sem),
         _hash_archivo(MC.ruta_modelo(artefactos, pob["tarea"], k, pob["modelo"])),
         _hash_archivo(MC.archivo_predicciones(pob["tarea"], k, pob["modelo"], artefactos))]).encode()).hexdigest()[:24]
     carpeta = Path(artefactos) / "proyeccion_cache"
     ruta = carpeta / f"{pob['tarea']}_k{k}_{pob['modelo']}_{pob['cohorte']}_{clave}.npy"
     if ruta.exists():
         return np.load(ruta)
-    salida = np.asarray(modelo.predecir(entrada) if pob["tarea"] == "t1" else modelo.predecir(entrada, sem), dtype="float64")
+    if pob["tarea"] == "t3":                            # the three curves F1 (egress), F2 (exit), S (at risk): [3, n, U]
+        c = modelo.predecir_causas(entrada, sem)
+        salida = np.stack([np.asarray(c[x], dtype="float64") for x in ("F1", "F2", "S")])
+    else:
+        salida = np.asarray(modelo.predecir(entrada) if pob["tarea"] == "t1" else modelo.predecir(entrada, sem), dtype="float64")
     carpeta.mkdir(parents=True, exist_ok=True)
     tmp = ruta.with_suffix(".tmp.npy")
     np.save(tmp, salida)
@@ -549,14 +621,23 @@ def _a_filas(pob: Mapping[str, Any], s: Mapping[str, Any]) -> pd.DataFrame:
                 "horizonte_desde": [R.horizonte_periodo(c, 1) for c in cortes]}
         extra = {"p": s["salida"], "obs": s["obs"]}
     else:
-        extra, meta = {}, {"corte": [_corte(a, k) for a in b["periodo_admision"]], "horizonte": "nominal_mas_2"}
-        for h, mas in zip(HITOS_EGRESO, (0, 2)):
-            p, per, trunc = hito_egreso(s["salida"], b["periodo_admision"], b["duracion_nominal"].to_numpy(), k, mas)
-            extra[f"p_{h}"], extra[f"per_{h}"] = p, per
-            extra["trunc"] = trunc | extra.get("trunc", False)
+        causas = {"F1": s["salida"][0], "F2": s["salida"][1], "S": s["salida"][2]}
+        anual = PT.por_anio(causas, list(b["periodo_admision"]), k, CORTE_ACTUAL, ANIOS)
+        columnas = {f"{m}_{a}": v for a, por in anual.items() for m, v in por.items()}
+        cortes = [_corte(a, k) for a in b["periodo_admision"]]
+        if pob["bloque"] == "continuidad":              # still at risk at the start of 2027: not graduated and not left by the end of 202620
+            meta = {"corte": cortes, "horizonte": f"{ANIOS[0]}20"}
+            extra = {"p": anual[ANIOS[0]]["siguen"], "sin_hist": np.nan, **columnas}
+        else:
+            meta, extra = {"corte": cortes, "horizonte": "nominal_mas_2"}, {}
+            for h, mas in zip(HITOS_EGRESO, (0, 2)):
+                p, per, trunc = hito_egreso(causas["F1"], b["periodo_admision"], b["duracion_nominal"].to_numpy(), k, mas, causas)
+                extra[f"p_{h}"], extra[f"per_{h}"] = p, per
+                extra["trunc"] = trunc | extra.get("trunc", False)
+            extra.update(columnas)
     return pd.DataFrame({"episodio_id": b["episodio_id"].astype("int64").to_numpy(), "persona_key": b["persona_key"].to_numpy(),
                          "cod_programa": b["cod_programa"].to_numpy(), "cohorte": int(pob["cohorte"]), "k": k,
-                         "modelo": pob["modelo"], **meta, **extra})
+                         "modelo": pob["modelo"], "tarea": pob["tarea"], **meta, **extra})
 
 
 def _puntuar(conn, pob: Mapping[str, Any], artefactos: Path, personas: Optional[Mapping[str, Set[Any]]] = None) -> pd.DataFrame:
@@ -643,11 +724,15 @@ def construir(conn, artefactos: Path) -> Dict[str, Any]:
         actuales[["episodio_id", "facultad", "cod_programa"]], on="episodio_id", how="left")
     por_bloque: Dict[str, List[pd.DataFrame]] = {b: [] for b in ("continuidad", "eliminacion", "egreso")}
     previa = None
-    for pob in POBLACIONES:
+    salidas: Dict[Tuple[str, int, str, int], Dict[str, Any]] = {}
+    for pob in sorted(POBLACIONES, key=lambda p: ("t1", "t3", "t5").index(p["tarea"])):
         if previa is not None and pob["tarea"] != previa:
             MC.limpiar_cache()                                  # one task's snapshot at a time
         previa = pob["tarea"]
-        por_bloque[pob["bloque"]].append(poner_facultad(_puntuar(conn, pob, artefactos, personas), programas))
+        clave = (pob["tarea"], int(pob["k"]), pob["modelo"], int(pob["cohorte"]))
+        if clave not in salidas:                                # a T3 population feeds two blocks (continuity and egress): scored once
+            salidas[clave] = _salida_modelo(conn, pob, artefactos, personas)
+        por_bloque[pob["bloque"]].append(poner_facultad(_a_filas(pob, salidas[clave]), programas))
     poblaciones = {b: pd.concat(v, ignore_index=True) for b, v in por_bloque.items()}
     doc = construir_documento(actuales, None, poblaciones, cuentas, programas, marcar_dispersion(_ingresos_con_duracion(conn, actuales)))
     destino = artefactos / "vista_proyeccion.json"
@@ -676,6 +761,12 @@ def resumen(doc: Mapping[str, Any]) -> str:
                                      + "; ".join(f"{c['cohorte']} k={c['k']} n={c['n']} {c['esperados']}" for c in b["por_cohorte"]) if b else "sin datos"))
     b = uno("egreso")
     lineas.append("egreso: " + (f"n={b['n']}; " + "; ".join(f"{h} {rng(b[h])} {b[h]['desde']}-{b[h]['hasta']}" for h in HITOS_EGRESO if b[h]) if b else "sin datos"))
+    h = (b or {}).get("horizonte_2027")
+    if h:
+        lineas.append(f"horizonte {h['periodo']} (n={h['n']}): egresados {rng(h['egresados'])}, salidas {rng(h['salidas'])}, siguen {rng(h['siguen'])}")
+        for e in b["perspectiva"]:
+            lineas.append(f"  cohorte {e['cohorte']} n={e['n']} k={e['k']} hasta {e['ultimo_anio']}: " + "; ".join(
+                f"{a['anio']} egr {a['egresados']['esperados']:.0f} sal {a['salidas']['esperados']:.0f} sig {a['siguen']['esperados']:.0f}" for a in e["anios"][:3]))
     b = uno("umbral")
     lineas.append("umbral: " + (f"n={b['n']}, en_umbral={b['en_umbral']}, a_1={b['a_1']}, a_2={b['a_2']}, lejos={b['lejos']}"
                                 + (f", dispersion={b['dispersion']} (sin duracion {b['dispersion_sin_duracion']})" if "dispersion" in b else "")

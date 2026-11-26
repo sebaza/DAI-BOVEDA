@@ -7,7 +7,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import {
-  neuralApi, type ConModelo, type FacultadFiltro, type ModeloVisible, type ProyCohorte, type ProyCohorteEgreso, type ProyContinuidad, type ProyEgreso, type ProyEliminacion, type ProyHito,
+  neuralApi, type ConModelo, type FacultadFiltro, type ModeloVisible, type ProyCohorte, type ProyCohorteEgreso, type ProyContinuidad, type ProyEgreso, type ProyEliminacion, type ProyHito, type ProyHorizonte,
   type ProyUmbral, type ProyeccionVista,
 } from "../lib/neural";
 import {
@@ -54,7 +54,7 @@ export function NeuralLoQueViene({ seleccion, onSeleccion }: { seleccion: Selecc
       <NeuralSelectorPoblacion idPrefijo="neural-proy" jerarquia={jerarquia} seleccion={r.seleccion} onSeleccion={onSeleccion} programaSinDatos={r.programaSinDatos} facultadSinDatos={r.facultadSinDatos}>
         {estado.fase === "ok" && estado.datos.disponible ? (
           <p className="min-w-0 basis-full text-xs leading-5 text-[var(--portal-muted)]">
-            {TX.soloGrupos}{estado.datos.corte ? ` ${textoCorte(estado.datos.corte)}.` : ""}{notaFacultades ? ` ${notaFacultades}` : ""}
+            {TX.horizonte} {TX.soloGrupos}{estado.datos.corte ? ` ${textoCorte(estado.datos.corte)}.` : ""}{notaFacultades ? ` ${notaFacultades}` : ""}
           </p>
         ) : null}
       </NeuralSelectorPoblacion>
@@ -246,7 +246,10 @@ function BloqueContinuidad({ n, b, corte, corteCrudo, sinProyeccion }: { n: numb
 
 function ContenidoContinuidad({ b }: { b: ProyContinuidad }) {
   const t = TX.continuidad;
-  const filas = filasDeCohortes(b.por_cohorte);
+  const filas = filasDeCohortes(b.por_cohorte).map((f, i) => {
+    const c = b.por_cohorte[i];
+    return c.modelo?.tarea === "T3" ? { ...f, nota: t.notaTiempoEgreso } : { ...f, nota: t.notaContinuidad };
+  });
   const sinHistorial = b.por_cohorte.reduce((s, c) => s + (c.sin_historial_beneficios ?? 0), 0);
   return (
     <>
@@ -286,6 +289,7 @@ function BloqueEliminacion({ n, b, corte, corteCrudo }: { n: number; b: ProyElim
 
 function ContenidoEliminacion({ b }: { b: ProyEliminacion }) {
   const t = TX.eliminacion;
+  const hasta = b.por_cohorte.flatMap((c) => (c.horizonte ? [c.horizonte] : [])).sort().pop();     // the furthest period any row projects (the model sees two semesters after each cut)
   const filas = filasDeCohortes(b.por_cohorte).map((f, i) => {
     const c = b.por_cohorte[i];
     return c.horizonte_desde && c.horizonte
@@ -303,7 +307,7 @@ function ContenidoEliminacion({ b }: { b: ProyEliminacion }) {
           ) : <Vacio>{TX.sinDatos}</Vacio>}
         </div>
         <div className={`min-w-0 space-y-4 ${PRIMERO_EN_CELULAR}`}>
-          <Clave valor={entero(Math.round(b.esperados))} texto={<>{t.clave} (de {entero(b.n)} estudiantes)</>}>
+          <Clave valor={entero(Math.round(b.esperados))} texto={<>{hasta ? llenar(t.clave, { hasta: periodoLegible(hasta) }) : t.claveSinPeriodo} (de {entero(b.n)} estudiantes)</>}>
             <Rango lo={b.lo} hi={b.hi} esperados={b.esperados} />
             {b.pocos_casos ? <div className="mt-1"><PocosCasos /></div> : null}
           </Clave>
@@ -343,6 +347,8 @@ function ContenidoEgreso({ b }: { b: ProyEgreso }) {
   return (
     <div className="space-y-5">
       {b.pocos_casos ? <PocosCasos /> : null}
+      {b.horizonte_2027 ? <Horizonte2027 h={b.horizonte_2027} /> : null}
+      <h3 className="text-base font-semibold leading-6 text-[var(--portal-fg)]">{t.ventanas}</h3>
       <div className="grid gap-5 lg:grid-cols-2">
         <VentanaEgreso titulo={t.nominal} hito="nominal" total={b.nominal} por={b.por_cohorte} yaPasado={b.ya_pasado_nominal} n={b.n} conModelo={modeloPorCohorte(b)} />
         <VentanaEgreso titulo={t.nominalMas2} hito="nominal_mas_2" total={b.nominal_mas_2} por={b.por_cohorte} yaPasado={b.ya_pasado_nominal_mas_2} n={b.n} conModelo={modeloPorCohorte(b)} />
@@ -355,6 +361,23 @@ function ContenidoEgreso({ b }: { b: ProyEgreso }) {
         <summary className="cursor-pointer font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">{t.reglaTitulo}</summary>
         <p className="mt-1">{t.regla}</p>
       </details>
+    </div>
+  );
+}
+
+/** Todo el bloque al cierre de 2027: egresados esperados (la cifra principal), con las salidas y quienes siguen; cada cifra con su rango. */
+function Horizonte2027({ h }: { h: ProyHorizonte }) {
+  const t = TX.egreso.horizonte;
+  return (
+    <div className="min-w-0 space-y-2 rounded-md border border-[var(--boveda-linea)] p-3">
+      <h3 className="text-base font-semibold leading-6 text-[var(--portal-fg)]">{t.titulo}</h3>
+      <Clave valor={entero(Math.round(h.egresados.esperados))} texto={llenar(t.clave, { n: entero(h.n) })}>
+        <Rango lo={h.egresados.lo} hi={h.egresados.hi} esperados={h.egresados.esperados} />
+        {h.pocos_casos ? <div className="mt-1"><PocosCasos /></div> : null}
+      </Clave>
+      <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">
+        {llenar(t.salidas, { salidas: `${entero(Math.round(h.salidas.esperados))} (${rangoTexto(h.salidas.lo, h.salidas.hi)})`, siguen: `${entero(Math.round(h.siguen.esperados))} (${rangoTexto(h.siguen.lo, h.siguen.hi)})` })}
+      </p>
     </div>
   );
 }

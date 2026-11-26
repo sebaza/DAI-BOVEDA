@@ -116,6 +116,19 @@ def test_person_period_logistic_learns_the_covariate_and_gives_monotone_curves()
     assert info["C"] in (0.1, 1.0) and info["filas_persona_periodo"] == int(tr["u"].sum())
 
 
+def test_logistic_gives_both_causes_and_the_graduation_curve_is_the_one_already_kept():
+    df = sintetico(900)
+    tr, va = df.iloc[:600].reset_index(drop=True), df.iloc[600:].reset_index(drop=True)
+    prep = Preprocesador(["x", "duracion_nominal"], ["cod_programa"], min_count=5).fit(tr)
+    m, _ = DT.logistica_ajustar(prep, tr, va, K, grid_c=(0.1,))
+    d = pd.DataFrame({"x": [-1.5, 1.5], "duracion_nominal": 10.0, "cod_programa": ["B", "A"]})
+    c = DT.logistica_cifs(m, prep, d, K)
+    assert set(c) == {"F1", "F2", "S"} and c["F2"].shape == (2, TD.JMAX - K)
+    assert np.array_equal(c["F1"], DT.logistica_cif(m, prep, d, K))                 # same numbers as before, bit for bit
+    assert np.allclose(c["F1"] + c["F2"] + c["S"], 1.0)
+    assert (np.diff(c["F2"], axis=1) >= -1e-12).all()
+
+
 def test_catboost_person_period_smoke():
     pytest.importorskip("catboost")
     df = sintetico(600, seed=2)
@@ -171,6 +184,18 @@ def test_network_shapes_determinism_and_learning():
     assert r1["nll_valid"] < base                                           # it learned something
     hi = va["x"].to_numpy() > 0.5
     assert f1[hi, -1].mean() > f1[~hi & (va["x"].to_numpy() < -0.5), -1].mean()
+
+
+def test_network_gives_both_causes_and_the_graduation_curve_is_unchanged():
+    df = sintetico(600, seed=1)
+    tr, va = df.iloc[:450].reset_index(drop=True), df.iloc[450:].reset_index(drop=True)
+    U = TD.JMAX - K
+    dev = torch.device("cpu")
+    r = NR.entrenar(_conjunto(tr), _conjunto(va), [3], U, seed=0, device=dev)
+    c = NR.predecir_cifs(r["model"], _conjunto(va), dev)
+    assert set(c) == {"F1", "F2", "S"} and c["F2"].shape == (len(va), U)
+    assert np.array_equal(c["F1"], NR.predecir_cif(r["model"], _conjunto(va), dev))
+    assert np.allclose(c["F1"] + c["F2"] + c["S"], 1.0)
 
 
 def test_gru_variant_trains_and_uses_the_sequence_input():

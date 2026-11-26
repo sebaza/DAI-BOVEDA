@@ -9,6 +9,7 @@ import { generacionPorDefecto } from "../lib/neuralCohortes";
 import { agruparPorAnio, hayEnCurso, opcionResultadosGeneracion } from "../lib/neuralGraficosCohortes";
 import { COHORTES_TEXTOS as TX, GENERACION_TEXTOS as GT, llenar } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
+import { NeuralPerspectivaGeneracion } from "./NeuralPerspectivaGeneracion";
 import { NeuralResumenGeneracion, TODAS, listaGeneraciones, periodoDeCurva } from "./NeuralResumenGeneracion";
 import { NeuralSelectorPoblacion, UCN, resolverFiltro, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
 import {
@@ -114,6 +115,7 @@ function Programa({ cod, onVerTraslados }: { cod: string; onVerTraslados?: () =>
   return (
     <div className="space-y-5">
       <NeuralResumenGeneracion hist={hist} proy={proy} opciones={opciones} valor={valor} onValor={setElegida} />
+      {valor !== TODAS && Number.isFinite(Number(valor)) ? <NeuralPerspectivaGeneracion proy={proy} cohorte={Number(valor)} /> : null}
       <Resultados estado={estado} cohorte={curva.periodo ?? ""} sinPeriodo={valor !== TODAS && curva.periodo === null} anioVarios={valor !== TODAS && curva.varios ? valor : null} onVerTraslados={onVerTraslados} />
     </div>
   );
