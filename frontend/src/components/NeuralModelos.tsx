@@ -371,7 +371,7 @@ function VistaCatBoost({ datos }: { datos: ResumenModelos }) {
         opciones={(["t1", "t2", "t3"] as const).map((id) => ({ id, label: NOMBRE_CORTO[id] }))} />
       <DiagramaCatBoost p={p} />
       <Explicacion
-        mira="Las mismas variables que la regresión: perfil de ingreso, agregados al corte, estadística del curso. Maneja directamente las variables categóricas."
+        mira="Las mismas variables que la regresión: perfil de ingreso, agregados al corte, estadística del curso. En T2 suma además cómo le fue antes a la persona en el mismo tipo de ramo (profesional, ciencias básicas, general u otro) y en las familias de ciencias básicas. Maneja directamente las variables categóricas."
         predice="La misma salida que cada tarea: probabilidad de no continuar (T1 Continuidad), de reprobar (T2 Aprobación por ramo) o riesgos por semestre (T3 Tiempo hasta egreso, en forma persona-período)."
         aprende="Agrega árboles de a uno; cada uno reduce el error que dejan los anteriores. Una parada temprana en una cohorte reservada decide cuántos conservar."
       />

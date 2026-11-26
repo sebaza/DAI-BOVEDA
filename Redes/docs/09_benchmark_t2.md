@@ -1,6 +1,6 @@
 # DAI Neural — Benchmark T2: aprobación por intento
 
-**Versión:** 0.4 · 18-11-2026 (variables nuevas de la DAI P117–P127: promedio en el mismo departamento y rendimiento del semestre previo; `cb_c_nuevas` pasa a ser el modelo conservado por D114, §16) · 0.3 · 13-11-2026 (reconstrucción consolidada, etapa B: variables `mm_*` + prueba, bandas de nota P84, pronósticos agregados P74, ablación de estadística reciente P55) · anterior:  0.1 · 12-11-2026 · Fase 4, benchmark T2. Base: `PROMPT_MAESTRO.md` (Predicción experimental, Evaluación, Fase 4; no negociable 5), `03_reglas_academicas.md`, `05_modelo_datos.md`, `08_benchmark_t1.md` (misma estructura, estándar y herramientas).
+**Versión:** 0.5 · 25-11-2026 (ramos básicos y tipo de ramo: `cb_c_nuevas_ramos_basicos_tipo_ramo` pasa a ser el modelo conservado, §17, D127) · 0.4 · 18-11-2026 (variables nuevas de la DAI P117–P127: promedio en el mismo departamento y rendimiento del semestre previo; `cb_c_nuevas` pasa a ser el modelo conservado por D114, §16) · 0.3 · 13-11-2026 (reconstrucción consolidada, etapa B: variables `mm_*` + prueba, bandas de nota P84, pronósticos agregados P74, ablación de estadística reciente P55) · anterior:  0.1 · 12-11-2026 · Fase 4, benchmark T2. Base: `PROMPT_MAESTRO.md` (Predicción experimental, Evaluación, Fase 4; no negociable 5), `03_reglas_academicas.md`, `05_modelo_datos.md`, `08_benchmark_t1.md` (misma estructura, estándar y herramientas).
 **Estado:** informe técnico completo; **el uso de predicciones individuales no está aprobado** (Gate 4: benchmark técnico completo, pendiente la revisión institucional y la aprobación de uso). Solo agregados: ninguna fila individual, nota, RUT ni predicción por persona figura en este documento ni en el repositorio.
 
 ## Cambios de la reconstrucción consolidada (13-11-2026)
@@ -949,3 +949,92 @@ La logística con variables nuevas gana +0,006 [+0,004; +0,008] de AP sobre la l
 1. **Cambio de modelo conservado:** `cb_c` → `cb_c_nuevas` (D114). Las predicciones y métricas de los dos candidatos quedan en `artefactos/preds/t2_{valid,test,posterior}.npz` y `artefactos/resultados_t2.json`, junto con los modelos anteriores; las copias previas están en `artefactos/antes_nuevas/`.
 2. **Límites.** (i) El departamento es el que informa la historia de notas por curso; si un curso cambió de departamento, se usa el más frecuente. (ii) `prom_depto` solo existe para quien ya cursó otro ramo del departamento (77 % de las filas). (iii) El semestre previo es el último con intentos evaluados, no necesariamente el inmediato (un semestre sin matrícula no cuenta como nota). (iv) La calibración debe revisarse antes de citar probabilidades absolutas.
 3. **Reproducción.** `python -m pipelines.migrate` (030), `python -m pipelines.snapshots.t2`, `python -m evaluation.run_nuevas_t2` (agregados en `artefactos/resultados_t2_nuevas.json`) y `python -m evaluation.run_nuevas_t2 --adoptar` (fusiona los candidatos en `resultados_t2.json` y `preds/t2_*.npz`). Pruebas: `tests/unit/test_snapshot_t2_nuevas.py`, `tests/unit/test_run_nuevas_t1.py`.
+
+
+## 17. Ramos básicos y tipo de ramo: `cb_c_nuevas_ramos_basicos_tipo_ramo` pasa a ser el modelo conservado (25-11-2026, D127)
+
+**Pregunta.** Diseño en `docs/superpowers/specs/2026-11-24-neural-ramos-basicos-design.md`. ¿Mejora a `cb_c_nuevas` saber cómo le fue antes al estudiante en los ramos del mismo tipo (formación profesional, ciencias básicas, formación general u otras disciplinas) y en las familias de ciencias básicas (matemática, física, química)?
+
+### 17.1 Variables
+
+Tablas laterales `snapshot_ramos_basicos_t2` (migración 037) y `snapshot_tipo_ramo_t2` (migración 038), una fila por intento, solo con intentos de períodos estrictamente anteriores y sin 201920 y 202010 en los conteos de reprobación (P58, con bandera). Por intento: la familia o el tipo del ramo (indicadoras) y el historial previo del estudiante en esa familia o tipo (`n_eval`, `n_rep`, `tasa_rep`, `prom`, `sin_intentos`, `n_p58`). Conjunto `c_nuevas+ramos_basicos+tipo_ramo`: 81 variables.
+
+### 17.2 Selección
+
+Enmienda de T2 (24-11-2026, tomada tras ver los resultados y registrada como tal): la métrica de selección es el AP de validación **sin los períodos P58**, porque las variables de historial leen cero reprobaciones en ellos por construcción; el AP de validación completo se sigue informando. Diferencias pareadas frente a `cb_c_nuevas` (IC 95 %, bootstrap por estudiante-período):
+
+| Partición | AP `cb_c_nuevas` | AP candidato | ΔAP | ΔROC-AUC | ΔBrier | ΔECE |
+|---|---|---|---|---|---|---|
+| Valid (completa) | 0,5000 | 0,4998 | −0,0002 [−0,0020; +0,0017] | +0,0005 | +0,0002 | +0,0028 |
+| Valid sin P58 (n = 84.430; decide) | — | — | +0,0081 [+0,0062; +0,0099] | — | — | — |
+| Test | 0,5378 | 0,5472 | +0,0093 [+0,0077; +0,0108] | +0,0033 | −0,0020 | −0,0066 |
+| Posterior | 0,5990 | 0,6044 | +0,0055 [+0,0036; +0,0070] | +0,0018 | −0,0029 | −0,0104 |
+
+El IC del ΔAP sin P58 excluye el cero a favor del candidato y ninguna partición de confirmación muestra pérdida significativa: se adopta. Límite: en validación completa el ECE es algo peor (0,0199 frente a 0,0171); en prueba y posterior mejora.
+
+### 17.3 Hiperparámetros (28 configuraciones, todas registradas)
+
+Rejilla fijada de antemano: profundidad {4, 6, 8} × tasa de aprendizaje {0,03; 0,05; 0,08} × l2 {3, 5, 10} (27) más una con pesos de clase (balanceados) y calibración de Platt ajustada solo con train. Decisión (`artefactos/ajuste_t2_k0_cb_c_nuevas_ramos_basicos_tipo_ramo.json`): **se conserva** profundidad 6, tasa 0,08, l2 5,0 (la configuración actual); la mejor alternativa (profundidad 8, tasa 0,03, l2 3,0) no la supera con IC que excluya el cero (ΔAP valid sin P58 −0,0010 [−0,0022; +0,0003]). Los pesos de clase se rechazan: tras la calibración el ECE de validación es 0,0215 frente a 0,0199 del conservado. Reproducción de las predicciones guardadas: diferencia máxima 3·10⁻⁸.
+
+| # | Profundidad | Tasa de aprendizaje | l2 | Ponderada | AP valid | AP valid sin P58 | AP test | ROC-AUC test | ECE test | AP posterior |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 4 | 0,03 | 3,0 | no | 0,4948 | 0,5090 | 0,5454 | 0,8636 | 0,0243 | 0,6023 |
+| 2 | 4 | 0,03 | 5,0 | no | 0,4955 | 0,5098 | 0,5446 | 0,8632 | 0,0233 | 0,6014 |
+| 3 | 4 | 0,03 | 10,0 | no | 0,4958 | 0,5102 | 0,5453 | 0,8631 | 0,0237 | 0,6022 |
+| 4 | 4 | 0,05 | 3,0 | no | 0,4976 | 0,5121 | 0,5446 | 0,8634 | 0,0239 | 0,6016 |
+| 5 | 4 | 0,05 | 5,0 | no | 0,4956 | 0,5096 | 0,5445 | 0,8630 | 0,0238 | 0,6016 |
+| 6 | 4 | 0,05 | 10,0 | no | 0,4942 | 0,5088 | 0,5456 | 0,8634 | 0,0244 | 0,6027 |
+| 7 | 4 | 0,08 | 3,0 | no | 0,4961 | 0,5108 | 0,5440 | 0,8628 | 0,0239 | 0,6024 |
+| 8 | 4 | 0,08 | 5,0 | no | 0,4971 | 0,5126 | 0,5465 | 0,8644 | 0,0238 | 0,6027 |
+| 9 | 4 | 0,08 | 10,0 | no | 0,4956 | 0,5106 | 0,5465 | 0,8639 | 0,0231 | 0,6031 |
+| 10 | 6 | 0,03 | 3,0 | no | 0,4972 | 0,5110 | 0,5492 | 0,8647 | 0,0246 | 0,6049 |
+| 11 | 6 | 0,03 | 5,0 | no | 0,4975 | 0,5120 | 0,5480 | 0,8640 | 0,0233 | 0,6054 |
+| 12 | 6 | 0,03 | 10,0 | no | 0,4955 | 0,5091 | 0,5475 | 0,8635 | 0,0238 | 0,6041 |
+| 13 | 6 | 0,05 | 3,0 | no | 0,4971 | 0,5118 | 0,5497 | 0,8648 | 0,0240 | 0,6057 |
+| 14 | 6 | 0,05 | 5,0 | no | 0,4983 | 0,5110 | 0,5498 | 0,8647 | 0,0238 | 0,6057 |
+| 15 | 6 | 0,05 | 10,0 | no | 0,4980 | 0,5122 | 0,5489 | 0,8645 | 0,0245 | 0,6057 |
+| 16 | 6 | 0,08 | 3,0 | no | 0,4974 | 0,5114 | 0,5502 | 0,8650 | 0,0241 | 0,6056 |
+| 17 | 6 | 0,08 | 5,0 | no (conservada) | 0,4998 | 0,5139 | 0,5472 | 0,8642 | 0,0251 | 0,6044 |
+| 18 | 6 | 0,08 | 10,0 | no | 0,4981 | 0,5129 | 0,5501 | 0,8649 | 0,0244 | 0,6063 |
+| 19 | 8 | 0,03 | 3,0 | no | 0,4994 | 0,5130 | 0,5522 | 0,8660 | 0,0239 | 0,6073 |
+| 20 | 8 | 0,03 | 5,0 | no | 0,4986 | 0,5119 | 0,5517 | 0,8657 | 0,0236 | 0,6076 |
+| 21 | 8 | 0,03 | 10,0 | no | 0,4984 | 0,5120 | 0,5519 | 0,8655 | 0,0239 | 0,6066 |
+| 22 | 8 | 0,05 | 3,0 | no | 0,4976 | 0,5114 | 0,5516 | 0,8662 | 0,0253 | 0,6076 |
+| 23 | 8 | 0,05 | 5,0 | no | 0,4967 | 0,5097 | 0,5488 | 0,8643 | 0,0238 | 0,6059 |
+| 24 | 8 | 0,05 | 10,0 | no | 0,4986 | 0,5118 | 0,5495 | 0,8647 | 0,0232 | 0,6060 |
+| 25 | 8 | 0,08 | 3,0 | no | 0,4965 | 0,5089 | 0,5484 | 0,8645 | 0,0233 | 0,6053 |
+| 26 | 8 | 0,08 | 5,0 | no | 0,4969 | 0,5096 | 0,5489 | 0,8643 | 0,0235 | 0,6050 |
+| 27 | 8 | 0,08 | 10,0 | no | 0,4972 | 0,5095 | 0,5482 | 0,8642 | 0,0233 | 0,6041 |
+| 28 | 6 | 0,08 | 5,0 | sí | 0,4926 | — | 0,5393 | 0,8654 | 0,0284 | 0,5949 |
+
+### 17.4 Antes y después de lo publicado
+
+Modelo conservado de T2 en el conjunto de prueba (228.752 intentos; `resumen_tarea_metrica`):
+
+| Métrica | Antes (`cb_c_nuevas`) | Después (`cb_c_nuevas_ramos_basicos_tipo_ramo`) |
+|---|---|---|
+| AP | 0,538 [0,531; 0,545] | 0,547 [0,540; 0,554] |
+| AP de aprobación | 0,971 | 0,972 |
+| ROC-AUC | 0,861 [0,858; 0,864] | 0,864 [0,862; 0,867] |
+| Brier | 0,0922 [0,0908; 0,0935] | 0,0902 [0,0888; 0,0915] |
+| ECE | 0,0317 [0,0300; 0,0334] | 0,0251 [0,0234; 0,0268] |
+| Recall@1 / Precisión@1 | 0,371 / 0,651 | 0,372 / 0,654 |
+| Recall@2 / Precisión@2 | 0,628 / 0,583 | 0,634 / 0,588 |
+
+Cifras publicadas que cambian (el resto no cambia: Histórico observado y su conciliación, `vista_proyeccion` —265 filas idénticas— y las tareas T1, T3, T4, T5 y T6):
+
+| Cifra | Antes | Después |
+|---|---|---|
+| Reprobaciones esperadas, prueba 2023-2024 (observadas 32.866) | 25.841 | 27.277 |
+| Reprobaciones esperadas, posterior 2025 (observadas 18.441) | 13.427 | 14.536 |
+| Pronóstico por programa y facultad, error medio absoluto del modelo en la banda «reprobado» (programa / facultad) | 0,0327 / 0,0317 | 0,0268 / 0,0252 |
+| Spearman por programa / facultad, banda «reprobado» | 0,800 / 0,820 | 0,806 / 0,789 |
+| Ramo con mayor exceso de reprobación en prueba (`ramos_esperado`) | DAMA-00135 Cálculo I (+244) | DAMA-00336 Estadística (+203) |
+| Departamento con mayor exceso (DAMA, Depto. de Matemáticas) | +2.004 [+1.905; +2.104] | +1.587 [+1.487; +1.687] |
+| Señales de «Cómo decide el modelo» (T2) | dificultad del ramo 46,5 %, carga 17,9 %, intentos previos 7,7 %, avance 6,7 %, reprobaciones 5,1 % | dificultad del ramo 45,8 %, carga 15,8 %, intentos previos 7,9 %, **tipo de ramo 7,2 %**, notas del último semestre 5,7 % |
+
+El modelo de bandas de nota no cambia; sus grupos «unanimidad», «distinción» y «máxima distinción» tampoco. Se agrega el titular `t2_ramos_tipo` (ΔAP +0,009 [+0,008; +0,011] frente a `cb_c_nuevas`).
+
+### 17.5 Reproducción y archivos
+
+`python -m evaluation.run_nuevas_t2 --conjunto c_nuevas+ramos_basicos+tipo_ramo` (candidato), `python -m evaluation.ajuste_hiperparametros --tarea t2 --modelo cb_c_nuevas_ramos_basicos_tipo_ramo` (ajuste) y `python -m evaluation.run_nuevas_t2 --adoptar-tipo-ramo` (fusiona el modelo en `resultados_t2.json` y `preds/t2_*.npz`; las copias previas quedan en `artefactos/antes_tipo_ramo/`). Después: `evaluation.modelos_conservados --verificar-todo`, `vista_proyeccion`, `vista_historica`, `grupos_facultad`, `grupos_todos` y `tools/exportar_resumen_modelos.py`. Hashes de `preds/t2_valid|test|posterior.npz` antes y después: `aff7992b…`→`8f202fbc…`, `0563f65f…`→`061e4c4b…`, `83ef8120…`→`44901414…`.

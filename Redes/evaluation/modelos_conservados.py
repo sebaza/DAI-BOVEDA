@@ -9,7 +9,7 @@ the validated configuration (same training window, same seeds ``(0, 1, 2)``, pre
 
 ``python -m evaluation.modelos_conservados --verificar-todo`` does it for every key and prints ``tarea k nombre max|dp|=...``.
 
-Kept models (docs/00_plan.md): T1 ``cb_acad`` (k=1), ``cb_ben_pit`` (k=1, cohorts >= 2024), ``lr_acad`` (k=2); T2 ``cb_c_nuevas``;
+Kept models (docs/00_plan.md): T1 ``cb_acad`` (k=1), ``cb_ben_pit`` (k=1, cohorts >= 2024), ``lr_acad`` (k=2); T2 ``cb_c_nuevas_ramos_basicos_tipo_ramo`` (D127: ``cb_c_nuevas`` + the basic-science families and the course-type groups; ``cb_c_nuevas`` stays rebuildable);
 T3 ``dt_lr_adm`` (k=0), ``nn_gru`` (k=2, 4); T5 ``lr_umb`` (k=2, 4; D126: logistic regression on profile + aggregates + rule-proximity columns; before it ``lr_agg``, D125: the target became the academic elimination, and D114 on the
 new label keeps the logistic regression; the previous GRUs ``gru_adm`` / ``gru_agg`` are still rebuildable). Models are fitted by the same primitives the
 runners call (``run_beneficios_cargas_t1.ajustar_modelos``, ``run_t2.cb_ajustar``, ``t3_discreto``, ``t3_redes``, ``gru``).
@@ -32,10 +32,13 @@ from pipelines.snapshots.rules import TRAIN_DESDE_OFICIAL
 
 SEMILLAS = (0, 1, 2)
 TOL = 1e-4
+NOMBRE_T2 = "cb_c_nuevas_ramos_basicos_tipo_ramo"
+# feature set (``models.t2_data.CONJUNTOS``) of each T2 model; the previous kept model stays rebuildable, the registry only lists the current one
+CONJUNTO_T2 = {"cb_c_nuevas": "c_nuevas", NOMBRE_T2: "c_nuevas+ramos_basicos+tipo_ramo"}
 CLAVES: Tuple[Tuple[str, int, str], ...] = (
-    ("t1", 1, "cb_acad"), ("t1", 1, "cb_ben_pit"), ("t1", 2, "lr_acad"), ("t2", 0, "cb_c_nuevas"),
+    ("t1", 1, "cb_acad"), ("t1", 1, "cb_ben_pit"), ("t1", 2, "lr_acad"), ("t2", 0, NOMBRE_T2),
     ("t3", 0, "dt_lr_adm"), ("t3", 2, "nn_gru"), ("t3", 4, "nn_gru"), ("t5", 2, "lr_umb"), ("t5", 4, "lr_umb"))
-TIPO_DE = {("t1", "cb_acad"): "t1_cb", ("t1", "cb_ben_pit"): "t1_cb", ("t1", "lr_acad"): "t1_lr", ("t2", "cb_c_nuevas"): "t2_cb",
+TIPO_DE = {("t1", "cb_acad"): "t1_cb", ("t1", "cb_ben_pit"): "t1_cb", ("t1", "lr_acad"): "t1_lr", ("t2", "cb_c_nuevas"): "t2_cb", ("t2", NOMBRE_T2): "t2_cb",
            ("t3", "dt_lr_adm"): "t3_lr", ("t3", "nn_gru"): "t3_nn", ("t5", "gru_adm"): "t5_gru", ("t5", "gru_agg"): "t5_gru",
            ("t5", "lr_agg"): "t5_lr", ("t5", "lr_umb"): "t5_lr"}
 TIPOS_TORCH = ("t3_nn", "t5_gru")
@@ -235,10 +238,25 @@ def _t1_pit(conn, snap: pd.DataFrame, k: int = 1, filas: Optional[pd.DataFrame] 
     return ev
 
 
+def _leer_lateral(conn, sql: str) -> pd.DataFrame:
+    from models import vars_nuevas_data as VD
+
+    return VD._leer(conn, sql)
+
+
+def unir_senales_t2(df: pd.DataFrame, conn) -> pd.DataFrame:
+    """The T2 snapshot with the basic-science and course-type signals of its side tables (migrations 037 and 038), by attempt;
+    rows and order kept. Models that do not use those columns ignore them."""
+    from .run_nuevas_t2 import unir_ramos, unir_tipo
+
+    df = unir_ramos(df, _leer_lateral(conn, "SELECT * FROM neural_mart.snapshot_ramos_basicos_t2 ORDER BY 1"))
+    return unir_tipo(df, _leer_lateral(conn, "SELECT * FROM neural_mart.snapshot_tipo_ramo_t2 ORDER BY 1"))
+
+
 def _t2(conn) -> Dict[str, pd.DataFrame]:
     from models import t2_data as TD2
 
-    df = _en_cache("t2_df", lambda: TD2.cargar(conn))
+    df = _en_cache("t2_df", lambda: unir_senales_t2(TD2.cargar(conn), conn))
     return _en_cache("t2_parts", lambda: TD2.particion(df))
 
 
@@ -288,7 +306,8 @@ def _ajustar_t2(conn, k: int, nombre: str) -> ModeloConservado:
 
     parts = _t2(conn)
     tr, va = parts["train"], parts["valid"]
-    num, cat = TD2.CONJUNTOS["c_nuevas"][0], TD2.CONJUNTOS["c"][1]
+    num, cat = TD2.CONJUNTOS[CONJUNTO_T2[nombre]][0], TD2.CONJUNTOS["c"][1]
+    TD2.verificar_sin_fuga(num, cat)
     prep = TD2.PreprocesadorT2(num, cat).fit(tr)
     Ctr, Cva = prep.transform_catboost(tr), prep.transform_catboost(va)
     cbs = [cb_ajustar(Ctr, tr["y"].to_numpy(), Cva, va["y"].to_numpy(), cat, s) for s in SEMILLAS]
@@ -386,7 +405,7 @@ def archivo_predicciones(tarea: str, k: int, nombre: str, artefactos: Path) -> P
     if tarea == "t1":
         return pr / f"t1_nuevas_k{k}.npz"
     if tarea == "t2":
-        return pr / "t2_nuevas_test.npz"
+        return pr / ("t2_ramos_basicos_tipo_ramo_test.npz" if nombre == NOMBRE_T2 else "t2_nuevas_test.npz")
     if tarea == "t3":
         return pr / f"t3_k{k}_test.npz"
     return pr / f"t45_k{k}_test.npz"

@@ -1,6 +1,6 @@
 """Blocks "Cómo decide el modelo" of the view "Lo que pasó" (plan 2026-11-18, Task 5). Aggregates only; "Toda la UCN" only.
 
-* ``senales``           the five families of inputs that weigh the most in each kept model (T1 ``cb_acad`` at k = 1, T2 ``cb_c_nuevas``,
+* ``senales``           the five families of inputs that weigh the most in each kept model (T1 ``cb_acad`` at k = 1, T2 ``cb_c_nuevas_ramos_basicos_tipo_ramo``,
   T5 ``lr_umb`` at k = 2), by permutation importance on the model's test set: the drop in average precision when a family is
   shuffled across students (5 repetitions, fixed seed). ``peso_pct`` is the share of the positive drops. Associations of the model,
   not causes. A large test set may be subsampled with a fixed seed; the block states ``n_muestra``.
@@ -28,7 +28,7 @@ SEMILLA = 0
 TOP = 5
 MAX_FILAS = 60000                     # permutation scores the model (families x repetitions) times: cap the rows, fixed seed
 PREFIJO_SEQ = "seq:"
-MODELOS_SENALES = (("t1", 1, "cb_acad"), ("t2", 0, "cb_c_nuevas"), ("t5", 2, "lr_umb"))
+MODELOS_SENALES = (("t1", 1, "cb_acad"), ("t2", 0, "cb_c_nuevas_ramos_basicos_tipo_ramo"), ("t5", 2, "lr_umb"))
 OBJETIVO = {"t1": "y", "t2": "y", "t5": "y5"}
 PARES_ESPERAR = (
     {"tarea": "t1", "k_antes": 1, "k_despues": 2, "npz_antes": "t1_k1.npz", "col_antes": "test__cb_acad", "ids_antes": "episodio_test",

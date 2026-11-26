@@ -2,7 +2,7 @@
 students and how failing varies along the curriculum.
 
 Inputs are AGGREGATED attempts (one row per program x course, built in SQL / from the saved predictions of the kept T2 model
-``cb_c_nuevas``): nothing at the level of a section, a NRC or a teacher ever reaches this module, so none can reach the output.
+``cb_c_nuevas_ramos_basicos_tipo_ramo``): nothing at the level of a section, a NRC or a teacher ever reaches this module, so none can reach the output.
 Only evaluated attempts count and the P58 periods 201920 and 202010 are left out of every failure count.
 
 Every course (or department) with at least one attempt is listed whatever its size, with its exact counts; a rate over no attempts

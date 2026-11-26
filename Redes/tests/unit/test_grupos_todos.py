@@ -284,7 +284,7 @@ def _doc_registro(modelos=None):
     from evaluation import modelos_conservados as MC
 
     donde = {("t1", 1, "cb_acad"): ("t1", "base", 1), ("t1", 1, "cb_ben_pit"): ("t1", "beneficios_corte", 1),
-             ("t1", 2, "lr_acad"): ("t1", "base", 2), ("t2", 0, "cb_c_nuevas"): ("t2", "base", 0),
+             ("t1", 2, "lr_acad"): ("t1", "base", 2), ("t2", 0, "cb_c_nuevas_ramos_basicos_tipo_ramo"): ("t2", "base", 0),
              ("t3", 0, "dt_lr_adm"): ("t3", "base", 0), ("t3", 2, "nn_gru"): ("t3", "base", 2), ("t3", 4, "nn_gru"): ("t3", "base", 4),
              ("t5", 2, "lr_umb"): ("t5", "actual", 2), ("t5", 4, "lr_umb"): ("t5", "actual", 4)}
     assert set(donde) == set(MC.CLAVES)                      # the test follows the registry

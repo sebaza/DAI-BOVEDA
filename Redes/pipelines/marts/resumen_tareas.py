@@ -61,6 +61,7 @@ NIVELES_GRUPO = NIVELES_RESUMEN + ("sexo", "via", "tipo_colegio")
 
 # ------------------------------------------------------------------------------------------------ fixed texts
 # Every sentence below comes from the benchmark reports (docs/08 to docs/12) or the decision log (docs/00_plan.md).
+CONSERVADO_T2 = "cb_c_nuevas_ramos_basicos_tipo_ramo"          # D127: kept T2 model (also ``evaluation.modelos_conservados.NOMBRE_T2``)
 FICHAS = {
     "t1": {
         "orden": 1, "nombre": "T1 · Continuidad", "estado": "completo", "estado_etiqueta": "Benchmark completo",
@@ -82,7 +83,7 @@ FICHAS = {
                       "con 2021-2022, se evalúa con 2023-2024 y 2025 queda como control posterior."),
         "evento": "reprobación del curso",
         "veredicto_redes": ("El grafo curricular y la red GraphSAGE no aportan: la diferencia es del orden de 0,005 de AP o "
-                            "menos y la red queda bajo CatBoost. Lo que más aporta es la estadística del curso."),
+                            "menos y la red queda bajo CatBoost. Lo que más aporta es la estadística del curso. Desde D127 el modelo conservado usa además el historial de la persona en el mismo tipo de ramo (profesional, ciencias básicas, general u otro) y en las familias de ciencias básicas."),
         "metrica_titular": "ap", "metrica_secundaria": "roc_auc",
     },
     "t3": {
@@ -525,15 +526,15 @@ def _tarea_t2(t2: Mapping, programas, out, gt: Optional[Mapping] = None) -> None
     test = ev.get("test") or {}
     split = (t2.get("descriptivo") or {}).get("split") or {}
     n_eval = _entero((split.get("test") or {}).get("n"))
-    out["metrica"] += _metricas("t2", "base", 0, test, n_eval, "cb_c_nuevas")
+    out["metrica"] += _metricas("t2", "base", 0, test, n_eval, CONSERVADO_T2)
     out["delta"] += _deltas_rm("t2", "base", 0, test)
     out["calibracion"] += _calibracion("t2", "base", 0, ev.get("calibracion_test") or {})
     out["particion"] += _particiones("t2", "base", 0, {p: (v.get("n"), v.get("reprobados")) for p, v in split.items()})
-    out["vista"].append(_vista("t2", "base", 0, True, "cb_c_nuevas", "baseline"))
+    out["vista"].append(_vista("t2", "base", 0, True, CONSERVADO_T2, "baseline"))
     grupos = ((ev.get("bandas") or {}).get("grupos") or {}).get("test") or {}
     # the band "reprobado" is the event of the task: its rows come from ``grupos_todos`` (every group, the kept model); the other
     # three bands come from the band model's block of the same file (``banda_<banda>``, programa and facultad)
-    nuevos = _bloque_todos(gt, "t2", "base", 0, "cb_c_nuevas")
+    nuevos = _bloque_todos(gt, "t2", "base", 0, CONSERVADO_T2)
     if nuevos:
         _grupos_todos("t2", "base", 0, nuevos, programas, out, "reprobado")
         for banda in BANDAS_T2:

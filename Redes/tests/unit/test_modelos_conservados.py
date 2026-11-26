@@ -47,7 +47,7 @@ def test_verificar_rejects_rows_that_are_not_the_saved_ones(guardadas, monkeypat
 
 
 def test_claves_match_the_kept_models_of_the_plan():
-    assert MC.CLAVES == (("t1", 1, "cb_acad"), ("t1", 1, "cb_ben_pit"), ("t1", 2, "lr_acad"), ("t2", 0, "cb_c_nuevas"),
+    assert MC.CLAVES == (("t1", 1, "cb_acad"), ("t1", 1, "cb_ben_pit"), ("t1", 2, "lr_acad"), ("t2", 0, "cb_c_nuevas_ramos_basicos_tipo_ramo"),
                          ("t3", 0, "dt_lr_adm"), ("t3", 2, "nn_gru"), ("t3", 4, "nn_gru"), ("t5", 2, "lr_umb"), ("t5", 4, "lr_umb"))
 
 
@@ -101,3 +101,38 @@ def test_verificar_fails_closed_on_nan_in_saved_or_computed_predictions(guardada
     monkeypatch.setattr(MC, "_predicciones_guardadas", lambda modelo, artefactos: (ids, p[::-1]))
     with pytest.raises(MC.ReproduccionFallida):
         MC.verificar(Falso(np.where(p > 0.5, np.nan, p)), None, tmp)
+
+
+NOMBRE_T2 = "cb_c_nuevas_ramos_basicos_tipo_ramo"
+
+
+def test_t2_kept_model_reads_its_own_prediction_file_and_feature_set(tmp_path):
+    """D127: the kept T2 model is the course-type one; the previous one stays rebuildable from its own file."""
+    from models import t2_data as TD2
+
+    assert MC.TIPO_DE[("t2", NOMBRE_T2)] == "t2_cb"
+    assert MC.archivo_predicciones("t2", 0, NOMBRE_T2, tmp_path) == tmp_path / "preds" / "t2_ramos_basicos_tipo_ramo_test.npz"
+    assert MC.archivo_predicciones("t2", 0, "cb_c_nuevas", tmp_path) == tmp_path / "preds" / "t2_nuevas_test.npz"
+    assert MC.ruta_modelo(tmp_path, "t2", 0, NOMBRE_T2) == tmp_path / "modelos" / f"t2_k0_{NOMBRE_T2}.joblib"
+    assert MC.CONJUNTO_T2[NOMBRE_T2] == "c_nuevas+ramos_basicos+tipo_ramo" and MC.CONJUNTO_T2["cb_c_nuevas"] == "c_nuevas"
+    assert set(MC.CONJUNTO_T2.values()) <= set(TD2.CONJUNTOS)
+
+
+def test_t2_rows_carry_the_basic_science_and_course_type_signals(monkeypatch):
+    """``_t2`` joins both side tables (by attempt, rows and order kept) so the kept model finds every one of its input columns."""
+    from pipelines.snapshots import features_ramos_basicos as RB
+    from pipelines.snapshots import features_tipo_ramo as TRM
+
+    base = pd.DataFrame({"intento_id": [3, 1, 2], "split": ["train", "valid", "test"], "y": [0, 1, 0]})
+    lado = lambda cols: pd.DataFrame({"intento_id": [1, 2, 3], **{c: [0.1, 0.2, 0.3] for c in cols}})     # noqa: E731
+    leidas = []
+
+    def leer(conn, sql, *a):
+        leidas.append(sql)
+        return lado(RB.COLS_T2) if "ramos_basicos" in sql else lado(TRM.COLS_T2)
+
+    monkeypatch.setattr(MC, "_leer_lateral", leer)
+    out = MC.unir_senales_t2(base, None)
+    assert out["intento_id"].tolist() == [3, 1, 2] and len(leidas) == 2
+    assert set(RB.COLS_T2 + TRM.COLS_T2) <= set(out.columns)
+

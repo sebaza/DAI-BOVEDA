@@ -48,7 +48,7 @@ export const FICHA_SIMPLE: Record<TareaId, FichaSimple> = {
     pregunta: "¿Qué ramos que cursa una persona tienen más riesgo de reprobarse?",
     quienes: "Cada ramo que un estudiante de pregrado cursa en un semestre regular; se estima antes de que comience el semestre.",
     nivel: "cautela",
-    significado: "El modelo ordena los ramos por riesgo de reprobar bastante mejor que una regla simple, sobre todo gracias a la historia del propio curso. Pero la reprobación cambia de un año a otro y el modelo la subestima, así que conviene leerlo como orden de riesgo y no como porcentaje exacto.",
+    significado: "El modelo ordena los ramos por riesgo de reprobar bastante mejor que una regla simple, sobre todo gracias a la historia del propio curso. También usa cómo le fue antes a la persona en el mismo tipo de ramo (formación profesional, ciencias básicas, formación general u otras disciplinas) y en las familias de ciencias básicas. Pero la reprobación cambia de un año a otro y el modelo la subestima, así que conviene leerlo como orden de riesgo y no como porcentaje exacto.",
     resumen: "Ordena los ramos por riesgo de reprobar; léelo como un orden de riesgo, no como un porcentaje exacto.",
     base: (t) => `En el período evaluado se reprobó ${t} ramos cursados`,
     eventoPasado: "reprobaron",

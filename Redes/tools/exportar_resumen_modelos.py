@@ -37,7 +37,7 @@ def cargar_beneficios(artefactos: Path, nombre: str = "resultados_t1_beneficios.
 
 # (task, cut, kept model) of the registry ``evaluation.modelos_conservados.CLAVES`` -> block of ``grupos_todos.json``
 BLOQUE_DE_CLAVE = {("t1", 1, "cb_acad"): ("t1", "base"), ("t1", 1, "cb_ben_pit"): ("t1", "beneficios_corte"),
-                   ("t1", 2, "lr_acad"): ("t1", "base"), ("t2", 0, "cb_c_nuevas"): ("t2", "base"),
+                   ("t1", 2, "lr_acad"): ("t1", "base"), ("t2", 0, "cb_c_nuevas_ramos_basicos_tipo_ramo"): ("t2", "base"),
                    ("t3", 0, "dt_lr_adm"): ("t3", "base"), ("t3", 2, "nn_gru"): ("t3", "base"), ("t3", 4, "nn_gru"): ("t3", "base"),
                    ("t5", 2, "lr_umb"): ("t5", "actual"), ("t5", 4, "lr_umb"): ("t5", "actual")}
 

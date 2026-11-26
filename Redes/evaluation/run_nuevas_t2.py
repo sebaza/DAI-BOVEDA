@@ -99,22 +99,27 @@ def decision_d114(ev_valid: Dict, kept: str, candidatos: Sequence[str]) -> Dict:
     return {"kept": kept, "decision": "reemplaza", "modelo": mejor["modelo"], "candidatos": filas}
 
 
-def fusionar_resultados(prev: Dict, nuevo: Dict, modelos: Sequence[str], extras: Dict[str, Dict]) -> Dict:
+def fusionar_resultados(prev: Dict, nuevo: Dict, modelos: Sequence[str], extras: Dict[str, Dict], kept: str = KEPT,
+                        registro: str = "adopcion_d114_nuevas", motivo: Optional[str] = None, tol: float = 1e-9) -> Dict:
     """Copy of ``resultados_t2.json`` (``prev``) with ``modelos`` added from ``resultados_t2_nuevas.json`` (``nuevo``): their metrics with
     intervals, the paired differences of the pairs of ``nuevo`` that involve them, calibration, subgroups, AP by period, info and times.
 
     The bootstrap of both runs uses the same seed, number of replicates and groups, and its draws do not depend on the set of models,
     so the kept model must reproduce its own entries exactly; if not, nothing is merged (``RuntimeError``).
+    ``kept`` is the reference model of ``nuevo`` (``cb_c`` for the D118 run, ``cb_c_nuevas`` for the course-type run); a pair whose
+    other end is not in ``prev`` or in ``modelos`` is left out. ``tol`` is the largest difference of the kept model's interval between the two runs
+    (the course-type run reads the kept model from float32 files: ~1e-7). The adoption is recorded under ``registro`` (``motivo`` says why).
     """
     import copy
 
     out = copy.deepcopy(prev)
     ev, evn = out["evaluacion"], nuevo["evaluacion"]
     for sp in SPLITS_EVAL:
-        a, b = ev[sp][KEPT]["ap"], evn[sp][KEPT]["ap"]
-        if any(abs(a[k] - b[k]) > 1e-9 for k in ("punto", "lo", "hi")):
+        a, b = ev[sp][kept]["ap"], evn[sp][kept]["ap"]
+        if any(abs(a[k] - b[k]) > tol for k in ("punto", "lo", "hi")):
             raise RuntimeError(f"the kept model does not reproduce its {sp} interval; the two runs are not comparable")
-    pares = [tuple(p) for p in evn["pares"] if p[0] in modelos or p[1] in modelos]
+    pares = [tuple(p) for p in evn["pares"] if (p[0] in modelos or p[1] in modelos)
+             and all(x in modelos or x in ev["valid"] for x in p)]
     for sp in SPLITS_EVAL:
         for m in modelos:
             ev[sp][m] = evn[sp][m]
@@ -129,26 +134,25 @@ def fusionar_resultados(prev: Dict, nuevo: Dict, modelos: Sequence[str], extras:
         out["info"][m] = nuevo["info"][m]
         if m in (nuevo.get("tiempos_s") or {}):
             out["tiempos_s"][m] = nuevo["tiempos_s"][m]
-    out["adopcion_d114_nuevas"] = {"modelos": list(modelos), "decision": evn["d114"], "snapshot_hash": nuevo["snapshot_hash"]}
+    out[registro] = {"modelos": list(modelos), "decision": evn["d114"], "snapshot_hash": nuevo["snapshot_hash"],
+                     **({"motivo": motivo} if motivo else {})}
     return out
 
 
-def adoptar(log) -> None:
-    """Writes the adopted models where the benchmark readers look: ``artefactos/resultados_t2.json`` and ``artefactos/preds/t2_*.npz``.
-    Originals are kept in ``artefactos/antes_nuevas/``; the kept models' arrays are copied unchanged."""
+def _adoptar(log, origen: str, prefijo: str, modelos: Sequence[str], kept: str, registro: str, motivo: Optional[str],
+             copias: str, tol: float = 1e-9) -> None:
+    """Merges ``modelos`` of the results file ``origen`` (and their arrays of ``preds/<prefijo>_*.npz``) into ``resultados_t2.json`` and
+    ``preds/t2_*.npz``; the originals go to ``artefactos/<copias>/``, the arrays of the other models are copied unchanged."""
     import shutil
     from pipelines.common.db import dev_connection
     from . import run_t2 as R
 
-    ev = json.loads((S.ARTEFACTOS / "resultados_t2_nuevas.json").read_text(encoding="utf-8"))
-    if ev["evaluacion"]["d114"]["decision"] != "reemplaza":
-        raise RuntimeError("D114 did not replace the kept model: nothing to adopt")
-    modelos = tuple(m for m in PRIMARIOS)
+    ev = json.loads((S.ARTEFACTOS / f"{origen}.json").read_text(encoding="utf-8"))
     prev_json = S.ARTEFACTOS / "resultados_t2.json"
     prev = json.loads(prev_json.read_text(encoding="utf-8"))
     with dev_connection() as conn:
         parts = TD.particion(TD.cargar(conn))
-    nuevas = {sp: np.load(S.ARTEFACTOS / "preds" / f"t2_nuevas_{sp}.npz") for sp in SPLITS_EVAL}
+    nuevas = {sp: np.load(S.ARTEFACTOS / "preds" / f"{prefijo}_{sp}.npz") for sp in SPLITS_EVAL}
     previas = {sp: np.load(S.ARTEFACTOS / "preds" / f"t2_{sp}.npz") for sp in SPLITS_EVAL}
     for sp in SPLITS_EVAL:
         for z in (nuevas[sp], previas[sp]):
@@ -163,10 +167,10 @@ def adoptar(log) -> None:
         extras["calibracion_test"][m] = M2.tabla_confiabilidad(yte, p)
         extras["subgrupos_test"][m] = R.subgrupos(parts["test"], yte, p)
         extras["ap_por_periodo_test"][m] = {pp: float(average_precision_score(yte[per == pp], p[per == pp])) for pp in sorted(set(per))}
-    fusion = fusionar_resultados(prev, ev, modelos, extras)
+    fusion = fusionar_resultados(prev, ev, modelos, extras, kept=kept, registro=registro, motivo=motivo, tol=tol)
     for f_ in [prev_json] + [S.ARTEFACTOS / "preds" / f"t2_{sp}.npz" for sp in SPLITS_EVAL]:
-        (S.ARTEFACTOS / "antes_nuevas").mkdir(exist_ok=True)
-        copia = S.ARTEFACTOS / "antes_nuevas" / (f_.stem + ".antes_nuevas" + f_.suffix)
+        (S.ARTEFACTOS / copias).mkdir(exist_ok=True)
+        copia = S.ARTEFACTOS / copias / (f_.stem + f".{copias}" + f_.suffix)
         if not copia.exists():
             shutil.copy2(f_, copia)
     for sp in SPLITS_EVAL:
@@ -175,7 +179,44 @@ def adoptar(log) -> None:
             todo[m] = nuevas[sp][m]
         np.savez_compressed(S.ARTEFACTOS / "preds" / f"t2_{sp}.npz", **todo)
     prev_json.write_text(json.dumps(fusion, indent=1, default=float), encoding="utf-8")
-    log(f"adoptados {modelos}: resultados_t2.json y preds/t2_*.npz actualizados (originales: artefactos/antes_nuevas/)")
+    log(f"adoptados {tuple(modelos)}: resultados_t2.json y preds/t2_*.npz actualizados (originales: artefactos/{copias}/)")
+
+
+def adoptar(log) -> None:
+    """Writes the adopted models of the D118 run where the benchmark readers look (originals kept in ``artefactos/antes_nuevas/``)."""
+    ev = json.loads((S.ARTEFACTOS / "resultados_t2_nuevas.json").read_text(encoding="utf-8"))
+    if ev["evaluacion"]["d114"]["decision"] != "reemplaza":
+        raise RuntimeError("D114 did not replace the kept model: nothing to adopt")
+    _adoptar(log, "resultados_t2_nuevas", "t2_nuevas", PRIMARIOS, KEPT, "adopcion_d114_nuevas", None, "antes_nuevas")
+
+
+NOMBRE_TIPO = "cb_c_nuevas_ramos_basicos_tipo_ramo"
+MOTIVO_TIPO = ("Enmienda de selección de T2 (24-11-2026): el AP de validación sin los períodos P58 decide; con él, el modelo con ramos básicos "
+               "y tipo de ramo supera a cb_c_nuevas y ninguna partición de confirmación muestra una pérdida significativa.")
+
+
+def cumple_enmienda_tipo(ev: Dict) -> bool:
+    """T2 amendment: the paired validation difference without P58 excludes 0 in favour of the course-type model, and neither the test
+    nor the posterior split shows a significant loss (interval entirely below 0)."""
+    clave = f"__delta__{NOMBRE_TIPO}__{KEPT_RAMOS}"
+    d = ((ev.get("valid_sin_p58") or {}).get(clave) or {}).get("ap") or {}
+    if not (d.get("lo") is not None and d["lo"] > 0):
+        return False
+    for sp in ("test", "posterior"):
+        c = ((ev.get(sp) or {}).get(clave) or {}).get("ap")
+        if c is None or (c.get("hi") is not None and c["hi"] < 0):
+            return False
+    return True
+
+
+def adoptar_tipo_ramo(log) -> None:
+    """Adopts the winner of the course-type run (``cb_c_nuevas`` + basic-science families + course-type groups) under the T2 amendment
+    (see ``cumple_enmienda_tipo``); originals in ``artefactos/antes_tipo_ramo/``."""
+    ev = json.loads((S.ARTEFACTOS / "resultados_t2_ramos_basicos_tipo_ramo.json").read_text(encoding="utf-8"))["evaluacion"]
+    if not cumple_enmienda_tipo(ev):
+        raise RuntimeError("the T2 amendment is not met (validation without P58, confirmation splits): nothing to adopt")
+    _adoptar(log, "resultados_t2_ramos_basicos_tipo_ramo", "t2_ramos_basicos_tipo_ramo", (NOMBRE_TIPO,), KEPT_RAMOS,
+             "adopcion_t2_ramos_basicos_tipo_ramo", MOTIVO_TIPO, "antes_tipo_ramo", tol=1e-6)
 
 
 def cargar_previas(parts: Dict[str, pd.DataFrame], modelos: Sequence[str]) -> Dict[str, Dict[str, np.ndarray]]:
@@ -288,9 +329,13 @@ def parsear(argv: Optional[List[str]] = None) -> argparse.Namespace:
     ap.add_argument("--salida", default=None, help="default resultados_t2_nuevas / resultados_t2_ramos_basicos / resultados_t2_tipo_ramo / resultados_t2_ramos_basicos_tipo_ramo")
     ap.add_argument("--conjunto", choices=("c_nuevas", "c_nuevas+ramos_basicos", *CONJUNTOS_TIPO), default="c_nuevas")
     ap.add_argument("--muestra", type=int, default=None, help="train on a random 1/N of the TRAIN persons (smoke test)")
+    ap.add_argument("--adoptar-tipo-ramo", action="store_true", dest="adoptar_tipo_ramo",
+                    help="no training: merge the course-type winner into resultados_t2.json and preds/t2_*.npz (T2 amendment)")
     ap.add_argument("--adoptar", action="store_true",
                     help="no training: merge the candidates into resultados_t2.json and preds/t2_*.npz (only if D114 replaced the kept model)")
     args = ap.parse_args(argv)
+    if args.adoptar_tipo_ramo and (args.adoptar or args.muestra):
+        ap.error("--adoptar-tipo-ramo is a merge on its own")
     if args.salida is None:
         args.salida = ("resultados_t2_nuevas" if args.conjunto == "c_nuevas" else
                        CONJUNTOS_TIPO[args.conjunto]["salida"] if args.conjunto in CONJUNTOS_TIPO else "resultados_t2_ramos_basicos")
@@ -302,9 +347,9 @@ def parsear(argv: Optional[List[str]] = None) -> argparse.Namespace:
 def main(argv: Optional[List[str]] = None) -> int:
     args = parsear(argv)
     log = lambda m: print(m, flush=True)   # noqa: E731
-    if args.adoptar:
+    if args.adoptar or args.adoptar_tipo_ramo:
         try:
-            adoptar(log)
+            (adoptar if args.adoptar else adoptar_tipo_ramo)(log)
         except Exception as exc:
             import traceback
             traceback.print_exc()

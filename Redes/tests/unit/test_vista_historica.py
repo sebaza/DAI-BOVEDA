@@ -354,7 +354,7 @@ def test_model_blocks_declare_their_model_and_observed_blocks_null():
     e = doc["eliminados"]["P1"]["modelo"]
     assert (e["tarea"], e["tarea_nombre"], e["modelo"], e["k"], e["corte"], e["tipo"]) == ("T5", "Eliminación", "lr_umb", 2, "2.º semestre", "esperado")
     r = doc["ramos_esperado"]["P3"]["modelo"]
-    assert (r["tarea"], r["modelo"], r["k"], r["tipo"]) == ("T2", "cb_c_nuevas", 0, "esperado") and "2023" in r["particion"]
+    assert (r["tarea"], r["modelo"], r["k"], r["tipo"]) == ("T2", "cb_c_nuevas_ramos_basicos_tipo_ramo", 0, "esperado") and "2023" in r["particion"]
     assert doc["modelos"]["semestres"] is None and doc["modelos"]["siguieron"]["modelo"] == "cb_acad" and doc["modelos"]["por_facultad"]["tarea"] == "T1"
 
 

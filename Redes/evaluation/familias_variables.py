@@ -1,4 +1,4 @@
-"""Plain-language families of the input columns of the kept models (T1 ``cb_acad`` / ``lr_acad``, T2 ``cb_c_nuevas``, T5 ``gru_adm`` /
+"""Plain-language families of the input columns of the kept models (T1 ``cb_acad`` / ``lr_acad``, T2 ``cb_c_nuevas_ramos_basicos_tipo_ramo``, T5 ``gru_adm`` /
 ``gru_agg``), used by the permutation importance of "Cómo decide el modelo".
 
 ``FAMILIA`` maps every input column to a family id; ``ETIQUETA_FAMILIA`` gives the label shown to vice-rectors (no technical jargon).

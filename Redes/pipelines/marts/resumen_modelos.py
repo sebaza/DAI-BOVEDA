@@ -34,6 +34,8 @@ T2_MODELOS = {
     "cb_c": ("CatBoost (c) + prerrequisitos", "arboles", 3, "c. + prerrequisitos explícitos"),
     "lr_c_nuevas": ("Logística (c) + departamento y semestre anterior", "regresion", 3, "c. + departamento y semestre anterior (D118)"),
     "cb_c_nuevas": ("CatBoost (c) + departamento y semestre anterior", "arboles", 3, "c. + departamento y semestre anterior (D118)"),
+    "cb_c_nuevas_ramos_basicos_tipo_ramo": ("CatBoost (c) + departamento, semestre anterior, ramos básicos y tipo de ramo", "arboles", 3,
+            "c. + departamento, semestre anterior, ramos básicos y tipo de ramo (D127)"),
     "lr_d": ("Logística (d) + historial de sección", "regresion", 4, "d. + historial de sección o docente"),
     "cb_d": ("CatBoost (d) + historial de sección", "arboles", 4, "d. + historial de sección o docente"),
     "cb_c_decay": ("CatBoost (c) + estadística con decaimiento exponencial", "arboles", 5, "Ablación de estadística reciente (P55)"),
@@ -248,6 +250,7 @@ def _plan_titulares() -> Iterable[tuple]:
         yield ("t1", k, f"t1_gru_vs_arboles_k{k}", "gru_seq", "cb_acad", "ap", f"Secuencia por semestre (k = {k})")
     yield ("t2", 0, "t2_prerrequisitos", "cb_c", "cb_b", "ap", "Prerrequisitos explícitos")
     yield ("t2", 0, "t2_variables_nuevas", "cb_c_nuevas", "cb_c", "ap", "Promedio en el departamento y semestre anterior (D118)")
+    yield ("t2", 0, "t2_ramos_tipo", "cb_c_nuevas_ramos_basicos_tipo_ramo", "cb_c_nuevas", "ap", "Historial en ramos básicos y por tipo de ramo (D127)")
     yield ("t2", 0, "t2_grafo", "nn_gnn", "nn_mlp", "ap", "Grafo curricular (GraphSAGE frente a la misma red sin aristas)")
     yield ("t2", 0, "t2_embeddings", "cb_cemb", "cb_c", "ap", "Embeddings del grafo en CatBoost")
     yield ("t2", 0, "t2_deriva_decay", "cb_c_decay", "cb_c", "ap", "Estadística del curso con decaimiento (P55)")

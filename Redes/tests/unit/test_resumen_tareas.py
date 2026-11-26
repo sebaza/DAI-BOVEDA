@@ -47,7 +47,8 @@ def t1(con_k2=False):
 
 def t2():
     test = {"baseline": {"ap": m(0.36, 0.35, 0.37)}, "cb_c": {"ap": m(0.54, 0.53, 0.55)},
-            "cb_c_nuevas": {"ap": m(0.545, 0.535, 0.555)}, "nn_gnn": {"ap": m(0.52, 0.51, 0.53)},
+            "cb_c_nuevas": {"ap": m(0.545, 0.535, 0.555)},
+            "cb_c_nuevas_ramos_basicos_tipo_ramo": {"ap": m(0.55, 0.54, 0.56)}, "nn_gnn": {"ap": m(0.52, 0.51, 0.53)},
             "nn_mlp": {"ap": m(0.52, 0.51, 0.53)}, "__delta__nn_gnn__nn_mlp": {"ap": m(0.0, -0.001, 0.001)}}
 
     def banda(o, p):
@@ -168,11 +169,11 @@ def test_there_is_one_card_per_task_with_status_and_plain_question(resumen):
         assert f["pregunta"].startswith("¿") and f["poblacion"] and f["veredicto_redes"] and f["evento"]
 
 
-def test_t2_kept_model_is_cb_c_nuevas_per_d118(resumen):
+def test_t2_kept_model_is_the_course_type_model(resumen):
     v = filas(resumen, "vista", tarea="t2", variante="base", corte_k=0)[0]
-    assert v["conservado_modelo"] == "cb_c_nuevas"
+    assert v["conservado_modelo"] == "cb_c_nuevas_ramos_basicos_tipo_ramo"
     kept = filas(resumen, "metrica", tarea="t2", corte_k=0, conservado=True)
-    assert kept and {f["modelo"] for f in kept} == {"cb_c_nuevas"}
+    assert kept and {f["modelo"] for f in kept} == {"cb_c_nuevas_ramos_basicos_tipo_ramo"}
 
 
 def test_every_task_has_one_principal_view_and_the_kept_model_is_marked(resumen):
@@ -331,7 +332,7 @@ def _todos_los_bloques():
     return {
         "t1": {"base": {"1": b("cb_acad")}, "beneficios_corte": {"1": b("cb_ben_pit")},
                "beneficios": {"1": b("cb_acad"), "2": b("cb_ben")}, "extension_k4": {"4": b("cb_ben")}},
-        "t2": {"base": {"0": b("cb_c_nuevas")}, **bandas},
+        "t2": {"base": {"0": b("cb_c_nuevas_ramos_basicos_tipo_ramo")}, **bandas},
         "t3": {"base": {"2": b("nn_gru")}},
         "t4": {"base": {"2": b("lr_agg")}},
         "t5": {"actual": {"2": b("cb_agg")}, "efectiva": {"2": b("cb_agg")}},

@@ -70,3 +70,61 @@ def test_t2_merge_adds_the_candidates_and_refuses_when_the_kept_model_does_not_r
     nuevo["evaluacion"]["valid"]["cb_c"] = m(0.49)
     with pytest.raises(RuntimeError):
         R2.fusionar_resultados(prev, nuevo, ("cb_c_nuevas",), {})
+
+
+def test_t2_merge_can_adopt_a_candidate_whose_reference_is_the_current_kept_model():
+    """D127: the course-type run compares against ``cb_c_nuevas`` (already in ``resultados_t2.json``); a pair whose other end is not merged is skipped."""
+    from evaluation import run_nuevas_t2 as R2
+
+    def m(ap):
+        return {"ap": {"punto": ap, "lo": ap - 0.01, "hi": ap + 0.01}}
+    N = "cb_c_nuevas_ramos_basicos_tipo_ramo"
+    prev = {"evaluacion": {"pares": [["cb_c_nuevas", "cb_c"]], **{sp: {"cb_c_nuevas": m(0.5)} for sp in R2.SPLITS_EVAL}},
+            "info": {"cb_c_nuevas": {}}, "tiempos_s": {}}
+    nuevo = {"evaluacion": {"pares": [[N, "cb_c_nuevas"], [f"lr_{N[3:]}", "cb_c_nuevas"], [N, f"lr_{N[3:]}"]],
+                            **{sp: {"cb_c_nuevas": m(0.5), N: m(0.51), f"lr_{N[3:]}": m(0.4), f"__delta__{N}__cb_c_nuevas": m(0.01),
+                                    f"__delta__lr_{N[3:]}__cb_c_nuevas": m(-0.1), f"__delta__{N}__lr_{N[3:]}": m(0.1)}
+                               for sp in R2.SPLITS_EVAL}, "d114": {"decision": "se_conserva"}},
+             "info": {N: {"x": 1}}, "tiempos_s": {N: 7.0}, "snapshot_hash": "h"}
+    out = R2.fusionar_resultados(prev, nuevo, (N,), {}, kept="cb_c_nuevas", registro="adopcion_t2_tipo_ramo", motivo="amendment")
+    ev = out["evaluacion"]
+    assert ev["test"][N]["ap"]["punto"] == 0.51 and f"__delta__{N}__cb_c_nuevas" in ev["test"]
+    assert f"lr_{N[3:]}" not in ev["test"] and f"__delta__{N}__lr_{N[3:]}" not in ev["test"]
+    assert [N, "cb_c_nuevas"] in ev["pares"] and [N, f"lr_{N[3:]}"] not in ev["pares"]
+    assert out["adopcion_t2_tipo_ramo"]["modelos"] == [N] and out["adopcion_t2_tipo_ramo"]["motivo"] == "amendment"
+    assert "adopcion_d114_nuevas" not in out
+    nuevo["evaluacion"]["valid"]["cb_c_nuevas"] = m(0.49)
+    with pytest.raises(RuntimeError):
+        R2.fusionar_resultados(prev, nuevo, (N,), {}, kept="cb_c_nuevas", registro="adopcion_t2_tipo_ramo", motivo="amendment")
+
+
+def test_course_type_adoption_gate_follows_the_t2_amendment():
+    """Validation WITHOUT P58 must exclude 0 in favour; neither confirmation split may show a significant loss."""
+    from evaluation import run_nuevas_t2 as R2
+    N, K = R2.NOMBRE_TIPO, R2.KEPT_RAMOS
+
+    def ap(lo, hi):
+        return {"ap": {"punto": (lo + hi) / 2, "lo": lo, "hi": hi}}
+
+    def ev(sin_p58=(0.006, 0.01), test=(0.004, 0.006), post=(0.002, 0.004)):
+        return {"valid_sin_p58": {f"__delta__{N}__{K}": ap(*sin_p58)}, "test": {f"__delta__{N}__{K}": ap(*test)},
+                "posterior": {f"__delta__{N}__{K}": ap(*post)}}
+    assert R2.cumple_enmienda_tipo(ev()) is True
+    assert R2.cumple_enmienda_tipo(ev(sin_p58=(-0.001, 0.01))) is False
+    assert R2.cumple_enmienda_tipo(ev(test=(-0.02, -0.01))) is False
+    assert R2.cumple_enmienda_tipo(ev(post=(-0.02, -0.01))) is False
+    assert R2.cumple_enmienda_tipo({}) is False
+
+
+def test_merge_tolerance_lets_float32_reads_of_the_kept_model_through():
+    from evaluation import run_nuevas_t2 as R2
+
+    def m(ap):
+        return {"ap": {"punto": ap, "lo": ap - 0.01, "hi": ap + 0.01}}
+    N = "cb_x"
+    prev = {"evaluacion": {"pares": [], **{sp: {"cb_c_nuevas": m(0.5)} for sp in R2.SPLITS_EVAL}}, "info": {}, "tiempos_s": {}}
+    nuevo = {"evaluacion": {"pares": [], **{sp: {"cb_c_nuevas": m(0.5 + 3e-8), N: m(0.51)} for sp in R2.SPLITS_EVAL}, "d114": {}},
+             "info": {N: {}}, "tiempos_s": {}, "snapshot_hash": "h"}
+    with pytest.raises(RuntimeError):
+        R2.fusionar_resultados(prev, nuevo, (N,), {}, kept="cb_c_nuevas")
+    assert N in R2.fusionar_resultados(prev, nuevo, (N,), {}, kept="cb_c_nuevas", tol=1e-6)["evaluacion"]["valid"]

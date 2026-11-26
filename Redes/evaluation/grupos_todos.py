@@ -45,7 +45,8 @@ POCOS_CASOS = 10                      # mark ``pocos_casos`` for n below this; i
 DIMENSIONES: Tuple[Tuple[str, str], ...] = (("programa", "cod_programa"), ("facultad", "facultad"), ("sexo", "sexo_equidad"),
                                             ("via", "via_clase"), ("tipo_colegio", "tipo_colegio"))
 SIN_DATO = "sin_dato"
-REF_T2, MODELO_T2 = "baseline", "cb_c_nuevas"
+REF_T2, MODELO_T2 = "baseline", "cb_c_nuevas_ramos_basicos_tipo_ramo"
+ARCHIVO_T2 = "t2_ramos_basicos_tipo_ramo_test.npz"          # predictions of the kept T2 model (D127)
 MODELO_BANDAS, REF_BANDAS = "cb_bandas", "frecuencias"
 # the event of T2 (reprobado) is the kept model's; the other three grade bands come from the band model
 BANDAS_T2 = tuple(b for b in R2.BANDAS if b != "reprobado")
@@ -367,10 +368,10 @@ def construir(conn, artefactos: Path, n_boot: int = N_BOOT, log=print) -> Dict:
     del t1
     t0 = time.perf_counter()
     t2 = _leer(conn, Q_T2)
-    nuevas, viejas = _npz(pr / "t2_nuevas_test.npz"), _npz(pr / "t2_test.npz")
+    nuevas, viejas = _npz(pr / ARCHIVO_T2), _npz(pr / "t2_test.npz")
     orden = pd.Index(viejas["intento_id"]).get_indexer(nuevas["intento_id"])
     if (orden < 0).any():
-        raise ValueError("t2_nuevas_test.npz and t2_test.npz do not list the same attempts")
+        raise ValueError(f"{ARCHIVO_T2} and t2_test.npz do not list the same attempts")
     b = tareas.setdefault("t2", {}).setdefault("base", {})["0"] = bloque_t2(
         t2, nuevas["intento_id"], nuevas[MODELO_T2].astype("float64"), viejas[REF_T2][orden].astype("float64"), programas, n_boot)
     listo("T2", t0, b)

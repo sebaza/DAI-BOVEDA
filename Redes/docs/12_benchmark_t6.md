@@ -435,3 +435,19 @@ Decisión D114: **sin cambio (se conserva cox_perfil)**.
 ### 13.4 Reproducción
 
 `python -m evaluation.ablacion_variables --tarea t6` (escribe `artefactos/ablacion_variables_t6.json` y `artefactos/preds/abl_t6_*.npz`, ignorados por git; no toca `t6_*.npz`). Tabla: `python tools/informe_variables_nuevas.py t6`. Hash de las variables nuevas `02fac354897ddc13512322a73adb9b4462a8e0e19d994df03d54c75a76a62ea0`.
+
+
+## 14. Ramos básicos como variables de T6: verificación con el evento principal (25-11-2026)
+
+**Pregunta.** La ablación del 24-11-2026 (`artefactos/ablacion_ramos_basicos_t6.json`) dio como ganador a `cox_perfil+ramos_basicos` por D114. ¿Se sostiene sobre la población y el evento que publica este informe?
+
+**Hallazgo.** La ablación (`python -m evaluation.ablacion_variables --tarea t6`) lee `snapshot_t6` completo (7.148 unidades) con el evento anterior de `matricula_postgrado`, que este informe usa solo como sensibilidad. El evento principal (estados de postgrado, P86) excluye 57 unidades con matrícula previa y deja 7.091. Se reentrenó con el mismo código sobre la población del evento principal: `cox_perfil` reproduce las predicciones guardadas (diferencia máxima 3,6·10⁻⁹), de modo que el comparador es el publicado.
+
+| Evaluación | Partición | n | Eventos | AP `cox_perfil` | AP `cox_perfil+ramos_basicos` | ΔAP pareado (IC 95 %) |
+|---|---|---|---|---|---|---|
+| Ablación del 24-11 (evento anterior, 7.148 unidades) | valid | 1.464 | 20 | 0,036 | 0,177 | +0,141 [+0,026; +0,304] |
+| Ablación del 24-11 (evento anterior, 7.148 unidades) | test | 2.108 | 28 | 0,032 | 0,196 | +0,164 [+0,051; +0,316] |
+| Verificación (evento principal, 7.091 unidades) | valid | 1.457 | 28 | 0,044 | 0,092 | +0,048 [−0,006; +0,148] |
+| Verificación (evento principal, 7.091 unidades) | test | 2.100 | 46 | 0,046 | 0,136 | +0,090 [+0,020; +0,177] |
+
+**Lectura.** Con el evento principal el intervalo pareado de validación incluye el cero; por D114 el candidato no reemplaza al modelo conservado (la prueba solo confirma). **No se adopta por ahora: el modelo conservado de T6 sigue siendo `cox_perfil`** y `t6_*.npz` y `resultados_t6.json` no cambian. La dirección es la misma en ambas evaluaciones y en prueba el intervalo excluye el cero, pero con 28 eventos de validación el criterio no se cumple. **Decisión del usuario (26-11-2026): T6 conserva `cox_perfil`.** El candidato `+ramos_basicos` no cumple D114 sobre la población publicada, así que no se adopta y no cambia ningún archivo de T6.
