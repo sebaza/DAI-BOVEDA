@@ -11,6 +11,7 @@ import {
   cargarFacultades, cargarProgramas, etiquetaPrograma, facultadInicial, programaInicial,
   type DatosFacultades, type DatosProgramas, type DatosTareaFacultad, type NivelVista, type ProgramaInfo,
 } from "../lib/neuralFacultades";
+import { mostrarComparacion } from "../lib/neuralFacultadesComparacion";
 import { NOMBRE_CORTO, intervaloEsperada, intervaloObservada } from "../lib/neuralGraficosTareas";
 import {
   EVENTO_FACULTAD, FACULTAD_TEXTOS, FICHA_SIMPLE, etiquetaEvaluacion, lecturaBrecha, llenar, momentoSimple,
@@ -107,6 +108,8 @@ export function NeuralFacultades({ seleccion, onSeleccion }: { seleccion: Selecc
     onSeleccion(s);
   };
 
+  // La tabla que compara todos los grupos solo va con «Toda la UCN»: con una facultad o un programa elegidos se oculta.
+  const comparar = mostrarComparacion({ nivel, facultad, programa });
   return (
     <div className="space-y-5">
       <section className={CARD} aria-label="Buscar facultad o programa">
@@ -123,13 +126,13 @@ export function NeuralFacultades({ seleccion, onSeleccion }: { seleccion: Selecc
         <Carga estado={estadoF} filas={5} alto="h-10">
           {(d) => (d.facultades.length === 0
             ? <Vacio titulo="Sin cifras por facultad">Las tareas exportadas no traen cifras por facultad.</Vacio>
-            : <VistaFacultad datos={d} facultad={facultadVigente(d, facultad)} onElegir={elegirFacultad} nota={notaFacultad(d, facultad, seleccion)} />)}
+            : <VistaFacultad datos={d} facultad={facultadVigente(d, facultad)} onElegir={elegirFacultad} nota={notaFacultad(d, facultad, seleccion)} comparar={comparar} />)}
         </Carga>
       ) : (
         <Carga estado={estadoP} filas={5} alto="h-10">
           {(d) => (d.programas.length === 0
             ? <Vacio titulo="Sin cifras por programa">Las tareas exportadas no traen cifras por programa.</Vacio>
-            : <VistaPrograma datos={d} programa={programaVigente(d, programa)} onElegir={elegirPrograma} nota={notaPrograma(d, programa, seleccion)} />)}
+            : <VistaPrograma datos={d} programa={programaVigente(d, programa)} onElegir={elegirPrograma} nota={notaPrograma(d, programa, seleccion)} comparar={comparar} />)}
         </Carga>
       )}
     </div>
@@ -164,7 +167,7 @@ function textoCobertura(nivel: NivelVista, conDatos: number, total: number): str
 // ---------------------------------------------------------------------------
 // Nivel facultad
 // ---------------------------------------------------------------------------
-function VistaFacultad({ datos, facultad, onElegir, nota }: { datos: DatosFacultades; facultad: string; onElegir: (f: string) => void; nota: string | null }) {
+function VistaFacultad({ datos, facultad, onElegir, nota, comparar }: { datos: DatosFacultades; facultad: string; onElegir: (f: string) => void; nota: string | null; comparar: boolean }) {
   const conDatos = datos.tareas.filter((t) => t.porGrupo.has(facultad)).length;
   const filas = useMemo(() => datos.facultades.map((f) => ({ clave: f, etiqueta: f, facultad: null })), [datos.facultades]);
   return (
@@ -181,7 +184,7 @@ function VistaFacultad({ datos, facultad, onElegir, nota }: { datos: DatosFacult
         </div>
         {nota ? <p role="status" className="mt-3 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{nota}</p> : null}
       </section>
-      <Detalle nivel="facultad" tareas={datos.tareas} clave={facultad} filas={filas} onElegir={onElegir} />
+      <Detalle nivel="facultad" tareas={datos.tareas} clave={facultad} filas={filas} onElegir={onElegir} comparar={comparar} />
     </>
   );
 }
@@ -189,7 +192,7 @@ function VistaFacultad({ datos, facultad, onElegir, nota }: { datos: DatosFacult
 // ---------------------------------------------------------------------------
 // Nivel programa
 // ---------------------------------------------------------------------------
-function VistaPrograma({ datos, programa, onElegir, nota }: { datos: DatosProgramas; programa: string; onElegir: (c: string) => void; nota: string | null }) {
+function VistaPrograma({ datos, programa, onElegir, nota, comparar }: { datos: DatosProgramas; programa: string; onElegir: (c: string) => void; nota: string | null; comparar: boolean }) {
   const conDatos = datos.tareas.filter((t) => t.porGrupo.has(programa)).length;
   const porFacultad = useMemo(() => {
     const m = new Map<string, ProgramaInfo[]>();
@@ -218,7 +221,7 @@ function VistaPrograma({ datos, programa, onElegir, nota }: { datos: DatosProgra
         </div>
         {nota ? <p role="status" className="mt-3 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{nota}</p> : null}
       </section>
-      <Detalle nivel="programa" tareas={datos.tareas} clave={programa} filas={filas} onElegir={onElegir} />
+      <Detalle nivel="programa" tareas={datos.tareas} clave={programa} filas={filas} onElegir={onElegir} comparar={comparar} />
     </>
   );
 }
@@ -228,8 +231,8 @@ function VistaPrograma({ datos, programa, onElegir, nota }: { datos: DatosProgra
 // ---------------------------------------------------------------------------
 interface FilaComparar { clave: string; etiqueta: string; facultad: string | null }
 
-function Detalle({ nivel, tareas, clave, filas, onElegir }: {
-  nivel: NivelVista; tareas: DatosTareaFacultad[]; clave: string; filas: FilaComparar[]; onElegir: (c: string) => void;
+function Detalle({ nivel, tareas, clave, filas, onElegir, comparar }: {
+  nivel: NivelVista; tareas: DatosTareaFacultad[]; clave: string; filas: FilaComparar[]; onElegir: (c: string) => void; comparar: boolean;
 }) {
   const w = PALABRAS[nivel];
   return (
@@ -238,6 +241,7 @@ function Detalle({ nivel, tareas, clave, filas, onElegir }: {
         {tareas.map((t) => <TarjetaTarea key={t.tarea} t={t} nivel={nivel} clave={clave} />)}
       </div>
 
+      {comparar ? (
       <section className={CARD} aria-label={`Comparar ${w.plural}`}>
         <Titulo sub={`Porcentaje de lo que ocurrió en cada ${nivel}. Cada columna mide algo distinto: compara ${w.plural} hacia abajo, no tareas hacia el lado. Toca un nombre para ver su detalle arriba.`}>
           Comparar {w.todos}
@@ -254,6 +258,7 @@ function Detalle({ nivel, tareas, clave, filas, onElegir }: {
           <li>El largo de la barra de fondo compara {w.plural} dentro de la misma columna.</li>
         </ul>
       </section>
+      ) : null}
     </>
   );
 }
