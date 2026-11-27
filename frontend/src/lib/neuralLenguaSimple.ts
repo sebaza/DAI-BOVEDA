@@ -1294,7 +1294,7 @@ export const PASO_ESPERA_TEXTOS = {
 export const PERSPECTIVA_TEXTOS = {
   titulo: "Qué pasaría con los estudiantes que siguen",
   intro: "De los {n} estudiantes de la generación {cohorte} que siguen en la carrera al cierre de {corte}, se estima cuántos habrán egresado, habrán salido o seguirán estudiando al terminar cada año.",
-  aclaracion: "Es una estimación del modelo de tiempo hasta el egreso, no una decisión sobre ninguna persona. «Salidas» incluye las eliminaciones y cualquier otro retiro: el modelo no los separa. En generaciones pasadas con seguimiento completo el modelo acertó el orden de magnitud, pero tendió a sobrestimar el egreso (hasta unos 6 puntos porcentuales a largo plazo) y a subestimar las salidas (2 a 4 puntos); el rango no incluye ese sesgo.",
+  aclaracion: "Es una estimación del modelo de tiempo hasta el egreso, no una decisión sobre ninguna persona. «Salidas» incluye las eliminaciones y cualquier otro retiro: el modelo no los separa. En generaciones pasadas, hasta donde llega su seguimiento, el modelo acertó el orden de magnitud, con errores de unos 3 puntos porcentuales: estimó el egreso unos 3 puntos por debajo a los 12 semestres del ingreso y unos 2 puntos por encima a los 14 y 16, y estimó las salidas unos 3 puntos por debajo. El rango no incluye ese sesgo.",
   primerAnio: "El primer año es una proyección: el 2.º semestre de 2026 está en curso y sus datos no se leen.",
   hasta: "El modelo llega hasta {anio} para esta generación; más allá no se proyecta.",
   grupos: { egresados: "Egresados", salidas: "Salidas", siguen: "Siguen estudiando" },
