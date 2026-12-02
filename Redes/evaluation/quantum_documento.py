@@ -26,18 +26,19 @@ RAIZ = Path(__file__).resolve().parents[1]
 ANIO_DESDE, ANIO_HASTA = 2016, int(QT.CORTE[:4])
 FECHA_LIMITE = date(int(QT.CORTE[:4]), 7, 31)          # the last day of the semester ``CORTE`` (titles are dated by day)
 
-# Derived Q_T3: plus the person key (titles without an episode match by person and program code), bounded at CORTE.
-_PREFIJO_T3 = "SELECT s.persona_key, s.episodio_id, s.episodio_especialidad_id,"
+# Derived Q_T3: plus the person key (titles without an episode match by person and program code) and the exit type (the backtest censoring
+# needs it: an explicit exit is knowable in its own period, an absence exit one period later), bounded at CORTE.
+_PREFIJO_T3 = "SELECT s.persona_key, s.episodio_id, s.episodio_especialidad_id, s.salida_tipo,"
 
 
 def derivar_q_t3(base: str) -> str:
-    """``base`` (``vista_historica.Q_T3``) with the person key and the specialty episode selected and the admission bound ``<= CORTE`` appended;
+    """``base`` (``vista_historica.Q_T3``) with the person key, the specialty episode and the exit type selected and the admission bound ``<= CORTE`` appended;
     ``RuntimeError`` if the text no longer has the shape this patch relies on."""
     if not base.rstrip().endswith("WHERE s.k = 0") or "SELECT s.episodio_id," not in base:
         raise RuntimeError("vista_historica.Q_T3 changed: update the derived Q_T3 of quantum_documento")
     derivada = base.replace("SELECT s.episodio_id,", _PREFIJO_T3, 1) + "  AND s.periodo_admision <= %s\n"
     if _PREFIJO_T3 not in derivada or derivada == base:
-        raise RuntimeError("the derived Q_T3 of quantum_documento does not select the person key and the specialty episode")
+        raise RuntimeError("the derived Q_T3 of quantum_documento does not select the person key, the specialty episode and the exit type")
     return derivada
 
 
@@ -67,7 +68,7 @@ SUPUESTOS = [
     "Se supone que las tasas de los últimos 5 años se mantienen en el horizonte proyectado.",
     "Se supone que los traslados se reparten entre programas de destino como en la ventana de tasas.",
     "Se supone que el rezago entre egreso y titulación es el observado entre los egresos ya enlazados a un título.",
-    "En el backtest, cada origen se censura en su fecha: una salida solo se conoce tras dos periodos regulares de ausencia y un traslado solo si su primer periodo de destino no es posterior al origen.",
+    "En el backtest, cada origen se censura en su fecha: una salida explícita se conoce en su propio periodo, una salida por ausencia solo tras un periodo regular sin matrícula, y un traslado solo si su primer periodo de destino no es posterior al origen.",
     "Los ingresos futuros no se proyectan: el simulador los recibe como supuesto o como palanca.",
 ]
 

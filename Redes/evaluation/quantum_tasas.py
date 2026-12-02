@@ -28,7 +28,7 @@ M_CONTRACCION = 30                                # prior weight (pseudo-people)
 MIN_RIESGO = 30                                   # people at risk for a slot to have its own rates
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 ORIGENES = ("202010", "202110", "202210")         # backtest origins
-AUSENCIA_PERIODOS = 2                            # regular periods of absence before T3 declares a definitive exit
+AUSENCIA_PERIODOS = 2                            # regular periods of absence before T3 declares an absence exit (``fin`` is its first absent period)
 PRIMER_PERIODO = "201510"                         # first period with usable history: a backtest rate window never starts earlier
 VENTANA_SEM = 10                                  # regular periods (5 years) of a backtest rate window
 FUERA_ALCANCE = "fuera_alcance"                   # destination program outside the T3 population
@@ -325,9 +325,12 @@ def serie(t3: pd.DataFrame, matricula: pd.DataFrame, traslados: pd.DataFrame, de
 # ------------------------------------------------------------------------------------------------------- backtest
 def censurar_en(t3: pd.DataFrame, traslados: pd.DataFrame, origen: str) -> pd.DataFrame:
     """``t3`` as it was knowable at ``origen``: episodes admitted after it are dropped; an egress (``causa == 1``) counts only when its period is
-    <= ``origen``; a definitive exit (``causa == 2``) only when its period is <= ``origen`` minus ``AUSENCIA_PERIODOS`` regular periods (earlier
-    than that a person is merely absent); every other episode is censored at ``origen`` (``causa = 0``, ``tiempo`` = the slot of
-    ``origen``, whatever the slot of the unknowable event), so it stays open in the stock, as an interruption does in production. A known exit keeps ``cambio_programa`` only if its
+    <= ``origen``; a definitive exit (``causa == 2``) counts when it was already on record at ``origen``. In T3 ``fin`` is the exit period itself:
+    an ``explicita`` exit (an exit state in that period) is on record from ``fin`` on, so it is known when ``fin <= origen``; an ``ausencia`` exit
+    (no enrollment for ``AUSENCIA_PERIODOS`` periods, ``fin`` = the first absent period) is only recognised once that first period is over, so it is
+    known when ``fin <= origen - AUSENCIA_PERIODOS + 1`` (the person is absent at ``origen``, still possibly a late return). A missing / unknown
+    ``salida_tipo`` (no column, NaN) takes the conservative absence rule. Every other episode is censored at ``origen`` (``causa = 0``, ``tiempo`` =
+    the slot of ``origen``, whatever the slot of the unknowable event), so it stays open in the stock, as an interruption does in production. A known exit keeps ``cambio_programa`` only if its
     ``cuenta_abandono`` transfer (matched by ``origen_episodio_id``) has ``primer_periodo_destino <= origen``; otherwise it is classified by its
     own state (``eliminado`` academic E, else ``dejo_ucn``). Without a matching transfer row the flag is kept as it came."""
     o = base_ordinal(origen)
@@ -336,7 +339,10 @@ def censurar_en(t3: pd.DataFrame, traslados: pd.DataFrame, origen: str) -> pd.Da
     base = base[d.index]
     tiempo = d["tiempo"].astype(int)
     fin = base + tiempo - 1
-    conocido = ((d["causa"] == 1) & (fin <= o)) | ((d["causa"] == 2) & (fin <= o - AUSENCIA_PERIODOS))
+    explicita = (d["salida_tipo"] == "explicita") if "salida_tipo" in d else pd.Series(False, index=d.index)
+    salida_conocida = fin <= o - AUSENCIA_PERIODOS + 1
+    salida_conocida = salida_conocida.where(~explicita, fin <= o)
+    conocido = ((d["causa"] == 1) & (fin <= o)) | ((d["causa"] == 2) & salida_conocida)
     d["causa"] = d["causa"].where(conocido, 0)
     d["tiempo"] = tiempo.where(conocido, o - base + 1)
     if len(traslados) and "cambio_programa" in d and "episodio_id" in d:
@@ -356,8 +362,8 @@ def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.Dat
                       auditar: bool = False) -> Dict[str, Any]:
     """Inputs of the backtest at ``origen`` (one of ``ORIGENES``): only information of periods up to ``origen`` enters the rates, the stock,
     the destinations and the graduation lags; what happened after it is returned apart as ``observado`` / ``ingresos_reales``.
-    Rates, stock and graduation read ``censurar_en(t3, traslados, origen)``: an exit or transfer that was not yet knowable at ``origen`` (an exit
-    needs ``AUSENCIA_PERIODOS`` periods of absence, a transfer needs ``primer_periodo_destino <= origen``) is not an event, exactly as in a
+    Rates, stock and graduation read ``censurar_en(t3, traslados, origen)``: an exit or transfer that was not yet knowable at ``origen`` (an absence
+    exit needs its period to be over, an explicit one is known in its own period, a transfer needs ``primer_periodo_destino <= origen``) is not an event, exactly as in a
     real run at that date; ``destinos`` uses the same transfer-date filter.
 
     The rate window is the ``VENTANA_SEM`` regular periods ending at ``origen`` (as ``VENTANA`` in production), clipped at

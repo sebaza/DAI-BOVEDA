@@ -124,7 +124,10 @@ def test_cause_split_uses_its_own_window():
 
 # ---------------------------------------------------------------------------------------------- task 2: stock, entrants, series
 def _e2(i, adm, tiempo, causa, prog="P1", persona=None, matriculado_actual=True, **kw):
+    tipo = kw.pop("salida_tipo", None)
     f = _ep(i, tiempo, causa, adm=adm, prog=prog, **kw)
+    if tipo is not None:
+        f["salida_tipo"] = tipo
     f.update({"persona_key": persona or f"p{i}", "matriculado_actual": matriculado_actual, "duracion_nominal_sem": 10})
     return f
 
@@ -296,9 +299,10 @@ def test_origins_constant():
 
 # ---------------------------------------------------------------------------------------------- fix round 1
 def test_recensor_keeps_known_exits_and_censors_the_rest_at_the_origin():
-    # origin 202110 = slot 5 of a 201910 admission: an exit is known when its period <= 202010 (slot 3), an egress when <= 202110 (slot 5)
+    # origin 202110 = slot 5 of a 201910 admission: an exit without a known type follows the conservative absence rule (known when its
+    # period <= 202020, slot 4), an egress when <= 202110 (slot 5)
     t3 = _t3(_e2(1, "201910", 3, 2),      # exit at 202010 (slot 3): known
-             _e2(2, "201910", 4, 2),      # exit at 202020: not yet knowable (absence rule) -> censored at the origin (slot 5)
+             _e2(2, "201910", 5, 2),      # exit at 202110 (= origin) without a type: absence rule -> not yet knowable, censored at the origin
              _e2(3, "201910", 7, 2),      # exit after the origin -> censored
              _e2(4, "201910", 5, 1),      # egress at 202110: known
              _e2(5, "201910", 7, 1),      # egress after the origin -> censored
@@ -307,6 +311,42 @@ def test_recensor_keeps_known_exits_and_censors_the_rest_at_the_origin():
     c = QT.censurar_en(t3, TR_VACIO, "202110").set_index("episodio_id")
     assert c["causa"].to_dict() == {1: 2, 2: 0, 3: 0, 4: 1, 5: 0, 6: 0}
     assert c["tiempo"].to_dict() == {1: 3, 2: 5, 3: 5, 4: 5, 5: 5, 6: 5}
+
+
+def test_recensor_explicit_exit_is_known_from_its_own_period():
+    # origin 202110 = slot 5 of a 201910 admission; an explicit exit state is on record in the exit period itself
+    t3 = _t3(_e2(1, "201910", 5, 2, salida_tipo="explicita"),     # at the origin: known, counted as an exit
+             _e2(2, "201910", 6, 2, salida_tipo="explicita"),     # one period after the origin: censored
+             _e2(3, "201910", 4, 2, salida_tipo="explicita"))     # before the origin: known
+    c = QT.censurar_en(t3, TR_VACIO, "202110").set_index("episodio_id")
+    assert c["causa"].to_dict() == {1: 2, 2: 0, 3: 2}
+    assert c["tiempo"].to_dict() == {1: 5, 2: 5, 3: 4}
+    assert QT.stock_inicial(c.reset_index(), "202110") == {"P1": [{"j": 5, "n": 1}]}       # only the censored one stays in the stock
+
+
+def test_recensor_absence_exit_needs_one_period_of_absence():
+    t3 = _t3(_e2(1, "201910", 4, 2, salida_tipo="ausencia"),      # at O-1: known (absent at O)
+             _e2(2, "201910", 5, 2, salida_tipo="ausencia"),      # at O: not yet knowable
+             _e2(3, "201910", 3, 2, salida_tipo="ausencia"))      # before O-1: known
+    c = QT.censurar_en(t3, TR_VACIO, "202110").set_index("episodio_id")
+    assert c["causa"].to_dict() == {1: 2, 2: 0, 3: 2}
+    assert c["tiempo"].to_dict() == {1: 4, 2: 5, 3: 3}
+
+
+def test_recensor_unknown_or_missing_exit_type_uses_the_conservative_absence_rule():
+    t3 = _t3(_e2(1, "201910", 5, 2), _e2(2, "201910", 4, 2), _e2(3, "201910", 5, 2), _e2(4, "201910", 5, 2))
+    t3["salida_tipo"] = [None, None, float("nan"), "otro"]          # None / NaN / unrecognised value
+    c = QT.censurar_en(t3, TR_VACIO, "202110").set_index("episodio_id")
+    assert c["causa"].to_dict() == {1: 0, 2: 2, 3: 0, 4: 0}
+    # a frame without the column behaves the same
+    sin = QT.censurar_en(t3.drop(columns="salida_tipo"), TR_VACIO, "202110").set_index("episodio_id")
+    assert sin["causa"].to_dict() == {1: 0, 2: 2, 3: 0, 4: 0}
+
+
+def test_recensor_egress_rule_is_unchanged_by_the_exit_type():
+    t3 = _t3(_e2(1, "201910", 5, 1, salida_tipo="explicita"), _e2(2, "201910", 6, 1, salida_tipo="ausencia"))
+    c = QT.censurar_en(t3, TR_VACIO, "202110").set_index("episodio_id")
+    assert c["causa"].to_dict() == {1: 1, 2: 0}
 
 
 def test_recensor_transfer_after_the_origin_is_not_a_transfer():
@@ -324,8 +364,8 @@ def _manipular_despues_de(t3, origen):
     d = t3.copy()
     base = d["periodo_admision"].map(QT.base_ordinal)
     fin = base + d["tiempo"] - 1
-    # known egress (<= origin) untouched; any exit within the last 2 periods or later disappears, any egress after the origin becomes an exit
-    d.loc[(d["causa"] == 2) & (fin > o - 2), ["causa", "tiempo"]] = [0, 14]
+    # known egress (<= origin) untouched; any exit at the origin (absence rule: not yet knowable) or later disappears, any egress after the origin becomes an exit
+    d.loc[(d["causa"] == 2) & (fin > o - 1), ["causa", "tiempo"]] = [0, 14]
     d.loc[(d["causa"] == 1) & (fin > o), "causa"] = 2
     d.loc[(d["causa"] == 1) & (fin > o), "cambio_programa"] = True
     # open episodes become exits after the origin, with a transfer
@@ -337,8 +377,8 @@ def _manipular_despues_de(t3, origen):
 
 
 def test_backtest_inputs_are_invariant_to_what_happens_after_the_origin():
-    # O = 202110 is slot 4 of a 201920 admission: 801 exits at O-1 (slot 3, not knowable); 802 exits at O-2 (slot 2, known) but its transfer starts after O
-    t3 = pd.concat([_t3_backtest(), _t3(_e2(801, "201920", 3, 2), _e2(802, "201920", 2, 2, cambio=True))], ignore_index=True)
+    # O = 202110 is slot 4 of a 201920 admission: 801 exits at O (slot 4, absence rule: not knowable); 802 exits at O-2 (slot 2, known) but its transfer starts after O
+    t3 = pd.concat([_t3_backtest(), _t3(_e2(801, "201920", 4, 2), _e2(802, "201920", 2, 2, cambio=True))], ignore_index=True)
     tr = pd.DataFrame([_tr(1, 901, "P1", "P2", "201910"), _tr(2, 902, "P1", "P3", "202220"), _tr(802, 903, "P1", "P2", "202120")])
     tit = pd.DataFrame([{"persona_key": "p2", "codigo_carrera": "P1", "fecha_titulacion": "2019-05-01", "episodio_id": 2},
                         {"persona_key": "p6", "codigo_carrera": "P1", "fecha_titulacion": "2022-05-01", "episodio_id": 6}])
