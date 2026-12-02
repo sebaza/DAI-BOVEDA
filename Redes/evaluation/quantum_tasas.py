@@ -28,6 +28,7 @@ M_CONTRACCION = 30                                # prior weight (pseudo-people)
 MIN_RIESGO = 30                                   # people at risk for a slot to have its own rates
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 ORIGENES = ("202010", "202110", "202210")         # backtest origins
+AUSENCIA_PERIODOS = 2                            # regular periods of absence before T3 declares a definitive exit
 PRIMER_PERIODO = "201510"                         # first period with usable history: a backtest rate window never starts earlier
 VENTANA_SEM = 10                                  # regular periods (5 years) of a backtest rate window
 FUERA_ALCANCE = "fuera_alcance"                   # destination program outside the T3 population
@@ -208,17 +209,21 @@ def interrupcion(t3: pd.DataFrame, corte: str = CORTE) -> Dict[str, float]:
 
 
 def _ingresos_por_anio(t3: pd.DataFrame, traslados: pd.DataFrame) -> pd.Series:
-    """Regular entrants per (program, admission year): every episode except the destination of a ``cuenta_abandono`` transfer."""
+    """Regular entrants per (program, entry year): admissions of period ``x10`` plus those of ``(x-1)20`` enter in year ``x`` (cohorts enter
+    only at ``AAAA10``); non-regular admission suffixes are not entrants. The destination of a ``cuenta_abandono`` transfer is excluded."""
     if t3.empty:
         return pd.Series(dtype="int64")
     destino = set(traslados.loc[traslados["cuenta_abandono"].astype(bool), "destino_episodio_id"]) if len(traslados) else set()
-    regulares = t3[~t3["episodio_id"].isin(destino)]
-    anio = regulares["periodo_admision"].astype(str).str[:4].astype(int)
+    adm = t3["periodo_admision"].astype(str)
+    regulares = t3[~t3["episodio_id"].isin(destino) & adm.str[4:].isin(["10", "20"])]
+    adm = adm[regulares.index]
+    anio = adm.str[:4].astype(int) + (adm.str[4:] == "20").astype(int)
     return regulares.groupby([regulares["cod_programa"].astype(str), anio]).size()
 
 
 def ingresos(t3: pd.DataFrame, traslados: pd.DataFrame, anio: int) -> Dict[str, int]:
-    """Regular entrants of ``anio`` per program (admission year ``anio``), excluding the destination episodes of ``cuenta_abandono`` transfers."""
+    """Regular entrants of ``anio`` per program: admissions of ``anio``10 plus admissions of ``anio - 1``20 (they enter at ``anio``10, ``j = 1``),
+    excluding the destination episodes of ``cuenta_abandono`` transfers."""
     n = _ingresos_por_anio(t3, traslados)
     return {str(p): int(v) for (p, a), v in n.items() if a == anio}
 
@@ -318,6 +323,29 @@ def serie(t3: pd.DataFrame, matricula: pd.DataFrame, traslados: pd.DataFrame, de
 
 
 # ------------------------------------------------------------------------------------------------------- backtest
+def censurar_en(t3: pd.DataFrame, traslados: pd.DataFrame, origen: str) -> pd.DataFrame:
+    """``t3`` as it was knowable at ``origen``: episodes admitted after it are dropped; an egress (``causa == 1``) counts only when its period is
+    <= ``origen``; a definitive exit (``causa == 2``) only when its period is <= ``origen`` minus ``AUSENCIA_PERIODOS`` regular periods (earlier
+    than that a person is merely absent); every other episode is censored at ``origen`` (``causa = 0``, ``tiempo`` capped at the slot of
+    ``origen``), so it stays open in the stock, as an interruption does in production. A known exit keeps ``cambio_programa`` only if its
+    ``cuenta_abandono`` transfer (matched by ``origen_episodio_id``) has ``primer_periodo_destino <= origen``; otherwise it is classified by its
+    own state (``eliminado`` academic E, else ``dejo_ucn``). Without a matching transfer row the flag is kept as it came."""
+    o = base_ordinal(origen)
+    base = t3["periodo_admision"].map(base_ordinal).astype(int)
+    d = t3[base <= o].copy()
+    base = base[d.index]
+    tiempo = d["tiempo"].astype(int)
+    fin = base + tiempo - 1
+    conocido = ((d["causa"] == 1) & (fin <= o)) | ((d["causa"] == 2) & (fin <= o - AUSENCIA_PERIODOS))
+    d["causa"] = d["causa"].where(conocido, 0)
+    d["tiempo"] = tiempo.where(conocido, np.minimum(tiempo, o - base + 1))
+    if len(traslados) and "cambio_programa" in d and "episodio_id" in d:
+        fecha = traslados[traslados["cuenta_abandono"].astype(bool)].groupby("origen_episodio_id")["primer_periodo_destino"].min()
+        posterior = d["cambio_programa"].astype(bool) & d["episodio_id"].map(fecha).gt(origen).fillna(False).astype(bool)
+        d["cambio_programa"] = d["cambio_programa"].astype(bool) & ~posterior
+    return d
+
+
 def _ventana(origen: str) -> Tuple[str, bool]:
     """Start of the ``VENTANA_SEM`` regular periods ending at ``origen``, clipped at ``PRIMER_PERIODO``, and whether it was clipped."""
     inicio = _periodo(base_ordinal(origen) - VENTANA_SEM + 1)
@@ -328,6 +356,9 @@ def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.Dat
                       auditar: bool = False) -> Dict[str, Any]:
     """Inputs of the backtest at ``origen`` (one of ``ORIGENES``): only information of periods up to ``origen`` enters the rates, the stock,
     the destinations and the graduation lags; what happened after it is returned apart as ``observado`` / ``ingresos_reales``.
+    Rates, stock and graduation read ``censurar_en(t3, traslados, origen)``: an exit or transfer that was not yet knowable at ``origen`` (an exit
+    needs ``AUSENCIA_PERIODOS`` periods of absence, a transfer needs ``primer_periodo_destino <= origen``) is not an event, exactly as in a
+    real run at that date; ``destinos`` uses the same transfer-date filter.
 
     The rate window is the ``VENTANA_SEM`` regular periods ending at ``origen`` (as ``VENTANA`` in production), clipped at
     ``PRIMER_PERIODO`` and flagged ``ventana_corta`` when clipped; the cause
@@ -337,13 +368,15 @@ def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.Dat
         raise ValueError(f"origen must be one of {ORIGENES}, got {origen!r}")
     desde, corta = _ventana(origen)
     causa_hasta = min(origen, CAUSA_HASTA)
-    expo, expo_causa = exposicion(t3, desde, origen), exposicion(t3, desde, causa_hasta)
+    conocido = censurar_en(t3, traslados, origen)
+    expo, expo_causa = exposicion(conocido, desde, origen), exposicion(conocido, desde, causa_hasta)
     observado = serie(t3, matricula, traslados, int(origen[:4]) + 1, 2026)
     por_prog = t3.assign(cod_programa=t3["cod_programa"].astype(str)).groupby("cod_programa")
     salida: Dict[str, Any] = {
         "origen": origen, "ventana": [desde, origen], "ventana_corta": corta, "causa_hasta": causa_hasta,
-        "tasas": tasas(expo, expo_causa), "stock": stock_inicial(t3, origen),
-        "destinos": destinos(traslados, desde, origen, por_prog.groups.keys()), "titulacion": titulacion(t3, titulos, hasta=origen),
+        "tasas": tasas(expo, expo_causa), "stock": stock_inicial(conocido, origen),
+        "destinos": destinos(traslados, desde, origen, conocido["cod_programa"].astype(str).unique()),
+        "titulacion": titulacion(conocido, titulos, hasta=origen),
         "facultad": por_prog["facultad"].first().to_dict(),
         "ingresos_reales": {k: {r["anio"]: r["ingresos"] for r in v} for k, v in observado.items()}, "observado": observado}
     if "duracion_nominal_sem" in t3:

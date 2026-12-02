@@ -248,7 +248,7 @@ def _t3_backtest():
     return _t3(*filas)
 
 
-def test_backtest_inputs_use_no_period_after_origin():
+def test_backtest_audit_lists_only_periods_up_to_origin():
     t3 = _t3_backtest()
     tr = pd.DataFrame([_tr(1, 901, "P1", "P2", "201910"), _tr(2, 902, "P1", "P3", "202220")])        # the second one is after the origin
     tit = pd.DataFrame([{"persona_key": "p2", "codigo_carrera": "P1", "fecha_titulacion": "2022-05-01", "episodio_id": 2}])   # after the origin
@@ -263,7 +263,7 @@ def test_backtest_inputs_use_no_period_after_origin():
 def test_backtest_inputs_have_the_expected_shape():
     t3 = _t3_backtest()
     e = QT.entradas_backtest(t3, TR_VACIO, TIT_VACIO, MAT_VACIA, "202110")
-    assert e["stock"] == QT.stock_inicial(t3, "202110")
+    assert e["stock"] == QT.stock_inicial(QT.censurar_en(t3, TR_VACIO, "202110"), "202110")
     assert set(e["tasas"]) == {"P1"} and e["facultad"] == {"P1": "F1"} and e["duracion_nominal_sem"] == {"P1": 10}
     assert e["ingresos_reales"]["P1"] == {2022: 4, 2023: 4, 2024: 0, 2025: 0, 2026: 0}
     assert [r["anio"] for r in e["observado"]["P1"]] == [2022, 2023, 2024, 2025, 2026]
@@ -292,3 +292,69 @@ def test_backtest_rejects_unknown_origin():
 
 def test_origins_constant():
     assert QT.ORIGENES == ("202010", "202110", "202210")
+
+
+# ---------------------------------------------------------------------------------------------- fix round 1
+def test_recensor_keeps_known_exits_and_censors_the_rest_at_the_origin():
+    # origin 202110 = slot 5 of a 201910 admission: an exit is known when its period <= 202010 (slot 3), an egress when <= 202110 (slot 5)
+    t3 = _t3(_e2(1, "201910", 3, 2),      # exit at 202010 (slot 3): known
+             _e2(2, "201910", 4, 2),      # exit at 202020: not yet knowable (absence rule) -> censored at its last slot (4)
+             _e2(3, "201910", 7, 2),      # exit after the origin -> censored
+             _e2(4, "201910", 5, 1),      # egress at 202110: known
+             _e2(5, "201910", 7, 1),      # egress after the origin -> censored
+             _e2(6, "201910", 20, 0),     # censored far after the origin -> truncated at the origin (slot 5)
+             _e2(7, "202120", 1, 0))      # admitted after the origin -> dropped
+    c = QT.censurar_en(t3, TR_VACIO, "202110").set_index("episodio_id")
+    assert c["causa"].to_dict() == {1: 2, 2: 0, 3: 0, 4: 1, 5: 0, 6: 0}
+    assert c["tiempo"].to_dict() == {1: 3, 2: 4, 3: 5, 4: 5, 5: 5, 6: 5}
+
+
+def test_recensor_transfer_after_the_origin_is_not_a_transfer():
+    t3 = _t3(_e2(1, "201910", 3, 2, cambio=True), _e2(2, "201910", 3, 2, cambio=True), _e2(3, "201910", 3, 2, cambio=True, elim=True))
+    tr = pd.DataFrame([_tr(1, 91, "P1", "P2", "202020"), _tr(2, 92, "P1", "P2", "202120"), _tr(3, 93, "P1", "P2", "202120")])
+    c = QT.censurar_en(t3, tr, "202110").set_index("episodio_id")
+    assert c["cambio_programa"].to_dict() == {1: True, 2: False, 3: False}
+    e = QT.exposicion(c.reset_index().assign(facultad="F1"), "201910", "202110")
+    assert sorted(e.loc[e["j"] == 3, "evento"]) == ["cambio_programa", "dejo_ucn", "eliminacion"]
+
+
+def _manipular_despues_de(t3, origen):
+    """Rewrites everything that happens after ``origen`` (and what is not yet knowable at it) and adds post-origin episodes."""
+    o = QT.base_ordinal(origen)
+    d = t3.copy()
+    base = d["periodo_admision"].map(QT.base_ordinal)
+    fin = base + d["tiempo"] - 1
+    # known egress (<= origin) untouched; any exit within the last 2 periods or later disappears, any egress after the origin becomes an exit
+    d.loc[(d["causa"] == 2) & (fin > o - 2), ["causa", "tiempo"]] = [0, 14]
+    d.loc[(d["causa"] == 1) & (fin > o), "causa"] = 2
+    d.loc[(d["causa"] == 1) & (fin > o), "cambio_programa"] = True
+    # open episodes become exits after the origin, with a transfer
+    abiertos = d.index[(d["causa"] == 0) & (base <= o)]
+    d.loc[abiertos, ["causa", "cambio_programa"]] = [2, True]
+    d.loc[abiertos, "tiempo"] = (o - base[abiertos] + 1 + 3).to_numpy()
+    extra = _t3(*[_e2(900 + k, adm, 3, 2, cambio=True) for k, adm in enumerate(("202120", "202210", "202310"))])
+    return pd.concat([d, extra], ignore_index=True)
+
+
+def test_backtest_inputs_are_invariant_to_what_happens_after_the_origin():
+    t3 = _t3_backtest()
+    tr = pd.DataFrame([_tr(1, 901, "P1", "P2", "201910"), _tr(2, 902, "P1", "P3", "202220")])
+    tit = pd.DataFrame([{"persona_key": "p2", "codigo_carrera": "P1", "fecha_titulacion": "2019-05-01", "episodio_id": 2},
+                        {"persona_key": "p6", "codigo_carrera": "P1", "fecha_titulacion": "2022-05-01", "episodio_id": 6}])
+    t3b = _manipular_despues_de(t3, "202110")
+    tr_b = pd.concat([tr, pd.DataFrame([_tr(i, 950 + i, "P1", "P4", "202120") for i in range(10, 14)])], ignore_index=True)
+    a = QT.entradas_backtest(t3, tr, tit, MAT_VACIA, "202110")
+    b = QT.entradas_backtest(t3b, tr_b, tit, MAT_VACIA, "202110")
+    assert a["tasas"] and a["stock"] and a["destinos"]
+    for clave in ("tasas", "stock", "destinos", "titulacion"):
+        assert a[clave] == b[clave], clave
+
+
+def test_entrants_of_a_year_are_its_x10_admissions_plus_the_previous_x20_ones():
+    t3 = _t3(_e2(1, "202310", 4, 0), _e2(2, "202320", 4, 0), _e2(3, "202410", 4, 0), _e2(4, "202420", 4, 0), _e2(5, "202315", 4, 0))
+    assert QT.ingresos(t3, TR_VACIO, 2023) == {"P1": 1}                              # 202310 only (202320 enters in 2024; 202315 is not regular)
+    assert QT.ingresos(t3, TR_VACIO, 2024) == {"P1": 2}                              # 202410 + 202320
+    s = {r["anio"]: r for r in QT.serie(t3, MAT_VACIA, TR_VACIO, 2023, 2025)["P1"]}
+    assert [s[a]["ingresos"] for a in (2023, 2024, 2025)] == [1, 2, 1]
+    e = QT.entradas_backtest(_t3_backtest(), TR_VACIO, TIT_VACIO, MAT_VACIA, "202110")
+    assert e["ingresos_reales"]["P1"][2022] == 4
