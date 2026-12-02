@@ -1642,3 +1642,20 @@ Programa 8616 (versión en puntos): continuidad 401 (346–412), eliminación 16
 - Con menos de 2 generaciones y sin respaldo se publica «sin rango validado» en lugar de inventar un rango.
 
 **Cómo se reproduce.** `python -m evaluation.error_historico` (base local `DEV_*`; reconstruye los modelos conservados con `cargar_o_ajustar` y verifica que reproducen sus predicciones; escribe `artefactos/error_historico.json`, ignorado por git, solo con agregados). Pruebas: `tests/unit/test_error_historico.py`.
+
+## Anexo D130 (02-12-2026): reglamento de pregrado 2024 y T3
+
+Regla fijada antes de mirar (D130): se estima un desplazamiento del logit con lo decidido en 2025-2 (202520) y se comprueba con lo decidido en 2026-1 (202610); se adopta solo si el Brier de la comprobación baja, el IC 95 % del bootstrap pareado por persona (1.000 remuestreos, semilla 7) de la diferencia queda entero bajo 0 y hay al menos 20 eventos en la comprobación. 2024-2 y 2025-1 son transición y no entran en ningún ajuste. «Decidido» es el semestre en que cierra la ventana de la etiqueta de la fila.
+
+| Celda | n est. | eventos est. | n comprob. | eventos comprob. | Brier antes → después | IC 95 % de la diferencia | E/O antes → después | Adoptado | Motivo |
+|---|---|---|---|---|---|---|---|---|---|
+| T3 k=0 egreso (dt_lr_adm) | 11393 | 866 | 12815 | 188 | 0,02048 → 0,04911 | [0,02698; 0,03025] | 3,42 → 7,37 | no | no_mejora |
+| T3 k=0 salida (dt_lr_adm) | 11393 | 558 | 12815 | 593 | 0,04458 → 0,04362 | [-0,00125; -0,00068] | 1,38 → 0,84 | sí | adoptado |
+| T3 k=2 egreso (nn_gru) | 8608 | 864 | 9895 | 188 | 0,02882 → 0,06717 | [0,03585; 0,04087] | 2,99 → 5,83 | no | no_mejora |
+| T3 k=2 salida (nn_gru) | 8608 | 483 | 9895 | 436 | 0,03769 → 0,03798 | [-0,00008; 0,00068] | 0,81 → 1,05 | no | no_mejora |
+| T3 k=4 egreso (nn_gru) | 6088 | 857 | 7114 | 186 | 0,04011 → 0,09080 | [0,04764; 0,05383] | 3,04 → 5,85 | no | no_mejora |
+| T3 k=4 salida (nn_gru) | 6088 | 254 | 7114 | 217 | 0,03089 → 0,03216 | [0,00103; 0,00149] | 1,38 → 1,50 | no | no_mejora |
+
+Lectura: los egresos se concentran en el 2.º semestre, así que lo medido en 202520 no se traslada a 202610 (el modelo no conoce la estación) y el ajuste de egreso empeora la comprobación en los tres `k`. Solo la salida de `k = 0` pasa la regla; en ese caso se publica el desplazamiento re-estimado con los dos semestres, y el egreso de `k = 0` queda sin ajuste.
+
+Supuesto: El mismo ajuste se aplica a todos los horizontes; se estimó con uno o dos semestres del reglamento nuevo. Resultado: 1 de 13 celdas adoptadas en total (`artefactos/ajuste_reglamento_2024.json`). Ningún modelo se reentrenó y las 156 predicciones guardadas conservan su hash.

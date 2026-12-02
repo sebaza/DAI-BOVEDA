@@ -90,7 +90,7 @@ GRUPOS_CAUSAL = {g: (etiqueta, tuple(sorted(c for c, gg in RC.TABLA_CAUSAL.items
 # The yearly elimination series counts ACADEMIC eliminations only: a person is counted once, in the year of the FIRST academic elimination of
 # their whole history. Administrative closures (no inscribe asignaturas, egresado sin titularse) are published apart, never as a rate, and
 # ``otras`` is neither (its own line outside the academic rate).
-GRUPOS_ACADEMICOS = RC.GRUPOS_ACADEMICOS            # tercera, segunda, avance and varias (combined academic causes)
+GRUPOS_ACADEMICOS = RC.GRUPOS_ACADEMICOS            # cuarta, tercera, segunda, avance and varias (combined academic causes)
 GRUPOS_ADMINISTRATIVOS = RC.GRUPOS_ADMINISTRATIVOS
 SEMESTRES_REGULARES = ("10", "20")                  # the enrollment of a year is the one of its regular semesters
 grupo_causal = RC.grupo_causal                       # a missing or unknown code is ``otras``; ``00`` ("Apto") is ``RC.APTO``, not an elimination

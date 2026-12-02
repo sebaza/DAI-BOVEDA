@@ -1,13 +1,14 @@
 """Meaning of the causal code of an ``E`` (Eliminado) state: ONE definition of "academic elimination" for the whole module.
 
 Source text: ``neural_stg.ban_estados_academicos.causal`` (the core keeps only ``cod_causal``). The text of every code is
-"Afecto Art. <article> <letters>" (``0x`` Art. 50, ``2x`` Art. 52, ``5x`` Art. 46 from the 2025 regulation); combined codes list
+"Afecto Art. <article> <letters>" (``0x`` Art. 50, ``2x`` Art. 52, ``5x`` Art. 46 of the 2024 regulation, applied from 202520); combined codes list
 several letters ("A y B", "A, B y C"). ``TABLA_CAUSAL`` is the static copy of that reading (verified against staging, see
 ``tests/unit/test_rules_causal.py``), so no pipeline reads the text at run time; ``construir_tabla`` rebuilds it from the text.
 
 Letters per article (``LETRAS``): Art. 50 A = avance o permanencia, B = 3.a oportunidad, C = 2.a oportunidad, D = no inscribe;
 Art. 52 A = 2.a oportunidad, B = 3.a oportunidad, C = avance o permanencia, D = no inscribe; Art. 46 A = 2.a oportunidad,
-B = 3.a oportunidad, D = no inscribe, and C = avance o permanencia, UNCONFIRMED by the DAI (``ART46_C_SIN_CONFIRMAR``).
+B = 3.a oportunidad, C = 4.a oportunidad (fail any course in its fourth opportunity; Decreto 64/2024, Art. 46 c), D = no inscribe.
+``5E`` (A y C) and ``5F`` (B y C) combine two academic groups, so they stay ``varias``.
 
 Classification of a code (``tipo_causal``):
 
@@ -25,6 +26,7 @@ from typing import Any, Dict, Iterable, Mapping, Optional, Tuple
 
 # group -> (label, kind). The order is the order of the published lists.
 GRUPOS_CAUSAL: Dict[str, str] = {
+    "cuarta": "4.ª oportunidad",
     "tercera": "3.ª oportunidad",
     "segunda": "2.ª oportunidad",
     "avance": "Avance o permanencia",
@@ -33,17 +35,15 @@ GRUPOS_CAUSAL: Dict[str, str] = {
     "egresado": "Egresado sin titularse",
     "otras": "Otras causas",
 }
-GRUPOS_ACADEMICOS = ("tercera", "segunda", "avance", "varias")
+GRUPOS_ACADEMICOS = ("cuarta", "tercera", "segunda", "avance", "varias")
 GRUPOS_ADMINISTRATIVOS = ("no_inscribe", "egresado")
 APTO = "apto"                                      # code 00: not an elimination, dropped where the states are read
 
 LETRAS: Dict[int, Dict[str, str]] = {
     50: {"A": "avance", "B": "tercera", "C": "segunda", "D": "no_inscribe"},
     52: {"A": "segunda", "B": "tercera", "C": "avance", "D": "no_inscribe"},
-    46: {"A": "segunda", "B": "tercera", "C": "avance", "D": "no_inscribe"},
+    46: {"A": "segunda", "B": "tercera", "C": "cuarta", "D": "no_inscribe"},
 }
-ART46_C_SIN_CONFIRMAR = True                       # Art. 46 C read as "avance o permanencia" until the DAI confirms it
-CODIGOS_ART46_C = ("5D", "5E", "5F")               # the codes whose group depends on that reading
 EGRESADO_ELIMINADO = ("84", "5Z")                  # Art. 77 (84) and Art. 51 "Egres.Elim."
 OTRAS_ARTICULOS = ("0Z", "2Z")                     # "Otros/Migración" of Art. 50 / 52 (2008-2023)
 ART29 = ("29", "3C", "3D")                         # Art. 29 (Medicine), alone or together with Art. 52 C / D: academic
@@ -108,12 +108,12 @@ TABLA_CAUSAL: Dict[str, str] = {
     "2J": "varias",      # B y C
     "2O": "varias",      # A, B y C
     "2Z": "otras",
-    # Art. 46 (2025 regulation): A segunda, B tercera, C avance (unconfirmed), D no inscribe
+    # Art. 46 (2024 regulation, applied from 202520): A segunda, B tercera, C cuarta, D no inscribe
     "5A": "segunda", "5B": "tercera",
     "5C": "varias",      # A y B
-    "5D": "avance",      # C (unconfirmed)
-    "5E": "varias",      # A y C (unconfirmed)
-    "5F": "varias",      # B y C (unconfirmed)
+    "5D": "cuarta",      # C
+    "5E": "varias",      # A y C
+    "5F": "varias",      # B y C
     "5I": "no_inscribe",
     # egresado eliminado, Art. 29 (Medicine) and "Apto"
     "84": "egresado", "5Z": "egresado",

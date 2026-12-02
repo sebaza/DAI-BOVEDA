@@ -562,9 +562,18 @@ export const MODELO_TEXTOS = {
 // ---------------------------------------------------------------------------
 // Pestaña «Histórico»: texto de cada bloque (los números salen siempre de los datos, nunca de aquí)
 // ---------------------------------------------------------------------------
-/** Shown next to every yearly academic-elimination figure from 2024 on (P75): the count is incomplete, not a real drop. */
-const AVISO_REGISTRO_ELIMINACION =
-  "Cifra incompleta: desde el 2.º semestre de 2024 casi no se registran eliminaciones académicas, aunque los cierres administrativos siguen en su nivel habitual. La DAI lo está verificando en Banner; la cifra real probablemente es mayor.";
+/** Shown next to every yearly academic-elimination figure from 2024 on: the drop is the change of rules of the 2024 regulation (Decreto 64/2024), not a missing record. */
+export const REGLAMENTO_2024_TEXTOS = {
+  transicion:
+    "Desde junio de 2024 rige un nuevo reglamento de pregrado (Decreto 64/2024). Entre 2024-2 y 2025-1 casi no se registraron eliminaciones académicas mientras se aplicaba el cambio; la cifra no es comparable con años anteriores.",
+  nuevo:
+    "Desde 2025-2 las eliminaciones siguen el reglamento de 2024, que da hasta una cuarta oportunidad y una alerta previa. Son menos que antes por el cambio de reglas, no por falta de registro.",
+  umbralLetraC: "Incluye la letra c del Art. 46: reprobar una asignatura en cuarta oportunidad.",
+  umbralAlerta: "{n} están en alerta académica (Art. 45) por lo ocurrido en 2026-1; esta cifra se superpone con las anteriores.",
+  ajuste: "Algunas estimaciones se ajustaron al reglamento nuevo con lo observado en 2025-2 y comprobado en 2026-1.",
+  /** Title of the badge next to the expected eliminations of a generation (the model learned the old rules). */
+  orientativoTitulo: "El modelo aprendió con las reglas anteriores al reglamento de 2024, que cambió las causales de eliminación.",
+} as const;
 
 export const HISTORICO_TEXTOS = {
   leyenda: "Cada cifra indica de cuántos estudiantes sale; los grupos de menos de 10 llevan la marca «pocos casos».",
@@ -609,8 +618,7 @@ export const HISTORICO_TEXTOS = {
     tituloRevision: "Lo que el modelo anticipa: eliminación en el 2.º año de la carrera",
     definicionRevision:
       "De quienes terminaron su 2.º semestre, cuántos fueron eliminados en los dos semestres siguientes; el año es el del primer semestre de ese período y el modelo solo se evalúa en los años de prueba ({prueba}). Es una revisión del modelo, no una cifra de la generación reciente: usa otras generaciones y no entra en el resumen.",
-    avisoRegistro:
-      "Desde 2024 el sistema registra menos estados «Eliminado» y la DAI lo está revisando: parte de la baja reciente puede ser de registro y no de lo que pasó con los estudiantes.",
+    avisoRegistro: `${REGLAMENTO_2024_TEXTOS.transicion} ${REGLAMENTO_2024_TEXTOS.nuevo}`,
   },
   alcance: {
     titulo: "Si se hubiera usado el modelo para elegir a quién apoyar",
@@ -794,7 +802,6 @@ export const HISTORICO_TEXTOS = {
       resumenSinMatricula: "En {anio} tuvieron su primera eliminación académica {x} personas. Este documento no trae la matrícula del año, así que no hay porcentaje.",
       fuenteBanner: "Matriculados según Banner en cualquier semestre regular del año, más las personas eliminadas.",
       fuenteOtra: "Fuente de los matriculados: {fuente}.",
-      avisoRegistro: AVISO_REGISTRO_ELIMINACION,
       causalesTitulo: "Causas de las eliminaciones académicas de {anio}",
       causalesSuman: "Las causas suman {suma}, igual al total de eliminados de {anio}.",
       causalesTotal: "Total de {anio}",
@@ -852,7 +859,6 @@ export const HISTORICO_TEXTOS = {
       sinOficial: "Sin cifra oficial",
       soloUcn: "La cifra oficial existe solo para toda la UCN.",
       reglamento: "reglamento nuevo",
-      registro: AVISO_REGISTRO_ELIMINACION,
     },
     /** Cuadre con la cifra oficial: la línea de SIES, la de Neural y la diferencia con cada causa y su signo. */
     cuadre: {
@@ -975,7 +981,7 @@ export const PROYECCION_TEXTOS = {
     "Son cifras de grupos, con el número de estudiantes de que salen; un grupo de menos de 10 lleva la marca «pocos casos». No hay listas ni datos por estudiante.",
     "Cada proyección es un rango, no un número exacto, y indica la fecha de corte de los datos: no se usa nada posterior al cierre de ese período.",
     "El rango incluye el error que el mismo modelo tuvo en generaciones pasadas (dos a seis, según la cifra) además de la variación al azar; como son pocas generaciones, es aproximado y no una garantía exacta del 95 %. Los programas suman la variación entre programas. Donde ninguna generación pasada lo respalda, se dice «sin rango validado».",
-    "La eliminación proyectada es orientativa: el reglamento de 2025 (Art. 46) cambió las reglas y los modelos se construyeron con años anteriores; además, desde el 2.º semestre 2024 las eliminaciones se registran con atraso.",
+    "La eliminación proyectada es orientativa: el reglamento de pregrado de 2024 (Decreto 64/2024, Art. 46) cambió las reglas de eliminación y los modelos se construyeron con años anteriores.",
   ],
   /** A quiénes cuenta cada bloque (sale de las generaciones y los cortes que trae el propio bloque). */
   quien: {
@@ -994,7 +1000,7 @@ export const PROYECCION_TEXTOS = {
   umbral: {
     titulo: "¿Quiénes están cerca de la eliminación por reprobaciones?",
     definicion:
-      "Se aplica a todos los estudiantes actuales el reglamento vigente desde el 2.º semestre 2025 (Art. 46): una persona llega al umbral con 6 reprobaciones de ramos en segunda oportunidad a lo largo de la carrera, o con 2 ramos distintos reprobados en tercera oportunidad. Cada estudiante se cuenta en una sola categoría, según la que tenga más cerca: «en el umbral», «a 1» o «a 2» reprobaciones de llegar. Es un conteo de lo que ya ocurrió, no una proyección.",
+      "Se aplica a todos los estudiantes actuales el reglamento de pregrado de 2024, vigente en las eliminaciones desde el 2.º semestre 2025 (Art. 46): una persona llega al umbral con 6 reprobaciones de ramos en segunda oportunidad a lo largo de la carrera, con 2 ramos distintos reprobados en tercera oportunidad o con la reprobación de cualquier ramo en cuarta oportunidad. Cada estudiante se cuenta en una sola categoría, según la que tenga más cerca: «en el umbral», «a 1» o «a 2» reprobaciones de llegar. Es un conteo de lo que ya ocurrió, no una proyección.",
     comoUsar: "Dónde poner tutorías este semestre.",
     clave: "estudiantes actuales ya están en el umbral",
     categorias: { en_umbral: "En el umbral", a_1: "A 1 reprobación", a_2: "A 2 reprobaciones" },
@@ -1033,7 +1039,7 @@ export const PROYECCION_TEXTOS = {
     observadoTexto: "eliminaciones ya registradas en {periodo}",
     observadoSeparado: "Se muestra aparte: no se suma a lo esperado.",
     aviso:
-      "Cifra orientativa. El modelo no conoció el reglamento vigente desde el 2.º semestre 2025 (Art. 46), que cambió las causales de eliminación, y desde el 2.º semestre 2024 las eliminaciones se registran con atraso (subregistro). Por eso lo esperado puede quedar lejos de lo que ocurra.",
+      "Cifra orientativa. El modelo aprendió con las reglas anteriores al reglamento de pregrado de 2024 (Art. 46), que cambió las causales de eliminación y da hasta una cuarta oportunidad. Por eso lo esperado puede quedar lejos de lo que ocurra.",
     avisoTitulo: "Cómo leer esta cifra",
     ejeX: "% del grupo",
   },
@@ -1153,7 +1159,7 @@ export const GENERACION_TEXTOS = {
   continuidadSinHorizonte: "un año después de su corte",
   eliminacion: "Se espera que sean eliminados {rango} de {n} estudiantes vigentes hoy, {ventana} (valor más probable: {esperado}).",
   eliminacionYaOcurrio: "Parte de ese período ya ocurrió.",
-  notaEliminacion: "Las eliminaciones recientes se registran con atraso y el modelo no conoció el reglamento vigente desde el 2.º semestre 2025; por eso lo observado y lo esperado pueden diferir mucho. Lo observado cuenta desde el ingreso y lo esperado solo una ventana de dos semestres.",
+  notaEliminacion: "El modelo aprendió con las reglas anteriores al reglamento de pregrado de 2024 y las eliminaciones cambiaron desde el 2.º semestre 2025; por eso lo observado y lo esperado pueden diferir mucho. Lo observado cuenta desde el ingreso y lo esperado solo una ventana de dos semestres.",
   eliminacionVentana: "entre {desde} y {hasta}",
   eliminacionVentanaCorte: "en los dos semestres siguientes al corte de {corte}",
   egreso: "{hito}: se espera que egresen {rango} de {n} estudiantes vigentes hoy, contando desde el corte hasta {plazo} (valor más probable: {esperado}).",

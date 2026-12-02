@@ -523,7 +523,8 @@ def _cargar_proyeccion(cur):
               "por_cohorte": [
                   {"cohorte": 2025, "k": 4, "modelo": MODELO_PROY_EGRESO, "corte": "202610", "horizonte": "203220", "n": 3000,
                    "nominal": hito, "nominal_mas_2": None}]}
-    umbral = {"n": 4000, "en_umbral": 300, "a_1": 200, "a_2": 7, "lejos": 3493, "nota_p58": True, "dispersion": 120, "dispersion_sin_duracion": 3}
+    umbral = {"n": 4000, "en_umbral": 300, "a_1": 200, "a_2": 7, "lejos": 3493, "nota_p58": True, "dispersion": 120, "dispersion_sin_duracion": 3,
+              "alerta_art45": 55, "letra_cercana": {"a": 100, "b": 50, "c": 150}, "campo_interno": 9}
     chica = {"n": 8, "esperados": 7.0, "lo": 6.0, "hi": 8.0,
              "por_cohorte": [_entrada(2026, 8, 7.0, 6.0, 8.0, sin_historial_beneficios=2)]}
     docs = [("meta", "Toda la UCN", META_PROYECCION), ("continuidad", "Toda la UCN", continuidad),
@@ -1229,8 +1230,30 @@ def test_proyeccion_serves_four_blocks_with_ranges_and_cut(api):
     assert p[0]["modelo"]["tarea"] == "T3" and p[0]["modelo"]["modelo_nombre"] and p[0]["corte"] == "202610"
     assert j["umbral"]["nota_p58"] is True and j["umbral"]["lejos"] == 3493
     assert j["umbral"]["dispersion"] == 120 and j["umbral"]["dispersion_sin_duracion"] == 3 and j["umbral"]["en_umbral"] == 300
-    assert "Art. 46" in " ".join(j["notas"]) and "subregistro" in " ".join(j["notas"])
+    assert "Art. 46" in " ".join(j["notas"]) and "Decreto 64/2024" in " ".join(j["notas"]) and "subregistro" not in " ".join(j["notas"])
     assert "predicciones individuales no están habilitadas" in j["aviso"]
+
+
+def test_proyeccion_passes_the_regulation_adjustment_block_and_nothing_else(api, mundo):
+    ajuste = {"celdas_adoptadas": [{"tarea": "t3", "k": 0, "causa": "salida", "a": 9.9}], "celdas_evaluadas": 13, "supuesto": "El mismo ajuste.", "interno": 1}
+    antes = get(api, "/proyeccion").json()
+    assert antes["ajuste_reglamento"] is None                                      # a document exported before the adjustment still serves
+    mundo.execute(f"UPDATE {T}.vista_proyeccion SET contenido = contenido || %s::jsonb WHERE bloque = 'meta'",
+                  (json.dumps({"ajuste_reglamento": ajuste}),))
+    try:
+        j = get(api, "/proyeccion").json()
+        assert j["ajuste_reglamento"] == {"celdas_adoptadas": [{"tarea": "t3", "k": 0, "causa": "salida"}], "celdas_evaluadas": 13,
+                                          "supuesto": "El mismo ajuste."}          # unknown fields do not pass
+    finally:
+        mundo.execute(f"UPDATE {T}.vista_proyeccion SET contenido = contenido - 'ajuste_reglamento' WHERE bloque = 'meta'")
+
+
+def test_umbral_passes_art45_alert_and_nearest_letter_and_nothing_else(api):
+    u = get(api, "/proyeccion").json()["umbral"]
+    assert u["alerta_art45"] == 55 and u["letra_cercana"] == {"a": 100, "b": 50, "c": 150}
+    assert "campo_interno" not in u                                  # the allow-list drops every field the schema does not name
+    a = get(api, "/proyeccion", facultad="Facultad A").json()["umbral"]
+    assert a["alerta_art45"] is None and a["letra_cercana"] is None  # an older block stays valid
 
 
 def test_proyeccion_filters_by_faculty_and_serves_small_groups(api):

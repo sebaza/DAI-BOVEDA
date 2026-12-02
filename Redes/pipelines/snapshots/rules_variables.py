@@ -1,8 +1,8 @@
 """Pure rules of the new variables of T3-T6 (docs/10, 11 and 12, section "variables nuevas"; DAI answers P117, P118, P121,
 P122, P125, P126).
 
-* Academic regulation: the old one (Art. 50 Ciclo Basico / Art. 52 Ciclo Profesional, until 202510) and the new one (Art. 46,
-  from 202520). The thresholds below are the ones the DAI gave in P117 / P118; the distances to them are computed under
+* Academic regulation: the old one (Art. 50 Ciclo Basico / Art. 52 Ciclo Profesional, until 202510) and the new one (Art. 46 of the
+  2024 regulation, from 202520). The thresholds below are the ones the DAI gave in P117 / P118; the distances to them are computed under
   BOTH regulations at every cut, so a model never has to guess which one applies.
 * Cycle: the suffix ``CB`` / ``CP`` of the malla semester text (P122).
 * Reach (``alcance``, P121): a student cannot enrol a course more than four semesters ahead of the oldest pending course.
@@ -15,6 +15,9 @@ import unicodedata
 from typing import Optional
 
 REGLAMENTO_NUEVO_DESDE = "202520"       # first period governed by Art. 46 (P118); the 5x causal codes start here
+# Decreto 64/2024 took effect on 2024-06-04. The two periods in between (202420, 202510) record almost no academic elimination
+# while the change was applied: they are neither the old nor the new regime and enter no fit.
+TRANSICION_REGLAMENTO = ("202420", "202510")
 # Old regulation (Art. 50 Ciclo Basico, Art. 52 Ciclo Profesional): a student is eliminated at or above these counts.
 UMBRAL_2DA_CB_ANTIGUO = 5               # "more than four" courses failed in the 2nd opportunity (50-C)
 UMBRAL_2DA_CP_ANTIGUO = 3               # "three or more" Ciclo Profesional courses failed in the 2nd opportunity (52-A)
@@ -36,6 +39,11 @@ def reglamento_vigente(periodo: Optional[str]) -> Optional[str]:
     if not isinstance(periodo, str) or len(periodo) != 6 or not periodo.isdigit():
         return None
     return "nuevo" if periodo >= REGLAMENTO_NUEVO_DESDE else "antiguo"
+
+
+def en_transicion(periodo: Optional[str]) -> bool:
+    """``True`` for the transition periods between the old and the 2024 regulation (``TRANSICION_REGLAMENTO``)."""
+    return isinstance(periodo, str) and periodo in TRANSICION_REGLAMENTO
 
 
 def ciclo_de_semestre_texto(texto: Optional[str]) -> Optional[str]:

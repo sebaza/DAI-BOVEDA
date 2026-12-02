@@ -1337,6 +1337,10 @@ class ProyUmbral(ConModelo, ConPocosCasos):
     # Descriptive count beside the threshold: current students beyond the nominal duration + 2 years (not a model); absent in an older document.
     dispersion: int | None = None
     dispersion_sin_duracion: int | None = None
+    # Letters a, b and c of Art. 46: students in the Art. 45 alert in the last closed semester (overlaps the categories) and the nearest letter
+    # of each student; absent in a document exported before the 2024 regulation was read.
+    alerta_art45: int | None = None
+    letra_cercana: dict[str, int] | None = None
 
 
 class ProySinProyeccion(BaseModel):
@@ -1352,6 +1356,20 @@ class ProyErrorHistorico(BaseModel):
     alcance: dict[str, str] = {}
     cohortes: dict[str, Any] = {}
     escalas: dict[str, Any] | None = None
+
+
+class ProyCeldaAjustada(BaseModel):
+    tarea: str
+    k: int
+    causa: str | None = None
+
+
+class ProyAjusteReglamento(BaseModel):
+    """Which cells of the projection were shifted in level to the 2024 regulation (aggregates; absent in a document exported before it)."""
+
+    celdas_adoptadas: list[ProyCeldaAjustada] = []
+    celdas_evaluadas: int | None = None
+    supuesto: str | None = None
 
 
 class ProyeccionVista(BaseModel):
@@ -1370,6 +1388,7 @@ class ProyeccionVista(BaseModel):
     corte: str | None = None
     sin_proyeccion: ProySinProyeccion | None = None
     error_historico: ProyErrorHistorico | None = None
+    ajuste_reglamento: ProyAjusteReglamento | None = None
     continuidad: ProyContinuidad | None = None
     eliminacion: ProyEliminacion | None = None
     egreso: ProyEgreso | None = None

@@ -451,3 +451,15 @@ Decisión D114: **sin cambio (se conserva cox_perfil)**.
 | Verificación (evento principal, 7.091 unidades) | test | 2.100 | 46 | 0,046 | 0,136 | +0,090 [+0,020; +0,177] |
 
 **Lectura.** Con el evento principal el intervalo pareado de validación incluye el cero; por D114 el candidato no reemplaza al modelo conservado (la prueba solo confirma). **No se adopta por ahora: el modelo conservado de T6 sigue siendo `cox_perfil`** y `t6_*.npz` y `resultados_t6.json` no cambian. La dirección es la misma en ambas evaluaciones y en prueba el intervalo excluye el cero, pero con 28 eventos de validación el criterio no se cumple. **Decisión del usuario (26-11-2026): T6 conserva `cox_perfil`.** El candidato `+ramos_basicos` no cumple D114 sobre la población publicada, así que no se adopta y no cambia ningún archivo de T6.
+
+## Anexo D130 (02-12-2026): reglamento de pregrado 2024 y T6
+
+Regla fijada antes de mirar (D130): se estima un desplazamiento del logit con lo decidido en 2025-2 (202520) y se comprueba con lo decidido en 2026-1 (202610); se adopta solo si el Brier de la comprobación baja, el IC 95 % del bootstrap pareado por persona (1.000 remuestreos, semilla 7) de la diferencia queda entero bajo 0 y hay al menos 20 eventos en la comprobación. 2024-2 y 2025-1 son transición y no entran en ningún ajuste. «Decidido» es el semestre en que cierra la ventana de la etiqueta de la fila.
+
+| Celda | n est. | eventos est. | n comprob. | eventos comprob. | Brier antes → después | IC 95 % de la diferencia | E/O antes → después | Adoptado | Motivo |
+|---|---|---|---|---|---|---|---|---|---|
+| T6 k=0 (sin_modelo_conservado) | 0 | 0 | 0 | 0 | — → — | — | — → — | no | sin_periodo_comprobacion |
+
+Lectura: T6 no tiene modelo conservado (`cox_perfil` se evalúa con predicciones guardadas hasta 2023); sin reentrenar no se puede puntuar 2025-2026, así que no se adopta ningún ajuste y T6 queda como está. El reglamento de pregrado de 2024 no afecta de forma directa la matrícula en postgrado; esto es una explicación, no una medición.
+
+Supuesto: El mismo ajuste se aplica a todos los horizontes; se estimó con uno o dos semestres del reglamento nuevo. Resultado: 1 de 13 celdas adoptadas en total (`artefactos/ajuste_reglamento_2024.json`). Ningún modelo se reentrenó y las 156 predicciones guardadas conservan su hash.

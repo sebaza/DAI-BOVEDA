@@ -625,11 +625,18 @@ export interface ProyUmbral extends ConModelo {
   nota_p58: boolean;
   /** Estudiantes vigentes que llevan más que la duración nominal más 2 años desde el ingreso (conteo descriptivo, no un modelo); `dispersion_sin_duracion` no se pudieron evaluar. Ausente en un documento antiguo. */
   dispersion?: number | null; dispersion_sin_duracion?: number | null;
+  /** Reglamento de 2024: estudiantes en alerta académica (Art. 45) en el último semestre cerrado (se superpone con las categorías) y la letra del Art. 46 más cercana de cada estudiante. Ausentes en un documento anterior. */
+  alerta_art45?: number | null; letra_cercana?: { a: number; b: number; c: number } | null;
+}
+/** Qué celdas de la proyección se desplazaron de nivel al reglamento de 2024 (solo agregados). */
+export interface ProyAjusteReglamento {
+  celdas_adoptadas: { tarea: string; k: number; causa: string | null }[]; celdas_evaluadas?: number | null; supuesto?: string | null;
 }
 export interface ProyeccionVista {
   disponible: boolean; filtro: string; filtros: string[]; programa?: ProgramaElegido | null; jerarquia?: FacultadFiltro[];
   modelos?: Record<string, ModeloVisible | ModeloVisible[] | null>; corte: string | null; sin_proyeccion: { n: number } | null;
   error_historico?: ProyErrorHistorico | null;
+  ajuste_reglamento?: ProyAjusteReglamento | null;
   continuidad: ProyContinuidad | null; eliminacion: ProyEliminacion | null; egreso: ProyEgreso | null; umbral: ProyUmbral | null;
   aviso: string; notas: string[];
 }

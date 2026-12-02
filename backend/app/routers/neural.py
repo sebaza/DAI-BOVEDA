@@ -499,8 +499,8 @@ _NOTAS_PROYECCION = [
     "Se muestran todos los grupos y celdas; los de menos de 10 personas llevan la marca «pocos casos». No hay listas ni datos por estudiante.",
     "Cada proyección es un rango, no un número exacto, y indica la fecha de corte de los datos (nada posterior al cierre de ese período). "
     "El rango incluye el error que el modelo tuvo en generaciones pasadas; como son pocas, es aproximado y no una garantía exacta del 95 %.",
-    "La eliminación proyectada es orientativa: el reglamento de 2025 (Art. 46) cambió las reglas y los modelos se entrenaron con "
-    "años anteriores; además, desde el 2.º semestre de 2024 las eliminaciones se registran con atraso (subregistro), así que lo esperado puede quedar lejos de lo que ocurra.",
+    "La eliminación proyectada es orientativa: el reglamento de pregrado de 2024 (Decreto 64/2024, Art. 46) cambió las reglas de eliminación y los modelos "
+    "se entrenaron con años anteriores, así que lo esperado puede quedar lejos de lo que ocurra.",
 ]
 
 
@@ -523,6 +523,7 @@ def proyeccion(facultad: str | None = Query(default=None, max_length=120, descri
         "disponible": True, "filtro": filtro, "programa": elegido, "filtros": meta["filtros"], "jerarquia": _jerarquia(meta),
         "modelos": meta.get("modelos") or {}, "corte": meta.get("corte"),
         "sin_proyeccion": {"n": sin} if sin is not None else None, "error_historico": meta.get("error_historico"),
+        "ajuste_reglamento": meta.get("ajuste_reglamento"),
         **{b: _bloque(filas.get((b, filtro))) for b in ("continuidad", "eliminacion", "egreso", "umbral")},
         "aviso": AVISO_PREDICCIONES, "notas": _NOTAS_PROYECCION,
     }

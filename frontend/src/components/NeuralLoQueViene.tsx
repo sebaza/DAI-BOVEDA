@@ -14,6 +14,7 @@ import {
   COLOR_CONTINUIDAD, COLOR_EGRESO, COLOR_ELIMINACION, opcionRangos, opcionUmbral, type FilaRango, type FilaUmbral,
 } from "../lib/neuralGraficosProyeccion";
 import { notaListaDeFacultades, quienesSeCuentan, quienesSeCuentanUmbral } from "../lib/neuralProyeccionPoblacion";
+import { lineasUmbralReglamento, textoAjusteReglamento } from "../lib/neuralReglamento";
 import { MODELO_TEXTOS, PROYECCION_TEXTOS as TX, llenar, periodoLegible, plazoEgresoLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
 import { Bloque, BloqueSinDatos, Clave, ComoUsarlo, PRIMERO_EN_CELULAR } from "./NeuralLoQuePasoTemas";
@@ -79,8 +80,10 @@ function Bloques({ d }: { d: ProyeccionVista }) {
 }
 
 function BloquesProyeccion({ d, corte }: { d: ProyeccionVista; corte: string }) {
+  const ajuste = textoAjusteReglamento(d.ajuste_reglamento);
   return (
     <div className="space-y-5">
+      {ajuste ? <div className="max-w-3xl"><Aviso>{ajuste}</Aviso></div> : null}
       <BloqueUmbral n={1} b={d.umbral} corte={corte} corteCrudo={d.corte} />
       <BloqueContinuidad n={2} b={d.continuidad} corte={corte} corteCrudo={d.corte} sinProyeccion={d.filtro === UCN ? d.sin_proyeccion?.n ?? null : null} />
       <BloqueEliminacion n={3} b={d.eliminacion} corte={corte} corteCrudo={d.corte} />
@@ -128,6 +131,7 @@ function ContenidoUmbral({ b }: { b: ProyUmbral }) {
     return valor == null ? [] : [{ id, etiqueta: t.categorias[id], valor, pocos: b.pocos_casos, n: b.n }];
   });
   const g = filas.length ? opcionUmbral(filas, ancho) : null;
+  const reglamento = lineasUmbralReglamento(b);
   const datos: DatosGrafico = { columnas: ["Cercanía al umbral", "Estudiantes actuales"], filas: filas.map((f) => [f.etiqueta, f.valor]) };
   return (
     <div className="space-y-3">
@@ -148,6 +152,8 @@ function ContenidoUmbral({ b }: { b: ProyUmbral }) {
         ) : null}
       </div>
       {b.lejos != null ? <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">{llenar(t.lejos, { n: entero(b.lejos) })}</p> : null}
+      {reglamento.letraC ? <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">{reglamento.letraC}</p> : null}
+      {reglamento.alerta ? <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">{reglamento.alerta}</p> : null}
       {b.dispersion != null ? <Dispersion b={b} /> : null}
       {filas.some((f) => f.pocos) ? <LeyendaPocosCasos grafico /> : null}
       {b.nota_p58 ? <div className="max-w-3xl"><Aviso>{t.p58}</Aviso></div> : null}

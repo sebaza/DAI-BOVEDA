@@ -22,7 +22,8 @@ Columns (``UMBRAL_COLS``; all use attempts of the slots ``<= k`` only):
   trailing run of semesters (counted back from the cut) under ``AVANCE_MINIMO``, ``um_dist_avance`` periods still needed to meet 52-C
   and ``um_bajo_avance`` 1 when the last semester is under the minimum (both: old regulation only);
 * ``um_distancia`` failures still needed to reach the elimination threshold of the regulation in force at the cut: the same quantity as
-  ``evaluation.vista_proyeccion.distancia_umbral`` (a pending course failed once needs 1 more failure, any other course needs 2; a course
+  ``evaluation.vista_proyeccion.distancia_umbral`` for letters a and b of Art. 46 (the projection adds letter c, 4th opportunity, since D130; this frozen
+  feature keeps its values) (a pending course failed once needs 1 more failure, any other course needs 2; a course
   failed twice needs 1 for the 3rd opportunity), with the thresholds of the regulation of the student (old: by cycle);
 * ``um_reglamento_nuevo`` 1 when the cut belongs to the new regulation (constant 0 in every training / valid / test cut: it is stored
   for audit and is not a model input);
@@ -60,7 +61,7 @@ COLS_MALLA_X = ["cod_programa", "catalogo", "codigo_asignatura", "semestre", "se
 
 def distancia_al_umbral(rep2: np.ndarray, rep3: np.ndarray, pend1: np.ndarray, pend2: np.ndarray, umbral2: np.ndarray,
                         umbral3: np.ndarray, pend1_2da: Optional[np.ndarray] = None) -> np.ndarray:
-    """``distancia = max(0, min(d2, d3))`` of ``evaluation.vista_proyeccion.distancia_umbral`` with the thresholds as arguments.
+    """``distancia = max(0, min(d2, d3))``: the letters a and b of ``evaluation.vista_proyeccion.distancia_umbral`` (which also has letter c since D130) with the thresholds as arguments.
 
     ``d2``: the missing 2nd-opportunity failures (a pending course failed once needs 1, any other course 2); ``d3``: the missing courses
     failed in the 3rd opportunity (a course failed twice needs 1, one failed once 2, any other 3). A NaN threshold (cycle unknown) leaves

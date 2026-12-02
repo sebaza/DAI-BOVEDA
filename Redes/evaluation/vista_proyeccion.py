@@ -23,7 +23,9 @@ Horizon: every model block answers about 2027 from data up to ``CORTE_ACTUAL``.
   ``evaluation.perspectiva_t3``): ``horizonte_2027`` (graduated, left, still studying at the end of 2027, whole block) and ``perspectiva``
   (per cohort, year by year from 2026 on, each with its range; a cohort stops at the last year its model predicts). Exits include elimination
   (T3 does not separate it). The nominal-duration milestones stay (``nominal``, ``nominal_mas_2``), conditioned the same way.
-* ``umbral``       V-4, descriptive: current students at 0, 1 or 2 "reprobaciones" of the Art. 46 threshold in force since 202520.
+* ``umbral``       V-4, descriptive: current students at 0, 1 or 2 "reprobaciones" of the Art. 46 threshold in force since 202520 (letters a, b
+                   and c: a course failed in the 3rd opportunity and pending puts the student at 1 by letter c), the nearest letter and, apart
+                   (it overlaps the categories), the Art. 45 alert of the last closed semester.
                    Its block also carries ``dispersion``: the current students whose time since entry exceeds the nominal duration of the
                    program plus two years (``MARGEN_DISPERSION_SEM`` regular semesters). A count of what is, not a model.
 
@@ -63,6 +65,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 import numpy as np
 import pandas as pd
 
+from evaluation import ajuste_reglamento as AR
 from evaluation import error_historico as EH
 from evaluation import facultades as FA
 from evaluation import modelos_conservados as MC
@@ -331,15 +334,19 @@ def umbral_actual(intentos: pd.DataFrame, actuales: pd.DataFrame) -> pd.DataFram
     return distancia_umbral(contar_umbral(intentos, actuales))
 
 
-COLUMNAS_CUENTAS = ["reg_rep2_total", "reg_rep3_cursos", "pend_1ra", "pend_2da"]
+COLUMNAS_CUENTAS = ["reg_rep2_total", "reg_rep3_cursos", "pend_1ra", "pend_2da", "pend_3ra"]
+LETRAS_UMBRAL = ("a", "b", "c")
 
 
 def contar_umbral(intentos: pd.DataFrame, actuales: pd.DataFrame) -> pd.DataFrame:
     """Per current student (the heavy step, cacheable): ``reg_rep2_total`` and ``reg_rep3_cursos`` (Art. 46 counts of
-    ``features_variables``), and the pending courses that decide how far the threshold is: ``pend_1ra`` (the last decided result
-    of the course is a failed 1st opportunity: its next attempt is a 2nd) and ``pend_2da`` (a failed 2nd opportunity: the next one
-    is a 3rd, the ``reg_cursos_riesgo_3ra`` logic). A course already failed in the 3rd opportunity is counted in ``reg_rep3_cursos``
-    and is not a candidate any more. Only attempts up to ``CORTE_ACTUAL`` are read."""
+    ``features_variables``), and the pending courses that decide how far each letter is: ``pend_1ra`` (the last decided result
+    of the course is a failed 1st opportunity: its next attempt is a 2nd), ``pend_2da`` (a failed 2nd opportunity: the next one
+    is a 3rd, the ``reg_cursos_riesgo_3ra`` logic) and ``pend_3ra`` (a failed 3rd opportunity: its next attempt is a 4th, and failing it
+    is letter c of Art. 46). A course failed in the 3rd opportunity and approved afterwards is not pending. ``alerta_art45``: the Art. 45
+    alert in the last closed semester (``CORTE_ACTUAL``): two or more courses failed in the 2nd opportunity in it, or the first
+    course ever failed in the 3rd opportunity failed in it (an earlier 3rd-opportunity failure rules that out). Only attempts up
+    to ``CORTE_ACTUAL`` are read."""
     a = intentos.loc[intentos["periodo"].astype(str).le(CORTE_ACTUAL) & intentos["episodio_id"].isin(actuales["episodio_id"])].copy()
     a["periodo"] = a["periodo"].astype(str)
     FV.marcar_fallas(a)
@@ -350,22 +357,39 @@ def contar_umbral(intentos: pd.DataFrame, actuales: pd.DataFrame) -> pd.DataFram
     pend = ultimo.loc[ultimo["fail"]]
     cuentas["pend_1ra"] = pend.loc[pend["opo"] <= 1].groupby("episodio_id").size()
     cuentas["pend_2da"] = pend.loc[pend["opo"] == 2].groupby("episodio_id").size()
-    out = actuales.drop(columns=[c for c in COLUMNAS_CUENTAS if c in actuales]).merge(
-        cuentas[COLUMNAS_CUENTAS], left_on="episodio_id", right_index=True, how="left")
+    cuentas["pend_3ra"] = pend.loc[pend["opo"] == 3].groupby("episodio_id").size()
+    cuentas["alerta_art45"] = _alerta_art45(a)
+    out = actuales.drop(columns=[c for c in [*COLUMNAS_CUENTAS, "alerta_art45"] if c in actuales]).merge(
+        cuentas[[*COLUMNAS_CUENTAS, "alerta_art45"]], left_on="episodio_id", right_index=True, how="left")
     for c in COLUMNAS_CUENTAS:
         out[c] = out[c].fillna(0).astype("int64")
-    columnas = ["episodio_id", *[c for c in ("facultad", "cod_programa") if c in out], *COLUMNAS_CUENTAS]
+    out["alerta_art45"] = out["alerta_art45"].eq(True)
+    columnas = ["episodio_id", *[c for c in ("facultad", "cod_programa") if c in out], *COLUMNAS_CUENTAS, "alerta_art45"]
     return out[columnas].reset_index(drop=True)
 
 
-def distancia_umbral(c: pd.DataFrame) -> pd.DataFrame:
-    """Failures still needed to reach the Art. 46 threshold, ``distancia = max(0, min(d2, d3))``:
+def _alerta_art45(a: pd.DataFrame) -> pd.Series:
+    """Per ``episodio_id``: the Art. 45 alert of the semester ``CORTE_ACTUAL`` (see ``contar_umbral``). ``a``: marked attempts up to the close."""
+    f = a.loc[a["fail"]]
+    en_corte = f["periodo"] == CORTE_ACTUAL
+    dos_segundas = f.loc[en_corte & (f["opo"] == 2)].groupby("episodio_id")["codigo"].nunique().ge(2)
+    terceras = f.loc[f["opo"] == 3]
+    primera_tercera = terceras.groupby("episodio_id")["periodo"].min().eq(CORTE_ACTUAL)
+    ids = primera_tercera.index.union(dos_segundas.index)
+    return dos_segundas.reindex(ids, fill_value=False) | primera_tercera.reindex(ids, fill_value=False)
 
-    * ``d2``: the smallest sum of per-course needs that adds the missing failures in the 2nd opportunity
+
+def distancia_umbral(c: pd.DataFrame) -> pd.DataFrame:
+    """Failures still needed to reach the Art. 46 threshold, ``distancia = max(0, min(d2, d3, d4))``:
+
+    * ``d2`` (letter a): the smallest sum of per-course needs that adds the missing failures in the 2nd opportunity
       (``UMBRAL_2DA_NUEVO - reg_rep2_total``): a pending course failed once needs 1, any other course needs 2.
-    * ``d3``: the same for the missing courses failed in the 3rd opportunity (``UMBRAL_3RA_NUEVO - reg_rep3_cursos``): a pending
+    * ``d3`` (letter b): the same for the missing courses failed in the 3rd opportunity (``UMBRAL_3RA_NUEVO - reg_rep3_cursos``): a pending
       course failed twice needs 1, one failed once needs 2, any other course needs 3.
-    Enough other courses are assumed to exist."""
+    * ``d4`` (letter c, fail ANY course in its 4th opportunity): 1 with a course whose last decided result is a failed 3rd opportunity
+      (``pend_3ra``), 2 with one failed twice, 3 with one failed once, 4 otherwise.
+    Enough other courses are assumed to exist. ``letra_cercana`` is the letter with the smallest distance (``a``, ``b``, ``c``; a tie goes
+    to the first letter)."""
     f2 = np.maximum(0, RV.UMBRAL_2DA_NUEVO - c["reg_rep2_total"].to_numpy())
     a = np.minimum(f2, c["pend_1ra"].to_numpy())
     d2 = a + 2 * (f2 - a)
@@ -373,20 +397,31 @@ def distancia_umbral(c: pd.DataFrame) -> pd.DataFrame:
     x = np.minimum(f3, c["pend_2da"].to_numpy())
     y = np.minimum(f3 - x, c["pend_1ra"].to_numpy())
     d3 = x + 2 * y + 3 * (f3 - x - y)
+    p3 = c["pend_3ra"].to_numpy() if "pend_3ra" in c else np.zeros(len(c), dtype="int64")
+    d4 = np.where(p3 > 0, 1, np.where(c["pend_2da"].to_numpy() > 0, 2, np.where(c["pend_1ra"].to_numpy() > 0, 3, 4)))
     out = c.copy()
-    out["distancia"] = np.maximum(0, np.minimum(d2, d3)).astype("int64")
+    todas = np.vstack([d2, d3, d4]) if len(c) else np.zeros((3, 0), dtype="int64")
+    out["distancia"] = np.maximum(0, todas.min(axis=0)).astype("int64")
+    out["letra_cercana"] = np.array(LETRAS_UMBRAL)[todas.argmin(axis=0)] if len(c) else np.array([], dtype=str)
     return out.reset_index(drop=True)
 
 
 def bloque_umbral(u: pd.DataFrame) -> Optional[Dict[str, Any]]:
     """Exclusive categories by ``distancia`` (failures still needed): 0 en el umbral, 1, 2 and 3 or more (``lejos``). The four
-    categories are always present with their exact count (0 when empty). ``None`` only when there is nobody."""
+    categories are always present with their exact count (0 when empty). With ``alerta_art45`` / ``letra_cercana`` columns it also reports
+    the Art. 45 alert count (overlapping the categories) and the nearest letter of Art. 46 (a, b, c) over all the students. ``None`` only
+    when there is nobody."""
     n = int(len(u))
     if n == 0:
         return None
     d = u["distancia"].to_numpy()
     out = {"n": n, "en_umbral": int((d <= 0).sum()), "a_1": int((d == 1).sum()), "a_2": int((d == 2).sum()), "lejos": int((d >= 3).sum()),
            "nota_p58": True, "modelo": None}
+    if "alerta_art45" in u:                         # the Art. 45 alert overlaps the categories above: a separate count of the same students
+        out["alerta_art45"] = int(u["alerta_art45"].fillna(False).astype(bool).sum())
+    if "letra_cercana" in u:                        # which letter of Art. 46 is the nearest, over ALL the students (ties go to the first letter)
+        cuenta = u["letra_cercana"].value_counts()
+        out["letra_cercana"] = {x: int(cuenta.get(x, 0)) for x in LETRAS_UMBRAL}
     if "dispersion" in u:                           # same students, same filters: a second descriptive count beside the threshold
         out["dispersion"] = int(u["dispersion"].fillna(False).astype(bool).sum())
         out["dispersion_sin_duracion"] = int(u["sin_duracion"].fillna(False).astype(bool).sum()) if "sin_duracion" in u else 0
@@ -434,6 +469,33 @@ def seleccionar_actuales(pop: pd.DataFrame, estados: pd.DataFrame, intentos: pd.
     return a.drop(columns="periodo_admision").sort_values("episodio_id").reset_index(drop=True)
 
 
+# ------------------------------------------------------------------------------------------------------ adjustments (D130)
+ARCHIVO_AJUSTE = "ajuste_reglamento_2024.json"
+
+
+def _leer_ajuste(ruta: Path) -> Optional[Dict[str, Any]]:
+    ruta = Path(ruta)
+    return json.loads(ruta.read_text(encoding="utf-8")) if ruta.exists() else None
+
+
+def cargar_ajustes(ruta: Path) -> Dict[Tuple[str, int, Optional[str]], float]:
+    """``(task, k, cause) -> shift`` of the ADOPTED cells of ``ajuste_reglamento_2024.json`` (the shift re-estimated on both periods,
+    ``a_publicado``); an empty dict when the file does not exist: the page then shows exactly what the models say."""
+    doc = _leer_ajuste(ruta)
+    if doc is None:
+        return {}
+    return {(c["tarea"], int(c["k"]), c.get("causa")): float(c["a_publicado"]) for c in doc.get("celdas", []) if c.get("adoptado")}
+
+
+def descripcion_ajuste(doc: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The disclosure block of the document: which cells were adopted, how many were evaluated and the assumption of the long horizons."""
+    if doc is None:
+        return None
+    celdas = doc.get("celdas", [])
+    return {"celdas_adoptadas": [{"tarea": c["tarea"], "k": int(c["k"]), "causa": c.get("causa")} for c in celdas if c.get("adoptado")],
+            "celdas_evaluadas": len(celdas), "supuesto": doc.get("supuesto", "")}
+
+
 # ------------------------------------------------------------------------------------------------------ document
 def descripcion_error(escalas: Optional[Any]) -> Dict[str, Any]:
     """What the page needs to explain the ranges: the method, the scope of each scale and the scales used with the cohorts they come from."""
@@ -455,13 +517,16 @@ def n_sin_proyeccion(actuales: pd.DataFrame, poblaciones: Mapping[str, pd.DataFr
 
 def construir_documento(actuales: pd.DataFrame, intentos: Optional[pd.DataFrame], poblaciones: Mapping[str, pd.DataFrame],
                         cuentas: Optional[pd.DataFrame] = None, programas: Optional[pd.DataFrame] = None,
-                        dispersion: Optional[pd.DataFrame] = None, escalas: Optional[Any] = None) -> Dict[str, Any]:
+                        dispersion: Optional[pd.DataFrame] = None, escalas: Optional[Any] = None,
+                        ajuste: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The whole document. ``actuales`` (with ``facultad``, ``persona_key``) and ``intentos`` feed V-4; ``poblaciones`` maps
     ``continuidad`` / ``eliminacion`` / ``egreso`` to the scored rows (with ``facultad``, ``persona_key`` and the block's columns).
     ``programas`` (index ``cod_programa``, ``nombre_programa``, ``facultad_nombre``) turns on the program filters; every frame then
     needs ``cod_programa``. ``dispersion`` (``marcar_dispersion``: ``episodio_id``, ``dispersion``, ``sin_duracion``) adds the dispersion
     count to the ``umbral`` block of every filter. ``escalas`` (``error_historico.Escalas``) gives the range of every projection stat; without
-    it the ranges are ``None``. A program filter adds the between-program scale; a faculty and the whole university do not."""
+    it the ranges are ``None``. A program filter adds the between-program scale; a faculty and the whole university do not. ``ajuste``
+    (``descripcion_ajuste``) is the disclosure of the level shifts of the 2024 regulation; the block is written only when it is given (the
+    shifts themselves are already in the probabilities of ``poblaciones``)."""
     nombres = list(pd.concat([actuales["facultad"], *[d["facultad"] for d in poblaciones.values()]]).dropna().unique())
     u = distancia_umbral(cuentas) if cuentas is not None else umbral_actual(intentos, actuales)
     if dispersion is not None:
@@ -479,6 +544,8 @@ def construir_documento(actuales: pd.DataFrame, intentos: Optional[pd.DataFrame]
         "egreso": por_filtro(poblaciones["egreso"], nombres, lambda d, f: bloque_egreso(d, escalas, f in programas_), cods, True),
         "umbral": por_filtro(u, nombres, bloque_umbral, cods)}
     documento["error_historico"] = descripcion_error(escalas)
+    if ajuste is not None:
+        documento["ajuste_reglamento"] = dict(ajuste)
     documento["modelos"] = {**{b: (documento[b].get(UCN) or {}).get("modelos", []) for b in ("continuidad", "eliminacion", "egreso")},
                             "umbral": None}
     return documento
@@ -588,7 +655,7 @@ def _eliminados_observados(conn, filas: pd.DataFrame, cortes: pd.Series) -> np.n
     return np.array(obs, dtype=bool)
 
 
-VERSION_CACHE = 3
+VERSION_CACHE = 4
 
 
 def _hash_frame(d: Optional[pd.DataFrame]) -> str:
@@ -660,20 +727,33 @@ def _salida_modelo(conn, pob: Mapping[str, Any], artefactos: Path, personas: Opt
     return out
 
 
-def _a_filas(pob: Mapping[str, Any], s: Mapping[str, Any]) -> pd.DataFrame:
-    """Rows of one population with the columns of its block (see ``construir_documento``) from the model output."""
+def aplicar_ajuste_binario(p: np.ndarray, a: float) -> np.ndarray:
+    """A saved probability after the level shift of the 2024 regulation (``ajuste_reglamento.aplicar_desplazamiento``)."""
+    return AR.aplicar_desplazamiento(p, a)
+
+
+def _a_filas(pob: Mapping[str, Any], s: Mapping[str, Any], ajustes: Optional[Mapping[Tuple[str, int, Optional[str]], float]] = None) -> pd.DataFrame:
+    """Rows of one population with the columns of its block (see ``construir_documento``) from the model output. ``ajustes`` (``cargar_ajustes``:
+    ``(task, k, cause) -> shift`` of the ADOPTED cells only) shifts the level of this population's cell; the saved predictions never change."""
     k, b = int(pob["k"]), s["base"]
+    ajustes = ajustes or {}
+    salida = s["salida"]
+    if pob["tarea"] in ("t1", "t5") and (pob["tarea"], k, None) in ajustes:
+        salida = aplicar_ajuste_binario(salida, ajustes[(pob["tarea"], k, None)])
     if pob["tarea"] == "t1":
         meta = {"corte": b["periodo_corte"].to_numpy(), "horizonte": b["periodo_horizonte"].to_numpy()}
-        extra: Dict[str, Any] = {"p": 1.0 - s["salida"],                        # probability of CONTINUING
+        extra: Dict[str, Any] = {"p": 1.0 - salida,                             # probability of CONTINUING
                                  "sin_hist": b["ben_sin_dato"].to_numpy(dtype="float64") if "ben_sin_dato" in b else np.nan}
     elif pob["tarea"] == "t5":
         cortes = pd.Series([_corte(a, k) for a in b["periodo_admision"]])
         meta = {"corte": cortes.to_numpy(), "horizonte": [R.horizonte_periodo(c, 2) for c in cortes],
                 "horizonte_desde": [R.horizonte_periodo(c, 1) for c in cortes]}
-        extra = {"p": s["salida"], "obs": s["obs"]}
+        extra = {"p": salida, "obs": s["obs"]}
     else:
-        causas = {"F1": s["salida"][0], "F2": s["salida"][1], "S": s["salida"][2]}
+        causas = {"F1": salida[0], "F2": salida[1], "S": salida[2]}
+        a_egreso, a_salida = ajustes.get(("t3", k, "egreso")), ajustes.get(("t3", k, "salida"))
+        if a_egreso is not None or a_salida is not None:                        # a cause that was not adopted keeps a = 0
+            causas = PT.aplicar_ajuste(causas, a_egreso or 0.0, a_salida or 0.0)
         anual = PT.por_anio(causas, list(b["periodo_admision"]), k, CORTE_ACTUAL, ANIOS)
         columnas = {f"{m}_{a}": v for a, por in anual.items() for m, v in por.items()}
         adm = list(b["periodo_admision"])
@@ -696,8 +776,9 @@ def _a_filas(pob: Mapping[str, Any], s: Mapping[str, Any]) -> pd.DataFrame:
                          "modelo": pob["modelo"], "tarea": pob["tarea"], **meta, **extra})
 
 
-def _puntuar(conn, pob: Mapping[str, Any], artefactos: Path, personas: Optional[Mapping[str, Set[Any]]] = None) -> pd.DataFrame:
-    return _a_filas(pob, _salida_modelo(conn, pob, artefactos, personas))
+def _puntuar(conn, pob: Mapping[str, Any], artefactos: Path, personas: Optional[Mapping[str, Set[Any]]] = None,
+             ajustes: Optional[Mapping[Tuple[str, int, Optional[str]], float]] = None) -> pd.DataFrame:
+    return _a_filas(pob, _salida_modelo(conn, pob, artefactos, personas), ajustes)
 
 
 Q_HUELLA_UNIDADES = """
@@ -778,6 +859,8 @@ def construir(conn, artefactos: Path) -> Dict[str, Any]:
     actuales = poner_facultad(actuales.drop(columns="facultad", errors="ignore"), programas)
     cuentas = cuentas.drop(columns=["facultad", "cod_programa"], errors="ignore").merge(
         actuales[["episodio_id", "facultad", "cod_programa"]], on="episodio_id", how="left")
+    ajuste_doc = _leer_ajuste(artefactos / ARCHIVO_AJUSTE)
+    ajustes = cargar_ajustes(artefactos / ARCHIVO_AJUSTE)
     por_bloque: Dict[str, List[pd.DataFrame]] = {b: [] for b in ("continuidad", "eliminacion", "egreso")}
     previa = None
     salidas: Dict[Tuple[str, int, str, int], Dict[str, Any]] = {}
@@ -788,11 +871,11 @@ def construir(conn, artefactos: Path) -> Dict[str, Any]:
         clave = (pob["tarea"], int(pob["k"]), pob["modelo"], int(pob["cohorte"]))
         if clave not in salidas:                                # a T3 population feeds two blocks (continuity and egress): scored once
             salidas[clave] = _salida_modelo(conn, pob, artefactos, personas)
-        por_bloque[pob["bloque"]].append(poner_facultad(_a_filas(pob, salidas[clave]), programas))
+        por_bloque[pob["bloque"]].append(poner_facultad(_a_filas(pob, salidas[clave], ajustes), programas))
     poblaciones = {b: pd.concat(v, ignore_index=True) for b, v in por_bloque.items()}
     escalas = EH.cargar_historia(conn, artefactos)              # the kept models are verified again here; nothing is retrained
     doc = construir_documento(actuales, None, poblaciones, cuentas, programas, marcar_dispersion(_ingresos_con_duracion(conn, actuales)),
-                              escalas)
+                              escalas, descripcion_ajuste(ajuste_doc))
     destino = artefactos / "vista_proyeccion.json"
     tmp = destino.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(sin_nan(doc), ensure_ascii=False, allow_nan=False, indent=1, default=int), encoding="utf-8")
