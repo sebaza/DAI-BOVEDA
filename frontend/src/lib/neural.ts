@@ -587,7 +587,11 @@ export interface HistoricoVista {
 }
 
 // ---- «Proyecciones» (espejo de ProyeccionVista en schemas.py): proyección de los estudiantes actuales, siempre como rango ----
-export interface ProyRango { esperados: number; lo: number; hi: number }
+/** Lo esperado con su rango. `lo` y `hi` son `null` cuando ninguna generación pasada respalda un rango («sin rango validado»); `generaciones` son las generaciones
+ *  pasadas de las que sale su error; `rango_extrapolado`: el plazo supera el seguimiento de la historia y se usó la mayor escala observada de esa cifra. */
+export interface ProyRango { esperados: number; lo: number | null; hi: number | null; generaciones?: number | null; rango_extrapolado?: boolean }
+/** Cómo se arman los rangos: método, alcance de cada escala y escalas usadas con las generaciones de las que salen (agregados). */
+export interface ProyErrorHistorico { version?: number | null; metodo?: string | null; alcance?: Record<string, string>; cohortes?: Record<string, unknown>; escalas?: Record<string, unknown> | null }
 export interface ProyHito extends ProyRango { desde: string; hasta: string }
 export interface ProyCohorte extends ProyRango {
   cohorte: number | string; k: number | null; modelo: ModeloVisible | null; corte: string | null; horizonte: string | null;
@@ -625,6 +629,7 @@ export interface ProyUmbral extends ConModelo {
 export interface ProyeccionVista {
   disponible: boolean; filtro: string; filtros: string[]; programa?: ProgramaElegido | null; jerarquia?: FacultadFiltro[];
   modelos?: Record<string, ModeloVisible | ModeloVisible[] | null>; corte: string | null; sin_proyeccion: { n: number } | null;
+  error_historico?: ProyErrorHistorico | null;
   continuidad: ProyContinuidad | null; eliminacion: ProyEliminacion | null; egreso: ProyEgreso | null; umbral: ProyUmbral | null;
   aviso: string; notas: string[];
 }

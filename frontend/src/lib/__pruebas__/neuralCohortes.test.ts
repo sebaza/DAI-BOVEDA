@@ -231,6 +231,21 @@ describe("resumen de a lo más 3 frases", () => {
     assert.match(s[0], /Se espera que egrese más que lo habitual dentro de la duración oficial más 2 semestres: 60,0 % frente a 40,0 %/);
   });
 
+  it("una fila esperada solo es «más» o «menos» si lo habitual queda fuera de su rango; dentro, o sin rango, no se distingue", () => {
+    const f = enCurso(2025, { n: 100 });
+    const con = (lo: number | null, hi: number | null) => proy({ egreso: { por_cohorte: [{ cohorte: 2025, n: 90, corte: "202520",
+      nominal: { esperados: 50, lo: null, hi: null, desde: "a", hasta: "b" }, nominal_mas_2: { esperados: 60, lo, hi, desde: "a", hasta: "b" } }] } });
+    const dentro = resumenGeneracion(f, filasPaso(f, hist, con(0.18 * 90, 0.82 * 90), tiempo)).join(" ");
+    assert.doesNotMatch(dentro, /más que lo habitual dentro de la duración oficial más 2 semestres/);
+    assert.match(dentro, /No se distingue de lo habitual: .*2 semestres más/);
+    assert.doesNotMatch(dentro, /Similar a lo habitual: .*2 semestres más/);
+    const sinRango = resumenGeneracion(f, filasPaso(f, hist, con(null, null), tiempo)).join(" ");
+    assert.doesNotMatch(sinRango, /más que lo habitual/);
+    assert.match(sinRango, /No se distingue de lo habitual/);
+    const fuera = resumenGeneracion(f, filasPaso(f, hist, con(0.55 * 90, 0.65 * 90), tiempo)).join(" ");
+    assert.match(fuera, /egrese más que lo habitual dentro de la duración oficial más 2 semestres/);
+  });
+
   it("lo similar va en una sola cláusula", () => {
     const f = enCurso(2025, { n: 100 });
     const s = resumenGeneracion(f, filasPaso(f, hist, egresoEsperado(26, 41), tiempo));
@@ -572,5 +587,21 @@ describe("eliminados: una sola definición académica en las pantallas", () => {
     const frase = /solo las eliminaciones académicas.*cierres administrativos.*cuentan en «Dejaron la UCN»/;
     assert.ok(PASO_ESPERA_TEXTOS.comoLeerla.some((t: string) => frase.test(t)));
     assert.match(HISTORICO_TEXTOS.secciones.trayectoria.definicion, frase);
+  });
+});
+
+describe("rangos sin respaldo («sin rango validado»)", () => {
+  it("un grupo sin rango deja la tarjeta de la generación con el punto y sin rango, sin romper la suma", () => {
+    const f = enCurso(2024, { resultado: { egresados: 10, cambio_programa: 0, dejaron_ucn: 0, eliminados: 0, matriculado_en_plazo: 150, matriculado_sobre_plazo: 10, sin_matricula_actual: 30 } });
+    const p = proy({ egreso: { por_cohorte: [
+      { cohorte: 2024, n: 100, corte: "202520", nominal: { ...rango(30, 20, 40), desde: "202620", hasta: "202710" }, nominal_mas_2: null },
+      { cohorte: 2024, n: 50, corte: "202510", nominal: { esperados: 10, lo: null, hi: null, desde: "202620", hasta: "202710" }, nominal_mas_2: null }] } });
+    const nom = filasPaso(f, hist, p, null).find((x) => x.id === "t3_nominal")!;
+    assert.equal(nom.esperado!.lo, null);
+    assert.equal(nom.esperado!.hi, null);
+    assert.equal(nom.esperado!.punto, 0.25);
+    assert.match(textoEsperado(nom)!, /sin rango validado/);
+    assert.equal(geometriaFila(nom).rango, null);
+    assert.notEqual(geometriaFila(nom).punto, null);
   });
 });

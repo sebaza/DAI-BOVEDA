@@ -1597,3 +1597,48 @@ Misma construcción que D128 (media predicha frente a incidencia observada con r
 ### 13.7 Reproducción
 
 `python -m evaluation.recalibracion_t3` (necesita la base local `DEV_*`; unos 2 minutos con GPU; reconstruye los modelos conservados con `cargar_o_ajustar`, verifica que reproducen valid, test y posterior, y escribe `artefactos/recalibracion_t3.json`, ignorado por git, solo con agregados). Pruebas: `tests/unit/test_recalibracion_t3.py` (delta nulo reproduce las curvas, curvas válidas y monótonas con desplazamientos extremos, recuperación de un desfase conocido, verosimilitud máxima contra casos calculados a mano, tramos, mitades, bootstrap pareado, regla de selección y de adopción). No toca `modelos_conservados.py`, `artefactos/preds/*` (156 archivos, hash idéntico antes y después), `vista_*`, el exportador ni `neural_mart`.
+
+## 14. Rangos de la proyección con el error histórico (30-11-2026, D129)
+
+**Qué cambia.** El rango de «Lo que viene» y de la perspectiva anual de D128 era la variación de Bernoulli de la suma de probabilidades: supone que las probabilidades son exactas y por eso dejaba fuera el error de calibración del modelo (la documentación afirmaba lo contrario). D129 lo reemplaza por un rango que suma ese error medido en generaciones pasadas, en puntos de los estudiantes (`evaluation/error_historico.py`; método y generaciones usadas en `00_plan.md`, D129). Ningún valor esperado ni predicción guardada cambia.
+
+**Revelación: dos versiones.** La primera versión medía el error como desplazamiento en escala logit. Sus rangos fueron inservibles donde casi nadie ha tenido todavía el resultado (egresados de 2027 en toda la UCN: 37 con rango 0–2922; egreso dentro de la duración nominal: 486 con rango 9–4459), por tres causas: el desplazamiento logit explota con esperados cercanos a cero, un grupo con celdas mezcladas usaba la más ancha y los plazos sin seguimiento tomaban la mayor escala observada. Se descartó. La versión vigente (en puntos, escala por celda, celdas sumadas linealmente, plazo no observado con la escala del plazo observado más cercano) se definió DESPUÉS de ver esos resultados: es un cambio posterior a los datos, no una prueba previa, y su cobertura no se puede leer como una confirmación independiente. Las cifras de la primera versión se muestran al lado.
+
+**Cobertura antes y después, dejando una generación fuera.** Para cada generación usable se estima la escala con las demás y se comprueba si el conteo observado cae dentro del rango. «Bernoulli» es el rango de D128 sobre las mismas poblaciones. «Programas» son los de 30 estudiantes o más. En T3, cada plazo cuenta como una prueba por generación (los plazos de una misma generación se solapan, así que no son independientes). El ancho es el del rango completo, mediana de `(hi − lo) / n` en puntos.
+
+| Población | Totales: Bernoulli (antes) | primera versión (logit) | versión en puntos | Programas (n ≥ 30): Bernoulli | primera versión | en puntos | Ancho mediano, total (puntos de n) | Ancho mediano, programa (puntos de n) | Ancho / esperado (total) |
+|---|---|---|---|---|---|---|---|---|---|
+| T1 continuidad, k = 1 (6 generaciones) | 3/6 | 6/6 | 6/6 | 174/191 | 186/191 | 188/191 | 5,7 | 11,1 | 0,06 |
+| T5 eliminación, k = 2 (2 generaciones; deja 1) | 1/2 | 2/2 | 2/2 | 48/55 | 55/55 | 55/55 | 17,8 | 43,0 | 3,64 |
+| T5 eliminación, k = 4 (2 generaciones; deja 1) | 0/2 | 2/2 | 2/2 | 38/46 | 46/46 | 46/46 | 38,0 | 82,7 | 3,05 |
+| T3 egreso, k = 0 (3 generaciones; deja 2) | 6/36 | 36/36 | 36/36 | 908/1140 | 1132/1140 | 1133/1140 | 5,1 | 32,4 | 3,62 |
+| T3 salida, k = 0 (3 generaciones; deja 2) | 4/36 | 35/36 | 35/36 | 866/1140 | 1140/1140 | 1140/1140 | 32,3 | 68,0 | 1,01 |
+| T3 siguen estudiando, k = 0 (3 generaciones; deja 2) | 11/36 | 34/36 | 34/36 | 817/1140 | 1136/1140 | 1137/1140 | 38,4 | 72,8 | 0,63 |
+| T3 egreso, k = 2 (3 generaciones; deja 2) | 12/30 | 29/30 | 28/30 | 638/830 | 797/830 | 812/830 | 8,5 | 27,7 | 3,55 |
+| T3 salida, k = 2 (3 generaciones; deja 2) | 10/30 | 25/30 | 30/30 | 514/830 | 823/830 | 825/830 | 62,8 | 70,5 | 2,21 |
+| T3 siguen estudiando, k = 2 (3 generaciones; deja 2) | 7/30 | 27/30 | 30/30 | 512/830 | 822/830 | 826/830 | 51,8 | 67,9 | 0,80 |
+| T3 egreso, k = 4 (3 generaciones; deja 2) | 5/24 | 24/24 | 22/24 | 445/599 | 585/599 | 591/599 | 11,6 | 56,0 | 2,90 |
+| T3 salida, k = 4 (3 generaciones; deja 2) | 3/24 | 24/24 | 24/24 | 388/599 | 592/599 | 590/599 | 43,8 | 58,2 | 2,85 |
+| T3 siguen estudiando, k = 4 (3 generaciones; deja 2) | 7/24 | 23/24 | 23/24 | 399/599 | 596/599 | 593/599 | 40,8 | 68,7 | 0,61 |
+
+**Rangos de toda la UCN en las tres versiones.**
+
+| Cifra (toda la UCN) | Bernoulli (antes) | Primera versión (logit) | Versión en puntos |
+|---|---|---|---|
+| Continuidad | 6758 (6724–6792) | 6758 (6471–6935) | 6758 (6530–6986) |
+| Eliminación (orientativa) | 387 (362–411) | 387 (232–666) | 387 (75–698) |
+| Egreso dentro de la duración nominal | 486 (451–522) | 486 (9–4459) | 486 (0–1978) |
+| Egreso hasta nominal + 2 semestres | 2541 (2481–2602) | 2541 (110–6223) | 2541 (1308–3775) |
+| 2027: egresados | 37 (25–49) | 37 (0–2922) | 37 (0–241) |
+| 2027: salidas | 1309 (1255–1364) | 1309 (492–2825) | 1309 (163–2456) |
+| 2027: siguen estudiando | 5860 (5805–5916) | 5860 (4146–6731) | 5860 (4549–7172) |
+
+Programa 8616 (versión en puntos): continuidad 401 (346–412), eliminación 16 (0–70), egreso nominal 24 (0–213), nominal + 2 193 (31–355), 2027 egresados 2 (0–53), salidas 35 (0–145), siguen 375 (242–412).
+
+**Lectura.**
+
+- La cobertura de los totales sube de 4/10, 1/24 y 2/8 a casi todo, pero no es un 95 % demostrado: con 2 a 6 generaciones la escala es aproximada, la versión vigente se fijó después de ver resultados y, al dejar una generación fuera en T5 (2 generaciones), queda 1, con `t` de 1 grado de libertad, de modo que ahí el rango es muy ancho (eliminación de la UCN: 387, 75–698).
+- Los semiancho de toda la UCN quedan entre 1,7 y 18 puntos de `n` (continuidad 3,2; eliminación 6,6; egreso nominal 13,7; nominal + 2, 17,1; 2027 salidas 15,9; siguen 18,2). Superan 25 puntos solo cifras de una generación con plazos lejanos (por ejemplo, «siguen» de la generación 2024 en 2028, 34,5) y los programas pequeños (el 8616 en egreso nominal y nominal + 2: 25,9 y 39,4).
+- Con menos de 2 generaciones y sin respaldo se publica «sin rango validado» en lugar de inventar un rango.
+
+**Cómo se reproduce.** `python -m evaluation.error_historico` (base local `DEV_*`; reconstruye los modelos conservados con `cargar_o_ajustar` y verifica que reproducen sus predicciones; escribe `artefactos/error_historico.json`, ignorado por git, solo con agregados). Pruebas: `tests/unit/test_error_historico.py`.

@@ -34,8 +34,13 @@ have no entry and no outlook. Each
 entry of ``por_cohorte`` carries its ``corte`` and ``horizonte`` so the reader knows exactly what is projected. Inside one block
 nobody is counted twice (checked). The same person may appear in two blocks: they answer different questions.
 
-Ranges: ``rango`` is the normal interval of a sum of independent Bernoulli variables (the sum of the model probabilities
-+- 1.96 sd), clipped to ``[0, n]``. It carries the model's calibration error, not only the sampling one.
+Ranges (``evaluation.error_historico``): the expected value is the sum of the model probabilities and is never shifted. The range around it
+adds, to the Bernoulli sampling noise of that sum, the error the SAME model had on past out-of-time cohorts (a scale ``r`` in percentage points
+of the students measured on 2 to 6 cohorts, a between-program scale for a program, and a Student ``t`` for the few cohorts). It is an approximate range built
+from few generations, not an exact 95 % guarantee, and it is ``None`` ("sin rango validado") where no cohort can back it. Each stat carries
+``generaciones`` (the cohorts behind its scale) and ``rango_extrapolado`` (a T3 lead beyond the follow-up of the history takes the widest
+scale observed for that quantity). The scales are written in ``error_historico`` with the cohorts they come from. ``rango`` (below) is only
+the sampling part and is not what is published.
 
 Model behind each block (``evaluation.vista_modelo_visible``): every entry of ``por_cohorte`` carries ``modelo`` (task, kept model, k,
 cut, ``tipo = "proyeccion"``); a block carries ``modelo = None`` and ``modelos`` (its distinct models); ``umbral`` only counts what was
@@ -58,6 +63,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 import numpy as np
 import pandas as pd
 
+from evaluation import error_historico as EH
 from evaluation import facultades as FA
 from evaluation import modelos_conservados as MC
 from evaluation import perspectiva_t3 as PT
@@ -96,7 +102,8 @@ MARGEN_DISPERSION_SEM = 4               # "dispersion": more than the nominal du
 
 # ------------------------------------------------------------------------------------------------------ range
 def rango(p: np.ndarray) -> Tuple[float, float, float]:
-    """``(sum p, sum p - 1.96 sd, sum p + 1.96 sd)`` with ``sd = sqrt(sum p (1 - p))``, clipped to ``[0, n]``."""
+    """The SAMPLING part only: ``(sum p, sum p - 1.96 sd, sum p + 1.96 sd)`` with ``sd = sqrt(sum p (1 - p))``, clipped to ``[0, n]``. It assumes
+    the probabilities are exact, so it does NOT carry the calibration error of the model; the published ranges use ``error_historico``."""
     p = np.asarray(p, dtype="float64")
     n = int(p.size)
     suma = float(p.sum())
@@ -104,9 +111,32 @@ def rango(p: np.ndarray) -> Tuple[float, float, float]:
     return suma, float(np.clip(suma - Z95 * sd, 0.0, n)), float(np.clip(suma + Z95 * sd, 0.0, n))
 
 
-def _estadistico(p: np.ndarray) -> Dict[str, Any]:
-    s, lo, hi = rango(p)
-    return {"esperados": round(s, 1), "lo": round(lo, 1), "hi": round(hi, 1)}
+CANTIDAD_ANUAL = {"egresados": "egreso", "salidas": "salida", "siguen": "siguen"}
+
+
+def _estadistico(d: pd.DataFrame, escalas: Optional[Any], programa: bool, cantidad: Any, ucol: Any = None, pcol: str = "p",
+                 tarea: str = "t3") -> Dict[str, Any]:
+    """``esperados`` (sum of ``d[pcol]``) with its range from the historical error of the model(s) behind the rows. The rows split by
+    (task, cohort, ``k``) and each part into the cells of its students (``escalas.componentes``: every cell has its OWN scale); the pieces combine as
+    ``error_historico.combinar`` says (shift linearly, sampling in quadrature). ``cantidad`` / ``ucol`` may be a mapping by task. ``programa`` is the program scope (adds the
+    between-program scale). No scale (``escalas`` ``None`` or no cohort behind it): ``lo`` / ``hi`` are ``None``."""
+    claves = [c for c in ("tarea", "cohorte", "k") if c in d]
+    partes = [g for _, g in d.groupby(claves, sort=False, dropna=False)] if claves else [d]
+    comps = []
+    for g in partes:
+        t = str(g["tarea"].iloc[0]) if "tarea" in g else tarea
+        q = cantidad[t] if isinstance(cantidad, Mapping) else cantidad
+        uc = ucol.get(t) if isinstance(ucol, Mapping) else ucol
+        p = g[pcol].to_numpy(dtype="float64")
+        if escalas is None:
+            comps.append(EH.componente(p, None, programa))
+        else:
+            comps.extend(escalas.componentes(p, t, int(g["k"].iloc[0]) if "k" in g else 0, q, g["u0"].to_numpy() if "u0" in g else None,
+                                             g[uc].to_numpy() if uc and uc in g else None, programa))
+    r = EH.combinar(comps)
+    nulo = r["lo"] is None
+    return {"esperados": round(r["esperados"], 1), "lo": None if nulo else round(r["lo"], 1), "hi": None if nulo else round(r["hi"], 1),
+            "generaciones": r["generaciones"], "rango_extrapolado": bool(r["rango_extrapolado"])}
 
 
 # ------------------------------------------------------------------------------------------------------ blocks
@@ -151,33 +181,42 @@ def _python(v: Any) -> Any:
     return v.item() if isinstance(v, np.generic) else v
 
 
-def _bloque_simple(d: pd.DataFrame, resumir, tarea: str) -> Optional[Dict[str, Any]]:
-    resumir = resumir or (lambda sub: _estadistico(sub["p"].to_numpy()))
+def _bloque_simple(d: pd.DataFrame, resumir, tarea: str, total) -> Optional[Dict[str, Any]]:
+    """``resumir(sub)`` is the stat of one cohort entry and ``total(d)`` the one of the whole block."""
     _sin_repetidos(d)
     n = int(len(d))
     if n == 0:
         return None
     entradas = _entradas(d, resumir, tarea)
-    return {"n": n, **_estadistico(d["p"].to_numpy()), "por_cohorte": entradas, **_modelos(entradas)}
+    return {"n": n, **total(d), "por_cohorte": entradas, **_modelos(entradas)}
 
 
-def _resumen_continuidad(sub: pd.DataFrame) -> Dict[str, Any]:
-    out = _estadistico(sub["p"].to_numpy())
+CANTIDAD_CONTINUIDAD = {"t1": "continua", "t3": "siguen"}
+U_CONTINUIDAD = {"t3": f"u_{ANIOS[0]}"}                 # T3 continuity is "still at risk at the end of 2026"
+
+
+def _resumen_continuidad(sub: pd.DataFrame, escalas: Optional[Any] = None, programa: bool = False) -> Dict[str, Any]:
+    out = _estadistico(sub, escalas, programa, CANTIDAD_CONTINUIDAD, U_CONTINUIDAD, tarea="t1")
     if "sin_hist" in sub and sub["sin_hist"].notna().any():          # only the benefit model has this input
         out["sin_historial_beneficios"] = int(sub["sin_hist"].fillna(0).sum())
     return out
 
 
-def bloque_continuidad(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
+def bloque_continuidad(d: pd.DataFrame, escalas: Optional[Any] = None, programa: bool = False) -> Optional[Dict[str, Any]]:
     """V-1. ``d.p`` is the probability of CONTINUING (``1 - p(no continua)`` of T1); ``esperados`` is how many are expected to.
-    ``d.sin_hist`` (benefit model only) marks the rows without load history at their cut: their count goes in each entry."""
-    return _bloque_simple(d, _resumen_continuidad, "t1")
+    ``d.sin_hist`` (benefit model only) marks the rows without load history at their cut: their count goes in each entry.
+    ``escalas`` (``error_historico.Escalas``) gives the range; ``programa`` is the program scope."""
+    return _bloque_simple(d, lambda sub: _resumen_continuidad(sub, escalas, programa), "t1",
+                          lambda x: _estadistico(x, escalas, programa, CANTIDAD_CONTINUIDAD, U_CONTINUIDAD, tarea="t1"))
 
 
-def bloque_eliminacion(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
+def bloque_eliminacion(d: pd.DataFrame, escalas: Optional[Any] = None, programa: bool = False) -> Optional[Dict[str, Any]]:
     """V-2. ``d.p`` is the probability of elimination in the horizon; ``d.obs`` marks who was already eliminated in the part of the
     horizon that has happened (reported apart, once, for the whole block)."""
-    b = _bloque_simple(d, None, "t5")
+    def stat(x):
+        return _estadistico(x, escalas, programa, "eliminacion", tarea="t5")
+
+    b = _bloque_simple(d, stat, "t5", stat)
     if b is None:
         return None
     observados = int(d["obs"].astype(bool).sum()) if "obs" in d else 0
@@ -192,28 +231,28 @@ REGLA_EGRESO = ("Egresados esperados, entre los estudiantes vigentes al cierre d
                 "mezcla períodos distintos. El avance año a año de cada cohorte y el horizonte 2027 salen de las mismas curvas.")
 
 
-def _por_hito(d: pd.DataFrame) -> Dict[str, Optional[Dict[str, Any]]]:
+def _por_hito(d: pd.DataFrame, escalas: Optional[Any] = None, programa: bool = False) -> Dict[str, Optional[Dict[str, Any]]]:
     """Per milestone: the expected over the rows whose milestone is still ahead (``p`` not NaN) and its calendar period, for any
     number of rows ahead (a single row gives its own probability with its range). ``None`` only when no row is ahead."""
     out: Dict[str, Optional[Dict[str, Any]]] = {}
     for h in HITOS_EGRESO:
         v = d.loc[d[f"p_{h}"].notna()]
-        out[h] = ({**_estadistico(v[f"p_{h}"].to_numpy()), "desde": str(v[f"per_{h}"].min()), "hasta": str(v[f"per_{h}"].max())}
-                  if len(v) else None)
+        out[h] = ({**_estadistico(v, escalas, programa, "egreso", f"u_{h}", f"p_{h}"), "desde": str(v[f"per_{h}"].min()),
+                   "hasta": str(v[f"per_{h}"].max())} if len(v) else None)
     return out
 
 
-def _estadisticas_del_anio(v: pd.DataFrame, anio: int) -> Dict[str, Dict[str, Any]]:
+def _estadisticas_del_anio(v: pd.DataFrame, anio: int, escalas: Optional[Any] = None, programa: bool = False) -> Dict[str, Dict[str, Any]]:
     """Graduated / left / still studying at the end of ``anio`` over the rows ``v``, each with its range. ``siguen`` is ``1 - graduated - left``
-    per student, so the three expected counts add up to the number of students."""
-    return {m: _estadistico(v[f"{m}_{anio}"].to_numpy(dtype="float64")) for m in ESTADISTICAS_ANUALES}
+    per student, so the three expected counts add up to the number of students (their ranges are separate: each quantity has its own scale)."""
+    return {m: _estadistico(v, escalas, programa, CANTIDAD_ANUAL[m], f"u_{anio}", f"{m}_{anio}") for m in ESTADISTICAS_ANUALES}
 
 
 def _anios_en(d: pd.DataFrame) -> List[int]:
     return [a for a in ANIOS if f"egresados_{a}" in d]
 
 
-def perspectiva_anual(d: pd.DataFrame) -> List[Dict[str, Any]]:
+def perspectiva_anual(d: pd.DataFrame, escalas: Optional[Any] = None, programa: bool = False) -> List[Dict[str, Any]]:
     """Per cohort (newest first), year by year from 2026 on: the expected graduated, left (elimination included) and still studying at the end of
     each calendar year among the cohort's current students, each with its range. A cohort stops at the last year every one of its students has a
     model prediction for (``ultimo_anio``); nothing is extrapolated. ``modelo`` is the T3 model that scored the cohort."""
@@ -223,7 +262,7 @@ def perspectiva_anual(d: pd.DataFrame) -> List[Dict[str, Any]]:
         for a in _anios_en(sub):
             if sub[f"egresados_{a}"].isna().any():
                 break
-            anios.append({"anio": a, "periodo": f"{a}20", **_estadisticas_del_anio(sub, a)})
+            anios.append({"anio": a, "periodo": f"{a}20", **_estadisticas_del_anio(sub, a, escalas, programa)})
         if not anios:
             continue
         fila = sub.iloc[0]
@@ -233,16 +272,16 @@ def perspectiva_anual(d: pd.DataFrame) -> List[Dict[str, Any]]:
     return out
 
 
-def horizonte_2027(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
+def horizonte_2027(d: pd.DataFrame, escalas: Optional[Any] = None, programa: bool = False) -> Optional[Dict[str, Any]]:
     """The whole block at the end of 2027 (period 202720): expected graduated, left and still studying over the students with a prediction up to there."""
     col = f"egresados_{ANIO_META}"
     if col not in d:
         return None
     v = d.loc[d[col].notna()]
-    return {"periodo": f"{ANIO_META}20", "n": int(len(v)), **_estadisticas_del_anio(v, ANIO_META)} if len(v) else None
+    return {"periodo": f"{ANIO_META}20", "n": int(len(v)), **_estadisticas_del_anio(v, ANIO_META, escalas, programa)} if len(v) else None
 
 
-def bloque_egreso(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
+def bloque_egreso(d: pd.DataFrame, escalas: Optional[Any] = None, programa: bool = False) -> Optional[Dict[str, Any]]:
     """V-3. ``d.p_nominal`` / ``d.p_nominal_mas_2`` are the cumulative probabilities of graduating from the close up to the end of the
     nominal duration of the program and two semesters later; ``d.per_*`` the calendar period (``AAAA10`` / ``AAAA20``) of each.
     A milestone that already happened (period up to the close, ``p`` NaN) is left out of its figure and counted apart
@@ -255,12 +294,12 @@ def bloque_egreso(d: pd.DataFrame) -> Optional[Dict[str, Any]]:
         return None
     aparte = {f"ya_pasado_{h}": int(d[f"p_{h}"].isna().sum()) for h in HITOS_EGRESO}
     truncados = int(d["trunc"].astype(bool).sum()) if "trunc" in d else 0
-    entradas = _entradas(d, _por_hito, "t3")
-    out = {"n": n, "regla": REGLA_EGRESO, **_por_hito(d), **aparte, "horizonte_truncado": truncados,
+    entradas = _entradas(d, lambda sub: _por_hito(sub, escalas, programa), "t3")
+    out = {"n": n, "regla": REGLA_EGRESO, **_por_hito(d, escalas, programa), **aparte, "horizonte_truncado": truncados,
            "por_cohorte": entradas, **_modelos(entradas)}
     if _anios_en(d):
-        out["horizonte_2027"] = horizonte_2027(d)
-        out["perspectiva"] = perspectiva_anual(d)
+        out["horizonte_2027"] = horizonte_2027(d, escalas, programa)
+        out["perspectiva"] = perspectiva_anual(d, escalas, programa)
     return out
 
 
@@ -396,6 +435,16 @@ def seleccionar_actuales(pop: pd.DataFrame, estados: pd.DataFrame, intentos: pd.
 
 
 # ------------------------------------------------------------------------------------------------------ document
+def descripcion_error(escalas: Optional[Any]) -> Dict[str, Any]:
+    """What the page needs to explain the ranges: the method, the scope of each scale and the scales used with the cohorts they come from."""
+    return {"version": 1, "metodo": "error_historico",
+            "unidad": "puntos de los estudiantes (error observado menos esperado, dividido por n)",
+            "alcance": {"universidad_y_facultad": "r (error entre generaciones)", "programa": "sqrt(r^2 + r_g^2) (suma la variación entre programas)"},
+            "cohortes": {"t1": list(EH.COHORTES_T1_PIT) + list(EH.COHORTES_T1_ACAD), "t3": list(EH.COHORTES_T3),
+                         "t5": {str(k): list(v) for k, v in EH.COHORTES_T5.items()}},
+            "escalas": escalas.resumen() if escalas is not None else None}
+
+
 def n_sin_proyeccion(actuales: pd.DataFrame, poblaciones: Mapping[str, pd.DataFrame]) -> Optional[int]:
     """Current students whose person is in no model population (in-memory person key; nothing of it is published)."""
     en_alguna: Set[Any] = set()
@@ -406,12 +455,13 @@ def n_sin_proyeccion(actuales: pd.DataFrame, poblaciones: Mapping[str, pd.DataFr
 
 def construir_documento(actuales: pd.DataFrame, intentos: Optional[pd.DataFrame], poblaciones: Mapping[str, pd.DataFrame],
                         cuentas: Optional[pd.DataFrame] = None, programas: Optional[pd.DataFrame] = None,
-                        dispersion: Optional[pd.DataFrame] = None) -> Dict[str, Any]:
+                        dispersion: Optional[pd.DataFrame] = None, escalas: Optional[Any] = None) -> Dict[str, Any]:
     """The whole document. ``actuales`` (with ``facultad``, ``persona_key``) and ``intentos`` feed V-4; ``poblaciones`` maps
     ``continuidad`` / ``eliminacion`` / ``egreso`` to the scored rows (with ``facultad``, ``persona_key`` and the block's columns).
     ``programas`` (index ``cod_programa``, ``nombre_programa``, ``facultad_nombre``) turns on the program filters; every frame then
     needs ``cod_programa``. ``dispersion`` (``marcar_dispersion``: ``episodio_id``, ``dispersion``, ``sin_duracion``) adds the dispersion
-    count to the ``umbral`` block of every filter."""
+    count to the ``umbral`` block of every filter. ``escalas`` (``error_historico.Escalas``) gives the range of every projection stat; without
+    it the ranges are ``None``. A program filter adds the between-program scale; a faculty and the whole university do not."""
     nombres = list(pd.concat([actuales["facultad"], *[d["facultad"] for d in poblaciones.values()]]).dropna().unique())
     u = distancia_umbral(cuentas) if cuentas is not None else umbral_actual(intentos, actuales)
     if dispersion is not None:
@@ -419,14 +469,16 @@ def construir_documento(actuales: pd.DataFrame, intentos: Optional[pd.DataFrame]
             dispersion[["episodio_id", "dispersion", "sin_duracion"]], on="episodio_id", how="left")
     lista = lista_programas(programas, codigos_presentes(actuales, u, *poblaciones.values()), construir_filtros(nombres))
     cods = [p["codigo"] for p in lista]
+    programas_ = set(cods)
     documento = {
         "version": 1, "corte": CORTE_ACTUAL, "filtros": construir_filtros(nombres), "programas": lista,
         "poblaciones": [dict(p) for p in POBLACIONES],
         "sin_proyeccion": {"n": n_sin_proyeccion(actuales, poblaciones)},
-        "continuidad": por_filtro(poblaciones["continuidad"], nombres, bloque_continuidad, cods),
-        "eliminacion": por_filtro(poblaciones["eliminacion"], nombres, bloque_eliminacion, cods),
-        "egreso": por_filtro(poblaciones["egreso"], nombres, bloque_egreso, cods),
+        "continuidad": por_filtro(poblaciones["continuidad"], nombres, lambda d, f: bloque_continuidad(d, escalas, f in programas_), cods, True),
+        "eliminacion": por_filtro(poblaciones["eliminacion"], nombres, lambda d, f: bloque_eliminacion(d, escalas, f in programas_), cods, True),
+        "egreso": por_filtro(poblaciones["egreso"], nombres, lambda d, f: bloque_egreso(d, escalas, f in programas_), cods, True),
         "umbral": por_filtro(u, nombres, bloque_umbral, cods)}
+    documento["error_historico"] = descripcion_error(escalas)
     documento["modelos"] = {**{b: (documento[b].get(UCN) or {}).get("modelos", []) for b in ("continuidad", "eliminacion", "egreso")},
                             "umbral": None}
     return documento
@@ -624,6 +676,9 @@ def _a_filas(pob: Mapping[str, Any], s: Mapping[str, Any]) -> pd.DataFrame:
         causas = {"F1": s["salida"][0], "F2": s["salida"][1], "S": s["salida"][2]}
         anual = PT.por_anio(causas, list(b["periodo_admision"]), k, CORTE_ACTUAL, ANIOS)
         columnas = {f"{m}_{a}": v for a, por in anual.items() for m, v in por.items()}
+        adm = list(b["periodo_admision"])
+        columnas["u0"] = PT.semestres_al_cierre(adm, k, CORTE_ACTUAL)               # semesters from the cut to the close (the conditioning point)
+        columnas.update({f"u_{a}": np.array([(R.slot_de_periodo(f"{a}20", x) or 0) - k for x in adm], dtype="int64") for a in ANIOS})
         cortes = [_corte(a, k) for a in b["periodo_admision"]]
         if pob["bloque"] == "continuidad":              # still at risk at the start of 2027: not graduated and not left by the end of 202620
             meta = {"corte": cortes, "horizonte": f"{ANIOS[0]}20"}
@@ -633,6 +688,7 @@ def _a_filas(pob: Mapping[str, Any], s: Mapping[str, Any]) -> pd.DataFrame:
             for h, mas in zip(HITOS_EGRESO, (0, 2)):
                 p, per, trunc = hito_egreso(causas["F1"], b["periodo_admision"], b["duracion_nominal"].to_numpy(), k, mas, causas)
                 extra[f"p_{h}"], extra[f"per_{h}"] = p, per
+                extra[f"u_{h}"] = b["duracion_nominal"].to_numpy(dtype="float64") + mas - k
                 extra["trunc"] = trunc | extra.get("trunc", False)
             extra.update(columnas)
     return pd.DataFrame({"episodio_id": b["episodio_id"].astype("int64").to_numpy(), "persona_key": b["persona_key"].to_numpy(),
@@ -734,7 +790,9 @@ def construir(conn, artefactos: Path) -> Dict[str, Any]:
             salidas[clave] = _salida_modelo(conn, pob, artefactos, personas)
         por_bloque[pob["bloque"]].append(poner_facultad(_a_filas(pob, salidas[clave]), programas))
     poblaciones = {b: pd.concat(v, ignore_index=True) for b, v in por_bloque.items()}
-    doc = construir_documento(actuales, None, poblaciones, cuentas, programas, marcar_dispersion(_ingresos_con_duracion(conn, actuales)))
+    escalas = EH.cargar_historia(conn, artefactos)              # the kept models are verified again here; nothing is retrained
+    doc = construir_documento(actuales, None, poblaciones, cuentas, programas, marcar_dispersion(_ingresos_con_duracion(conn, actuales)),
+                              escalas)
     destino = artefactos / "vista_proyeccion.json"
     tmp = destino.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(sin_nan(doc), ensure_ascii=False, allow_nan=False, indent=1, default=int), encoding="utf-8")
@@ -749,7 +807,7 @@ def resumen(doc: Mapping[str, Any]) -> str:
         return (doc.get(bloque) or {}).get(UCN)
 
     def rng(b):
-        return f"{b['esperados']:.0f} ({b['lo']:.0f} a {b['hi']:.0f})"
+        return f"{b['esperados']:.0f} ({b['lo']:.0f} a {b['hi']:.0f})" if b["lo"] is not None else f"{b['esperados']:.0f} (sin rango validado)"
 
     lineas = [f"corte {doc['corte']}; sin_proyeccion n={doc['sin_proyeccion']['n']}"]
     b = uno("continuidad")

@@ -29,7 +29,11 @@ const PREFIJO = "neural-proy";
 // ---------------------------------------------------------------------------
 // Textos de cifras (rango, corte, cohorte)
 // ---------------------------------------------------------------------------
-export const rangoTexto = (lo: number, hi: number) => llenar(TX.rangoEtiqueta, { lo: entero(Math.round(lo)), hi: entero(Math.round(hi)) });
+export const rangoTexto = (lo: number | null, hi: number | null) =>
+  lo == null || hi == null ? TX.sinRango : llenar(TX.rangoEtiqueta, { lo: entero(Math.round(lo)), hi: entero(Math.round(hi)) });
+/** Cuántas generaciones pasadas respaldan un rango, y si el plazo se extrapoló (texto corto bajo la cifra). */
+export const respaldoTexto = (r: { generaciones?: number | null; rango_extrapolado?: boolean }) =>
+  r.generaciones == null ? "" : `${llenar(r.generaciones === 1 ? TX.respaldo1 : TX.respaldo, { n: String(r.generaciones) })}${r.rango_extrapolado ? ` ${TX.extrapolado}` : ""}`;
 const periodoCorto = (p: string) => periodoLegible(p).replace("semestre", "sem.");
 const textoCorte = (corte: string | null) => (corte ? llenar(TX.corte, { corte: `${periodoLegible(corte)} (${corte})` }) : "");
 const etiquetaCohorte = (c: number | string) => (typeof c === "number" ? `Ingreso ${c}` : TX.cohorteOtra);
@@ -87,12 +91,16 @@ function BloquesProyeccion({ d, corte }: { d: ProyeccionVista; corte: string }) 
 }
 
 /** Rango de una cifra («entre lo y hi») con la central al lado, para mostrarla bajo el número clave. */
-function Rango({ lo, hi, esperados }: { lo: number; hi: number; esperados: number }) {
+function Rango({ lo, hi, esperados, generaciones, extrapolado }: { lo: number | null; hi: number | null; esperados: number; generaciones?: number | null; extrapolado?: boolean }) {
+  const respaldo = respaldoTexto({ generaciones, rango_extrapolado: extrapolado });
   return (
-    <p className="mt-1 text-sm leading-6 text-[var(--portal-fg)]">
-      <b>{rangoTexto(lo, hi)}</b>
-      <span className="text-[var(--portal-muted)]"> ({llenar(TX.esperadoEtiqueta, { esperado: entero(Math.round(esperados)) })})</span>
-    </p>
+    <>
+      <p className="mt-1 text-sm leading-6 text-[var(--portal-fg)]">
+        <b>{rangoTexto(lo, hi)}</b>
+        <span className="text-[var(--portal-muted)]"> ({llenar(TX.esperadoEtiqueta, { esperado: entero(Math.round(esperados)) })})</span>
+      </p>
+      {respaldo ? <p className="text-xs leading-5 text-[var(--portal-muted)]">{respaldo}</p> : null}
+    </>
   );
 }
 
@@ -261,7 +269,7 @@ function ContenidoContinuidad({ b }: { b: ProyContinuidad }) {
           ) : <Vacio>{TX.sinDatos}</Vacio>}
         </div>
         <Clave className={PRIMERO_EN_CELULAR} valor={pct(b.n > 0 ? b.esperados / b.n : null, 0)} texto={<>{t.clave} (de {entero(b.n)})</>}>
-          <Rango lo={b.lo} hi={b.hi} esperados={b.esperados} />
+          <Rango lo={b.lo} hi={b.hi} esperados={b.esperados} generaciones={b.generaciones} extrapolado={b.rango_extrapolado} />
           {b.pocos_casos ? <div className="mt-1"><PocosCasos /></div> : null}
         </Clave>
       </div>
@@ -308,7 +316,7 @@ function ContenidoEliminacion({ b }: { b: ProyEliminacion }) {
         </div>
         <div className={`min-w-0 space-y-4 ${PRIMERO_EN_CELULAR}`}>
           <Clave valor={entero(Math.round(b.esperados))} texto={<>{hasta ? llenar(t.clave, { hasta: periodoLegible(hasta) }) : t.claveSinPeriodo} (de {entero(b.n)} estudiantes)</>}>
-            <Rango lo={b.lo} hi={b.hi} esperados={b.esperados} />
+            <Rango lo={b.lo} hi={b.hi} esperados={b.esperados} generaciones={b.generaciones} extrapolado={b.rango_extrapolado} />
             {b.pocos_casos ? <div className="mt-1"><PocosCasos /></div> : null}
           </Clave>
           <div className="rounded-md border border-[var(--boveda-linea)] p-3">
@@ -372,7 +380,7 @@ function Horizonte2027({ h }: { h: ProyHorizonte }) {
     <div className="min-w-0 space-y-2 rounded-md border border-[var(--boveda-linea)] p-3">
       <h3 className="text-base font-semibold leading-6 text-[var(--portal-fg)]">{t.titulo}</h3>
       <Clave valor={entero(Math.round(h.egresados.esperados))} texto={llenar(t.clave, { n: entero(h.n) })}>
-        <Rango lo={h.egresados.lo} hi={h.egresados.hi} esperados={h.egresados.esperados} />
+        <Rango lo={h.egresados.lo} hi={h.egresados.hi} esperados={h.egresados.esperados} generaciones={h.egresados.generaciones} extrapolado={h.egresados.rango_extrapolado} />
         {h.pocos_casos ? <div className="mt-1"><PocosCasos /></div> : null}
       </Clave>
       <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">
@@ -396,7 +404,7 @@ function VentanaEgreso({ titulo, hito, total, por, yaPasado, n, conModelo }: {
   });
   const clave: ReactNode = total ? (
     <Clave valor={entero(Math.round(total.esperados))} texto={<>{t.clave} (de {entero(n)} estudiantes)</>}>
-      <Rango lo={total.lo} hi={total.hi} esperados={total.esperados} />
+      <Rango lo={total.lo} hi={total.hi} esperados={total.esperados} generaciones={total.generaciones} extrapolado={total.rango_extrapolado} />
       <p className="mt-1 text-xs leading-5 text-[var(--portal-muted)]">{llenar(t.periodo, { plazo: plazoEgresoLegible(total.desde, total.hasta) })}</p>
     </Clave>
   ) : <p className="text-sm leading-6 text-[var(--portal-muted)]">{t.noDisponible}</p>;

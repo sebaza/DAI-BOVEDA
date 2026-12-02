@@ -1566,3 +1566,15 @@ def test_real_mart_documents_serve_for_every_filter(api_real, ruta):
             r = get(api_real, ruta, programa=prog["codigo"])
             assert r.status_code == 200, (prog, r.text)
             assert r.json()["programa"]["facultad"] == f["facultad"] and not (_claves(r.json()) & RETIRADOS)
+
+
+def test_proyeccion_range_carries_generations_and_may_be_null():
+    from app.services.neural import schemas as esquemas
+
+    sin = esquemas.ProyRango(esperados=3.0)
+    assert sin.lo is None and sin.hi is None and sin.generaciones is None and sin.rango_extrapolado is False
+    con = esquemas.ProyRango(esperados=3.0, lo=1.0, hi=5.0, generaciones=3, rango_extrapolado=True)
+    assert (con.lo, con.hi, con.generaciones, con.rango_extrapolado) == (1.0, 5.0, 3, True)
+    doc = esquemas.ProyErrorHistorico(version=1, metodo="error_historico", alcance={"programa": "x"}, cohortes={"t3": [2018]},
+                                      escalas={"t3": [], "fijas": []})
+    assert doc.escalas == {"t3": [], "fijas": []}

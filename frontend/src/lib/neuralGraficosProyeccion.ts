@@ -52,13 +52,15 @@ export function opcionUmbral(filas: readonly FilaUmbral[], ancho: number): Opcio
 // Rangos por cohorte (continuidad, eliminación y egreso): % del grupo, con barra de lo a hi y punto central
 // ---------------------------------------------------------------------------
 export interface FilaRango {
-  etiqueta: string; n: number; esperados: number; lo: number; hi: number; nota?: string; pocos?: boolean;
+  etiqueta: string; n: number; esperados: number; lo: number | null; hi: number | null; nota?: string; pocos?: boolean;
 }
 
 export function opcionRangos(filas: readonly FilaRango[], ancho: number, color: string, ejeX: string): Opcion {
   const angosto = ancho > 0 && ancho < 420;
   const div = (f: FilaRango, v: number) => (f.n > 0 ? v / f.n : 0);
-  const maxX = Math.max(0.05, ...filas.map((f) => div(f, f.hi))) * 1.12;
+  const bajo = (f: FilaRango) => f.lo ?? f.esperados;           // sin rango validado: solo el punto, sin barra
+  const alto = (f: FilaRango) => f.hi ?? f.esperados;
+  const maxX = Math.max(0.05, ...filas.map((f) => div(f, alto(f)))) * 1.12;
   const option = {
     animation: false,
     grid: { left: 8, right: 16, top: 8, bottom: 34, containLabel: true },
@@ -71,7 +73,7 @@ export function opcionRangos(filas: readonly FilaRango[], ancho: number, color: 
           `<strong>${esc(f.etiqueta)}</strong>`,
           `Estudiantes del grupo: ${ent(f.n)}${marcaPocos(!!f.pocos)}`,
           `Esperado: ${ent(f.esperados)} (${pc(div(f, f.esperados), 1)})`,
-          `Entre ${ent(f.lo)} y ${ent(f.hi)} (${pc(div(f, f.lo), 1)} a ${pc(div(f, f.hi), 1)})`,
+          f.lo == null || f.hi == null ? "Sin rango validado" : `Entre ${ent(f.lo)} y ${ent(f.hi)} (${pc(div(f, f.lo), 1)} a ${pc(div(f, f.hi), 1)})`,
         ];
         if (f.nota) l.push(esc(f.nota));
         return l.join("<br/>");
@@ -82,9 +84,9 @@ export function opcionRangos(filas: readonly FilaRango[], ancho: number, color: 
       axisLabel: { fontSize: 13, width: Math.round(Math.min(170, Math.max(90, ancho * 0.38))), overflow: "break" } },
     series: [
       { name: "base", type: "bar", stack: "rango", silent: true, tooltip: { show: false }, itemStyle: { color: "transparent" },
-        data: filas.map((f) => div(f, f.lo)) },
+        data: filas.map((f) => div(f, bajo(f))) },
       { name: "rango", type: "bar", stack: "rango", barMaxWidth: 16, itemStyle: { color, opacity: 0.4, borderRadius: 2 },
-        data: filas.map((f) => ({ value: Math.max(0, div(f, f.hi) - div(f, f.lo)), itemStyle: { opacity: f.pocos ? 0.4 * OPACIDAD_POCOS : 0.4 } })) },
+        data: filas.map((f) => ({ value: Math.max(0, div(f, alto(f)) - div(f, bajo(f))), itemStyle: { opacity: f.pocos ? 0.4 * OPACIDAD_POCOS : 0.4 } })) },
       { name: "central", type: "scatter", symbolSize: 9, itemStyle: { color }, z: 5,
         data: filas.map((f) => ({ value: [div(f, f.esperados), f.etiqueta], itemStyle: { opacity: f.pocos ? OPACIDAD_POCOS : 1 } })),
         label: { show: true, position: "top", color: PALETA.muted, fontSize: 13,

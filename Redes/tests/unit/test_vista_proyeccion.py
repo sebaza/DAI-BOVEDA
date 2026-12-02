@@ -6,12 +6,29 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from evaluation import error_historico as EH
 from evaluation import modelos_conservados as MC
 from evaluation import vista_proyeccion as VP
 from pipelines.marts import vista_proyeccion as MV
 
 
 # ------------------------------------------------------------------------------------------------ helpers
+class EscalasFalsas:
+    """A constant scale for every population (the real ones come from ``error_historico``); records the scope it was asked for."""
+
+    def __init__(self, r=0.02, r_g=0.03, m=3, extrapolado=False):
+        self.esc = {"r": r, "r_g": r_g, "m": m, "extrapolado": extrapolado}
+        self.pedidos = []
+
+    def componentes(self, p, tarea, k, cantidad, u0, u, programa=False):
+        self.pedidos.append((tarea, k, cantidad, programa))
+        return [EH.componente(p, self.esc, programa)]
+
+    def resumen(self):
+        return {"unidad": "puntos", "t3": [], "fijas": []}
+
+
+ESC = EscalasFalsas()
 def poblacion(inicio, n, cohorte, k, modelo, corte, horizonte, p, facultad="Ingeniería", obs=0, p2=None, persona=None):
     ids = np.arange(inicio, inicio + n)
     d = pd.DataFrame({"episodio_id": ids, "persona_key": [f"x{i}" for i in ids] if persona is None else persona,
@@ -147,7 +164,7 @@ def test_threshold_block_is_published_for_a_few_students_and_none_for_nobody():
 # ------------------------------------------------------------------------------------------------ blocks
 def test_nobody_is_counted_twice_within_a_block():
     d = eliminacion()
-    b = VP.bloque_eliminacion(d)
+    b = VP.bloque_eliminacion(d, ESC)
     assert b["n"] == 55 and sum(c["n"] for c in b["por_cohorte"]) == b["n"]
     assert d["episodio_id"].is_unique
     esperado = 30 * 0.1 + 25 * 0.2
@@ -187,13 +204,13 @@ def test_small_cohort_groups_are_listed_one_by_one_without_otros():
 
 def test_projection_published_for_group_of_one():
     d = poblacion(1, 1, 2026, 1, "cb_ben_pit", "202610", "202710", 0.8)
-    b = VP.bloque_continuidad(d)
+    b = VP.bloque_continuidad(d, ESC)
     assert b["n"] == 1 and b["esperados"] == pytest.approx(0.8) and "lo" in b and "hi" in b
     assert 0 <= b["lo"] <= b["esperados"] <= b["hi"] <= 1
     assert b["por_cohorte"][0]["esperados"] == pytest.approx(0.8) and "lo" in b["por_cohorte"][0]
     e = poblacion(1, 1, 2025, 2, "nn_gru", "202520", "nominal_mas_2", 0.3, p2=0.5)
     e["trunc"] = False
-    g = VP.bloque_egreso(e)
+    g = VP.bloque_egreso(e, ESC)
     assert g["nominal"]["esperados"] == pytest.approx(0.3) and g["nominal"]["lo"] <= 0.3 <= g["nominal"]["hi"]
 
 
@@ -205,7 +222,7 @@ def test_block_is_none_only_for_nobody():
 def test_continuity_expected_is_the_sum_of_the_probability_of_continuing():
     d = pd.concat([poblacion(1, 40, 2026, 1, "cb_ben_pit", "202610", "202710", 0.9),
                    poblacion(1000, 20, 2025, 2, "lr_acad", "202520", "202620", 0.7)], ignore_index=True)
-    b = VP.bloque_continuidad(d)
+    b = VP.bloque_continuidad(d, ESC)
     assert b["n"] == 60 and b["esperados"] == pytest.approx(40 * 0.9 + 20 * 0.7, abs=0.05)
     assert 0 <= b["lo"] < b["esperados"] < b["hi"] <= 60
 
@@ -251,7 +268,7 @@ def test_egress_block_counts_milestones_already_past_apart_and_keeps_periods_in_
 def test_egress_block_has_the_expected_at_nominal_and_nominal_plus_two_with_their_periods():
     d = pd.concat([poblacion(1, 40, 2026, 0, "dt_lr_adm", "202610", "nominal_mas_2", 0.2, p2=0.4),
                    poblacion(1000, 30, 2025, 2, "nn_gru", "202520", "nominal_mas_2", 0.3, p2=0.5)], ignore_index=True)
-    b = VP.bloque_egreso(d)
+    b = VP.bloque_egreso(d, ESC)
     assert b["n"] == 70 and "regla" in b and "anios" not in b
     assert b["nominal"]["esperados"] == pytest.approx(40 * 0.2 + 30 * 0.3, abs=0.05)
     assert b["nominal_mas_2"]["esperados"] == pytest.approx(40 * 0.4 + 30 * 0.5, abs=0.05)
@@ -667,7 +684,7 @@ def test_t3_rows_carry_the_yearly_outlook_conditioned_on_the_close():
 
 def test_the_egress_block_gives_each_cohort_year_by_year_and_the_counts_add_up_to_n():
     d = pd.concat([filas_t3(40, "202610", 0, 2026, inicio=1), filas_t3(30, "202510", 2, 2025, inicio=1000)], ignore_index=True)
-    b = VP.bloque_egreso(d)
+    b = VP.bloque_egreso(d, ESC)
     por = {e["cohorte"]: e for e in b["perspectiva"]}
     assert list(por) == [2026, 2025] and por[2026]["n"] == 40 and por[2025]["n"] == 30
     assert [a["anio"] for a in por[2025]["anios"]][:2] == [2026, 2027] and por[2025]["anios"][-1]["anio"] == 2034
@@ -740,3 +757,63 @@ def test_the_milestone_figure_is_the_yearly_outlook_of_the_year_it_falls_in():
     anio = next(a for a in b["perspectiva"][0]["anios"] if a["anio"] == 2030)
     assert b["nominal_mas_2"]["hasta"] == "203020"
     assert b["nominal_mas_2"]["esperados"] == pytest.approx(anio["egresados"]["esperados"], abs=0.06)
+
+
+# ------------------------------------------------------------------------------------------------ ranges with the historical error
+def test_without_scales_every_range_is_null_but_the_expected_stays():
+    b = VP.bloque_continuidad(poblacion(1, 50, 2026, 1, "cb_ben_pit", "202610", "202710", 0.8))
+    assert b["esperados"] == pytest.approx(40.0) and b["lo"] is None and b["hi"] is None and b["generaciones"] is None
+    assert b["por_cohorte"][0]["lo"] is None and b["por_cohorte"][0]["esperados"] == pytest.approx(40.0)
+
+
+def test_the_range_is_wider_than_the_sampling_one_and_does_not_move_the_point():
+    d = poblacion(1, 400, 2026, 1, "cb_ben_pit", "202610", "202710", 0.8)
+    b = VP.bloque_continuidad(d, ESC)
+    s, lo, hi = VP.rango(d["p"].to_numpy())
+    assert b["esperados"] == pytest.approx(s, abs=0.05) and b["lo"] < lo and b["hi"] > hi
+    assert b["generaciones"] == 3 and b["rango_extrapolado"] is False
+
+
+def test_only_a_program_adds_the_between_program_scale_and_the_extrapolation_flag_travels():
+    d = poblacion(1, 400, 2026, 1, "cb_ben_pit", "202610", "202710", 0.8)
+    ucn = VP.bloque_continuidad(d, EscalasFalsas(), False)
+    prog = VP.bloque_continuidad(d, EscalasFalsas(), True)
+    assert prog["hi"] - prog["lo"] > ucn["hi"] - ucn["lo"]
+    assert VP.bloque_continuidad(d, EscalasFalsas(extrapolado=True))["rango_extrapolado"] is True
+    esc = EscalasFalsas()
+    VP.bloque_continuidad(d, esc, True)
+    assert all(pedido[3] is True for pedido in esc.pedidos)
+
+
+def test_the_sampling_only_helper_no_longer_claims_to_carry_the_calibration_error():
+    assert "carries the model's calibration error" not in (VP.__doc__ or "")
+    assert "does NOT carry the calibration error" in VP.rango.__doc__
+
+
+def test_the_document_carries_the_scales_and_only_programs_use_the_between_program_scale():
+    pob = {"continuidad": poblacion(5000, 60, 2026, 1, "cb_ben_pit", "202610", "202710", 0.9), "eliminacion": eliminacion(),
+           "egreso": poblacion(7000, 40, 2026, 0, "dt_lr_adm", "202610", "202820", 0.0, p2=0.05)}
+    pob = {b: _con_programa(d, 20) for b, d in pob.items()}
+    intentos, actuales, _ = intentos_y_actuales()
+    esc = EscalasFalsas()
+    d = VP.construir_documento(actuales, intentos, pob, programas=PROGRAMAS, escalas=esc)
+    assert d["error_historico"]["metodo"] == "error_historico" and d["error_historico"]["escalas"] == {"unidad": "puntos", "t3": [], "fijas": []}
+    assert d["error_historico"]["cohortes"]["t3"] == [2018, 2019, 2020] and set(d["error_historico"]["alcance"]) == {"universidad_y_facultad", "programa"}
+    asked = {(p[3]) for p in esc.pedidos}
+    assert asked == {True, False}                                     # programs ask with the program scope, the faculty and UCN without it
+    for f in ("P1", "P2"):
+        ucn, prog = d["continuidad"][VP.UCN], d["continuidad"][f]
+        assert prog["generaciones"] == 3 and ucn["lo"] is not None and prog["lo"] is not None
+
+
+def test_a_document_without_scales_publishes_null_ranges_not_sampling_ones():
+    d = documento()
+    for b in ("continuidad", "eliminacion"):
+        assert d[b][VP.UCN]["lo"] is None and d[b][VP.UCN]["hi"] is None
+    assert d["error_historico"]["escalas"] is None
+
+
+def test_the_error_history_travels_in_the_meta_row():
+    assert "error_historico" in MV.META
+    meta = json.loads(next(c for b, f, c in MV.filas(documento()) if b == "meta"))
+    assert "error_historico" in meta

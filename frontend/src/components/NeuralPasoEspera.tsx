@@ -77,7 +77,7 @@ export function PasoSeEspera({ fila, filas, motivoSinProyeccion }: { fila: HistG
     filas: filas.map((f) => [
       f.etiqueta, f.baseTexto, f.aunNo ? "—" : f.base,
       f.aunNo ? textoAunNo(f.aunNo.faltan) : f.observado == null ? "—" : `${pct(f.observado, 1)}${f.observadoN == null ? "" : ` (${entero(f.observadoN)})`}`,
-      f.esperado ? `${pct(f.esperado.lo, 1)} a ${pct(f.esperado.hi, 1)}` : "—", f.esperado ? pct(f.esperado.punto, 1) : "—", f.habitual == null ? TX.sinHabitualCelda : `${pct(f.habitual, 1)}${f.habitualSemestres == null ? "" : llenar(TX.habitualCeldaPunto, { sem: String(f.habitualSemestres) })}`,
+      f.esperado ? (f.esperado.lo == null || f.esperado.hi == null ? TX.sinRango : `${pct(f.esperado.lo, 1)} a ${pct(f.esperado.hi, 1)}`) : "—", f.esperado ? pct(f.esperado.punto, 1) : "—", f.habitual == null ? TX.sinHabitualCelda : `${pct(f.habitual, 1)}${f.habitualSemestres == null ? "" : llenar(TX.habitualCeldaPunto, { sem: String(f.habitualSemestres) })}`,
     ]),
   };
   const aria = `${TX.graficoAria} ${filas.map((f) => [f.etiqueta, f.aunNo ? textoAunNo(f.aunNo.faltan) : null, f.observado != null ? pct(f.observado, 1) : null, textoEsperado(f), f.habitual != null ? `habitual ${pct(f.habitual, 1)}` : null].filter(Boolean).join(", ")).join("; ")}.`;
