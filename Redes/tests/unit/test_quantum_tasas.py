@@ -269,14 +269,20 @@ def test_backtest_inputs_have_the_expected_shape():
     assert [r["anio"] for r in e["observado"]["P1"]] == [2022, 2023, 2024, 2025, 2026]
 
 
-def test_backtest_window_shrinks_at_first_origin():
+def test_backtest_window_is_ten_regular_periods_ending_at_each_origin():
     t3 = _t3_backtest()
-    primero = QT.entradas_backtest(t3, TR_VACIO, TIT_VACIO, MAT_VACIA, "202010")
-    assert primero["ventana"] == ["201510", "202010"] and primero["ventana_corta"] is True
-    segundo = QT.entradas_backtest(t3, TR_VACIO, TIT_VACIO, MAT_VACIA, "202110")
-    assert segundo["ventana"] == ["201610", "202110"] and segundo["ventana_corta"] is False
-    tercero = QT.entradas_backtest(t3, TR_VACIO, TIT_VACIO, MAT_VACIA, "202210")
-    assert tercero["ventana"] == ["201710", "202210"] and primero["causa_hasta"] == "202010" and tercero["causa_hasta"] == "202210"
+    esperado = {"202010": "201520", "202110": "201620", "202210": "201720"}
+    for origen, desde in esperado.items():
+        e = QT.entradas_backtest(t3, TR_VACIO, TIT_VACIO, MAT_VACIA, origen)
+        assert e["ventana"] == [desde, origen] and e["ventana_corta"] is False
+        assert e["causa_hasta"] == min(origen, "202410")
+        periodos = [QT.periodo_de_slot(desde, k) for k in range(1, 11)]
+        assert periodos[-1] == origen                                              # exactly 10 periods, ending at the origin
+
+
+def test_backtest_window_is_clipped_and_flagged_when_history_is_short():
+    assert QT._ventana("202010") == ("201520", False)
+    assert QT._ventana("201910") == ("201510", True)                               # 10 periods would start at 201420
 
 
 def test_backtest_rejects_unknown_origin():

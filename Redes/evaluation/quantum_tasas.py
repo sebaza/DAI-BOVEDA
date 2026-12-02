@@ -29,7 +29,7 @@ MIN_RIESGO = 30                                   # people at risk for a slot to
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 ORIGENES = ("202010", "202110", "202210")         # backtest origins
 PRIMER_PERIODO = "201510"                         # first period with usable history: a backtest rate window never starts earlier
-VENTANA_SEM = 10                                  # semesters (5 years) a backtest rate window reaches back from its origin
+VENTANA_SEM = 10                                  # regular periods (5 years) of a backtest rate window
 FUERA_ALCANCE = "fuera_alcance"                   # destination program outside the T3 population
 _SIN_EVENTO = 10 ** 9                             # ordinal "after everything": a censored episode has no event
 
@@ -318,25 +318,30 @@ def serie(t3: pd.DataFrame, matricula: pd.DataFrame, traslados: pd.DataFrame, de
 
 
 # ------------------------------------------------------------------------------------------------------- backtest
+def _ventana(origen: str) -> Tuple[str, bool]:
+    """Start of the ``VENTANA_SEM`` regular periods ending at ``origen``, clipped at ``PRIMER_PERIODO``, and whether it was clipped."""
+    inicio = _periodo(base_ordinal(origen) - VENTANA_SEM + 1)
+    return max(inicio, PRIMER_PERIODO), inicio < PRIMER_PERIODO
+
+
 def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.DataFrame, matricula: pd.DataFrame, origen: str,
                       auditar: bool = False) -> Dict[str, Any]:
     """Inputs of the backtest at ``origen`` (one of ``ORIGENES``): only information of periods up to ``origen`` enters the rates, the stock,
     the destinations and the graduation lags; what happened after it is returned apart as ``observado`` / ``ingresos_reales``.
 
-    The rate window starts ``VENTANA_SEM`` semesters before ``origen`` (spec: 201510-202010 at the first origin) and ends at it; it is
-    clipped at ``PRIMER_PERIODO`` and flagged ``ventana_corta`` when it reaches that floor (no older history exists); the cause
+    The rate window is the ``VENTANA_SEM`` regular periods ending at ``origen`` (as ``VENTANA`` in production), clipped at
+    ``PRIMER_PERIODO`` and flagged ``ventana_corta`` when clipped; the cause
     window ends at ``min(origen, CAUSA_HASTA)``. ``t3`` needs ``facultad``. ``auditar`` adds ``_auditoria_periodos`` (the periods consumed
     per source), meant for tests."""
     if origen not in ORIGENES:
         raise ValueError(f"origen must be one of {ORIGENES}, got {origen!r}")
-    ventana_ini = _periodo(base_ordinal(origen) - VENTANA_SEM)
-    desde = max(ventana_ini, PRIMER_PERIODO)
+    desde, corta = _ventana(origen)
     causa_hasta = min(origen, CAUSA_HASTA)
     expo, expo_causa = exposicion(t3, desde, origen), exposicion(t3, desde, causa_hasta)
     observado = serie(t3, matricula, traslados, int(origen[:4]) + 1, 2026)
     por_prog = t3.assign(cod_programa=t3["cod_programa"].astype(str)).groupby("cod_programa")
     salida: Dict[str, Any] = {
-        "origen": origen, "ventana": [desde, origen], "ventana_corta": bool(ventana_ini <= PRIMER_PERIODO), "causa_hasta": causa_hasta,
+        "origen": origen, "ventana": [desde, origen], "ventana_corta": corta, "causa_hasta": causa_hasta,
         "tasas": tasas(expo, expo_causa), "stock": stock_inicial(t3, origen),
         "destinos": destinos(traslados, desde, origen, por_prog.groups.keys()), "titulacion": titulacion(t3, titulos, hasta=origen),
         "facultad": por_prog["facultad"].first().to_dict(),
