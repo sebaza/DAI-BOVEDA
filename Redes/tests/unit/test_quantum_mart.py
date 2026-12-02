@@ -149,3 +149,88 @@ def test_official_enrollment_only_for_programs_with_their_own_figure():
     assert oficial_de(sies, "8453") == [{"anio": 2016, "matricula_oficial": 19}, {"anio": 2017, "matricula_oficial": 23}]
     assert oficial_de(sies, "Ingeniería") == [] and oficial_de(sies, "9999") == [] and oficial_de(None, "8453") == []
     assert oficial_ucn(sies) == {2016: 10407}
+
+
+# ---------------------------------------------------------------------------------------------- document assembly
+def _entradas():
+    import pandas as pd
+
+    from pipelines.marts.rules import base_ordinal
+
+    corte = base_ordinal("202610")
+    filas, traslados = [], []
+    for anio in range(2015, 2026):
+        for i in range(6):
+            adm = f"{anio}10"
+            hasta = corte - base_ordinal(adm) + 1
+            causa, tiempo = (2, min(3, hasta)) if i % 3 == 0 else (1, 10) if i % 3 == 1 and hasta >= 10 else (0, hasta)
+            filas.append({"persona_key": f"p{anio}{i}", "episodio_id": anio * 10 + i, "episodio_especialidad_id": None, "cod_programa": "100",
+                          "programa": "ICI", "sede": 1, "cohorte_anio": anio, "periodo_admision": adm, "tiempo": tiempo, "causa": causa,
+                          "seguimiento_max": hasta, "duracion_nominal_sem": 10, "tiempo_titulacion": None, "ultimo_e": False,
+                          "ultimo_causal": None, "cambio_programa": False, "reingreso": False, "matriculado_siguiente": True,
+                          "matriculado_actual": causa == 0 and i != 2, "facultad": "Ingeniería"})
+    t3 = pd.DataFrame(filas)
+    t3.loc[t3["episodio_id"] == 20180, "cambio_programa"] = True
+    traslados = pd.DataFrame([{"origen_episodio_id": 20180, "destino_episodio_id": 99, "cod_programa_origen": "100", "cod_programa_destino": "200",
+                               "primer_periodo_destino": "201810", "cuenta_abandono": True}])
+    titulos = pd.DataFrame({"persona_key": ["p20161"], "codigo_carrera": ["100"], "episodio_id": [20161.0], "fecha_titulacion": ["2021-03-01"]})
+    matricula = pd.DataFrame({"anio": [2020], "sem": ["10"], "cod_programa": ["100"], "persona_key": ["p20190"]})
+    dic = pd.DataFrame({"nombre_programa": ["ICI"], "facultad_nombre": ["Ingeniería"], "sede": ["2"]}, index=["100"])
+    return {"t3": t3, "traslados": traslados, "titulos": titulos, "matricula": matricula, "programas": dic}
+
+
+def test_document_assembly_has_the_briefed_shape():
+    from evaluation import quantum_tasas as QT
+    from evaluation.quantum_documento import construir_con
+
+    doc = construir_con(_entradas(), None)
+    assert {"version_datos", "corte", "ventana", "causa_hasta", "m", "min_riesgo", "huella", "definiciones", "supuestos"} <= set(doc["meta"])
+    assert doc["meta"]["huella"] == MQ.huella(doc["programas"]) and MQ.claves_de_persona(doc) == []
+    (p,) = doc["programas"]
+    assert p["nombre"] == "ICI · Coquimbo" and p["facultad"] == "Ingeniería" and p["oficial"] == []
+    assert {"cod_programa", "nombre", "facultad", "sede", "duracion_nominal_sem", "tasas", "stock_inicial", "interrupcion_pct", "ingresos_base",
+            "destinos", "titulacion", "serie", "oficial"} <= set(p)
+    assert [o["origen"] for o in doc["backtest"]["origenes"]] == list(QT.ORIGENES)
+    for o in doc["backtest"]["origenes"]:
+        assert {"origen", "ventana_corta", "programas", "ingresos_reales", "observado"} <= set(o)
+        assert {"tasas", "stock_inicial", "destinos", "titulacion", "facultad", "duracion_nominal_sem"} <= set(o["programas"]["100"])
+    json.loads(MQ.a_json(doc))
+
+
+def test_observed_exits_are_the_sum_of_the_exit_classes():
+    from evaluation.quantum_documento import construir_con
+    from evaluation import quantum_tasas as QT
+
+    e = _entradas()
+    doc = construir_con(e, None)
+    brutos = QT.entradas_backtest(e["t3"], e["traslados"], e["titulos"], e["matricula"], "202010")["observado"]["100"]
+    vistos = {r["anio"]: r for r in doc["backtest"]["origenes"][0]["observado"]["100"]}
+    assert vistos and all(vistos[r["anio"]]["salidas"] == r["cambio_programa"] + r["eliminacion"] + r["dejo_ucn"] for r in brutos)
+    assert any(r["salidas"] > 0 for r in vistos.values())
+
+
+def test_a_person_key_in_the_assembled_document_is_refused(monkeypatch):
+    from evaluation import quantum_documento as D
+
+    monkeypatch.setattr(D, "DEFINICIONES", [{"persona_key": "x"}])
+    with pytest.raises(ValueError, match="persona_key"):
+        D.construir_con(_entradas(), None)
+
+
+def test_transfer_after_the_cut_is_not_a_program_change():
+    import pandas as pd
+
+    from evaluation.quantum_documento import acotar_cambio_programa
+
+    t3 = pd.DataFrame({"episodio_id": [1, 2, 3], "episodio_especialidad_id": [None, None, 30.0], "cambio_programa": [True, True, True]})
+    # episode 2 transferred in 202620: that row is outside the bounded frame, so its flag must go
+    traslados = pd.DataFrame({"origen_episodio_id": [1, 30], "cuenta_abandono": [True, True]})
+    assert acotar_cambio_programa(t3, traslados)["cambio_programa"].tolist() == [True, False, True]
+    assert acotar_cambio_programa(t3, traslados.iloc[0:0])["cambio_programa"].tolist() == [False, False, False]
+
+
+def test_derived_t3_query_carries_the_person_key_and_the_cut_bound():
+    from evaluation import quantum_documento as D
+    from evaluation import vista_historica as VH
+
+    assert "s.persona_key" in D.Q_T3 and "s.periodo_admision <= %s" in D.Q_T3 and D.Q_T3.count("%s") == VH.Q_T3.count("%s") + 1

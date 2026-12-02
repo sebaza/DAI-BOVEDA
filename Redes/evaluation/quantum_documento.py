@@ -79,6 +79,14 @@ def oficial_ucn(doc: Optional[Mapping[str, Any]]) -> Dict[int, int]:
     return {int(a): int(v["denominador"]) for a, v in anios.items() if v.get("denominador") is not None}
 
 
+def acotar_cambio_programa(t3: pd.DataFrame, traslados: pd.DataFrame) -> pd.DataFrame:
+    """``t3`` with ``cambio_programa`` checked against the (already bounded) ``traslados``: true only when the origin episode, or its specialty
+    episode, has a ``cuenta_abandono`` transfer in that frame (the flag of ``Q_T3`` also sees transfers after ``CORTE``)."""
+    origenes = set(traslados.loc[traslados["cuenta_abandono"].astype(bool), "origen_episodio_id"]) if len(traslados) else set()
+    esp = t3["episodio_especialidad_id"] if "episodio_especialidad_id" in t3 else pd.Series(None, index=t3.index, dtype=object)
+    return t3.assign(cambio_programa=t3["episodio_id"].isin(origenes) | esp.isin(origenes))
+
+
 def _entero(v: Any) -> Optional[int]:
     return None if v is None or pd.isna(v) else int(v)
 
@@ -92,8 +100,9 @@ def cargar_entradas(conn) -> Dict[str, Any]:
     t3["cod_programa"] = t3["cod_programa"].astype(str)
     for col in ("cambio_programa", "reingreso", "matriculado_actual"):
         t3[col] = t3[col].astype(bool)
-    return {"programas": programas, "t3": VH.con_eliminado_academico(t3),
-            "traslados": VH._leer(conn, Q_TRASLADOS, (QT.CORTE,)),
+    traslados = VH._leer(conn, Q_TRASLADOS, (QT.CORTE,))
+    return {"programas": programas, "t3": VH.con_eliminado_academico(acotar_cambio_programa(t3, traslados)),
+            "traslados": traslados,
             "titulos": VH._leer(conn, Q_TITULOS, (FECHA_LIMITE,)),
             "matricula": VH._leer(conn, VH.Q_MATRICULA, (ANIO_DESDE, ANIO_HASTA, QT.CORTE))}
 
@@ -138,14 +147,19 @@ def construir_con(entradas: Mapping[str, Any], oficial: Optional[Mapping[str, An
     meta = {"version_datos": version_datos(ahora), "corte": QT.CORTE, "ventana": list(QT.VENTANA), "causa_hasta": QT.CAUSA_HASTA,
             "m": QT.M_CONTRACCION, "min_riesgo": QT.MIN_RIESGO, "huella": MQ.huella(programas),
             "definiciones": DEFINICIONES, "supuestos": SUPUESTOS}
-    return {"meta": meta, "programas": programas, "backtest": {"origenes": origenes}}
+    doc = {"meta": meta, "programas": programas, "backtest": {"origenes": origenes}}
+    prohibidas = sorted(set(MQ.claves_de_persona(doc)))
+    if prohibidas:
+        raise ValueError(f"the document holds person-level keys: {', '.join(prohibidas)}")
+    return doc
 
 
-def construir(conn, artefactos: Path) -> Dict[str, Any]:
-    """Document of the dev database; the official enrollment comes from ``artefactos/oficial_sies.json`` when present."""
+def construir(conn, artefactos: Path, entradas: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+    """Document of the dev database; the official enrollment comes from ``artefactos/oficial_sies.json`` when present. ``entradas`` (the
+    result of ``cargar_entradas``) can be passed when the caller needs the frames too."""
     from evaluation.vista_oficial import cargar_oficial
 
-    return construir_con(cargar_entradas(conn), cargar_oficial(artefactos))
+    return construir_con(entradas if entradas is not None else cargar_entradas(conn), cargar_oficial(artefactos))
 
 
 # ------------------------------------------------------------------------------------------------------ report
@@ -182,10 +196,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         oficial = cargar_oficial(args.artefactos)
         with dev_connection() as conn:
             entradas = cargar_entradas(conn)
-        doc = construir_con(entradas, oficial)
-        prohibidas = sorted(set(MQ.claves_de_persona(doc)))
-        if prohibidas:
-            raise ValueError(f"the document holds person-level keys: {', '.join(prohibidas)}")
+            doc = construir(conn, args.artefactos, entradas)
         texto = MQ.a_json(doc)
         args.artefactos.mkdir(parents=True, exist_ok=True)
         (args.artefactos / "quantum_tasas.json").write_text(texto, encoding="utf-8")
