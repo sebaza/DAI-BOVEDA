@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Banda, FilaCohorte, Flujo, PuntoHistorico, Serie } from "../quantum";
-import { opcionCohortes, opcionMatricula, opcionSankey } from "../quantumGraficos";
+import { opcionCohortes, opcionMatricula, opcionSankey, previoDerivado } from "../quantumGraficos";
+import { QUANTUM_TEXTOS } from "../quantumTextos";
 
 const banda = (e: number, d = 10): Banda => ({ esperado: e, p5: e - d, p50: e, p95: e + d, extrapolado: false });
 const bandas = (xs: number[]) => xs.map((x) => banda(x));
@@ -48,27 +49,55 @@ describe("opcionMatricula", () => {
 
 const cerca = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
 
+type Op = { inconsistente: boolean; series: { type: string; data: { name: string }[]; links: { source: string; target: string; value: number }[] }[] };
+
 describe("opcionSankey", () => {
   const flujo: Flujo = { anio: 2027, ingresos: 300, traslados_entrantes: 40, egresos: 120, cambio_programa: 30, eliminacion: 50, dejo_ucn: 20, siguen: 1000 };
-  const op = opcionSankey(flujo) as { series: { type: string; data: { name: string }[]; links: { source: string; target: string; value: number }[] }[] };
+  const op = opcionSankey(flujo) as Op;
   const { links, data } = op.series[0];
+  const valor = (s: string, t: string) => links.find((l) => l.source === s && l.target === t)?.value;
 
   it("is a sankey series", () => assert.equal(op.series[0].type, "sankey"));
-  it("sankey nodes conserve: inflow equals sum of outflows", () => {
+  it("every link is a served Flujo field (or the derived prior stock), through a hub node", () => {
     const names = new Set(data.map((n) => n.name));
-    for (const l of links) { assert.ok(names.has(l.source), l.source); assert.ok(names.has(l.target), l.target); }
-    const salida = (n: string) => links.filter((l) => l.source === n).reduce((s, l) => s + l.value, 0);
-    const entrada = (n: string) => links.filter((l) => l.target === n).reduce((s, l) => s + l.value, 0);
-    const origenes = ["previo", "ingresos", "traslados"];
-    const destinos = ["egresos", "cambio_programa", "eliminacion", "dejo_ucn", "siguen"];
-    cerca(origenes.reduce((s, n) => s + salida(n), 0), destinos.reduce((s, n) => s + entrada(n), 0));
-    for (const n of origenes) cerca(salida(n), { previo: 880, ingresos: 300, traslados: 40 }[n] as number);
-    for (const n of destinos) cerca(entrada(n), { egresos: 120, cambio_programa: 30, eliminacion: 50, dejo_ucn: 20, siguen: 1000 }[n] as number);
-    // Prior stock (880) = exits + remaining - entries, derived because the Flujo does not carry it.
+    for (const l of links) { assert.ok(names.has(l.source) && names.has(l.target)); assert.ok(l.source === "matricula" || l.target === "matricula", "link must touch the hub"); }
+    assert.equal(links.length, 8);
+    assert.equal(valor("ingresos", "matricula"), flujo.ingresos);
+    assert.equal(valor("traslados", "matricula"), flujo.traslados_entrantes);
+    assert.equal(valor("previo", "matricula"), 880);
+    assert.equal(valor("matricula", "egresos"), flujo.egresos);
+    assert.equal(valor("matricula", "cambio_programa"), flujo.cambio_programa);
+    assert.equal(valor("matricula", "eliminacion"), flujo.eliminacion);
+    assert.equal(valor("matricula", "dejo_ucn"), flujo.dejo_ucn);
+    assert.equal(valor("matricula", "siguen"), flujo.siguen);
+  });
+  it("sankey nodes conserve: hub inflow equals hub outflow", () => {
+    const entra = links.filter((l) => l.target === "matricula").reduce((s, l) => s + l.value, 0);
+    const sale = links.filter((l) => l.source === "matricula").reduce((s, l) => s + l.value, 0);
+    cerca(entra, sale);
+    assert.equal(op.inconsistente, false);
   });
   it("skips zero-valued links", () => {
-    const o = opcionSankey({ ...flujo, traslados_entrantes: 0, dejo_ucn: 0 }) as typeof op;
+    const o = opcionSankey({ ...flujo, traslados_entrantes: 0, dejo_ucn: 0 }) as Op;
     assert.ok(o.series[0].links.every((l) => l.value > 0));
+  });
+  it("flags a clamped prior stock instead of conserving silently", () => {
+    // siguen was clipped at 0: prior = 10 + 0 - 300 - 40 < 0 is not recoverable.
+    const recortado: Flujo = { ...flujo, egresos: 5, cambio_programa: 5, eliminacion: 0, dejo_ucn: 0, siguen: 0 };
+    assert.deepEqual(previoDerivado(recortado), { valor: 0, inconsistente: true });
+    const o = opcionSankey(recortado) as Op;
+    assert.equal(o.inconsistente, true);
+    const entra = o.series[0].links.filter((l) => l.target === "matricula").reduce((s, l) => s + l.value, 0);
+    const sale = o.series[0].links.filter((l) => l.source === "matricula").reduce((s, l) => s + l.value, 0);
+    assert.notEqual(entra, sale);
+  });
+  it("labels the prior stock as estimated and explains it in the tooltip", () => {
+    const nodo = (op.series[0].data as unknown as { name: string; label: { formatter: string } }[]).find((n) => n.name === "previo");
+    assert.match(nodo?.label.formatter ?? "", /estimada/);
+    const tip = (opcionSankey(flujo) as unknown as { tooltip: { formatter: (p: unknown) => string } }).tooltip.formatter({ dataType: "node", data: { name: "previo" } });
+    assert.ok(tip.includes(QUANTUM_TEXTOS.sankey.previoEstimado));
+    const tipR = (opcionSankey({ ...flujo, siguen: 0, egresos: 0, cambio_programa: 0, eliminacion: 0, dejo_ucn: 0 }) as unknown as { tooltip: { formatter: (p: unknown) => string } }).tooltip.formatter({ dataType: "node", data: { name: "previo" } });
+    assert.ok(tipR.includes(QUANTUM_TEXTOS.sankey.previoRecortado));
   });
 });
 
