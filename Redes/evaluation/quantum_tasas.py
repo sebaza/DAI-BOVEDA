@@ -326,8 +326,8 @@ def serie(t3: pd.DataFrame, matricula: pd.DataFrame, traslados: pd.DataFrame, de
 def censurar_en(t3: pd.DataFrame, traslados: pd.DataFrame, origen: str) -> pd.DataFrame:
     """``t3`` as it was knowable at ``origen``: episodes admitted after it are dropped; an egress (``causa == 1``) counts only when its period is
     <= ``origen``; a definitive exit (``causa == 2``) only when its period is <= ``origen`` minus ``AUSENCIA_PERIODOS`` regular periods (earlier
-    than that a person is merely absent); every other episode is censored at ``origen`` (``causa = 0``, ``tiempo`` capped at the slot of
-    ``origen``), so it stays open in the stock, as an interruption does in production. A known exit keeps ``cambio_programa`` only if its
+    than that a person is merely absent); every other episode is censored at ``origen`` (``causa = 0``, ``tiempo`` = the slot of
+    ``origen``, whatever the slot of the unknowable event), so it stays open in the stock, as an interruption does in production. A known exit keeps ``cambio_programa`` only if its
     ``cuenta_abandono`` transfer (matched by ``origen_episodio_id``) has ``primer_periodo_destino <= origen``; otherwise it is classified by its
     own state (``eliminado`` academic E, else ``dejo_ucn``). Without a matching transfer row the flag is kept as it came."""
     o = base_ordinal(origen)
@@ -338,7 +338,7 @@ def censurar_en(t3: pd.DataFrame, traslados: pd.DataFrame, origen: str) -> pd.Da
     fin = base + tiempo - 1
     conocido = ((d["causa"] == 1) & (fin <= o)) | ((d["causa"] == 2) & (fin <= o - AUSENCIA_PERIODOS))
     d["causa"] = d["causa"].where(conocido, 0)
-    d["tiempo"] = tiempo.where(conocido, np.minimum(tiempo, o - base + 1))
+    d["tiempo"] = tiempo.where(conocido, o - base + 1)
     if len(traslados) and "cambio_programa" in d and "episodio_id" in d:
         fecha = traslados[traslados["cuenta_abandono"].astype(bool)].groupby("origen_episodio_id")["primer_periodo_destino"].min()
         posterior = d["cambio_programa"].astype(bool) & d["episodio_id"].map(fecha).gt(origen).fillna(False).astype(bool)

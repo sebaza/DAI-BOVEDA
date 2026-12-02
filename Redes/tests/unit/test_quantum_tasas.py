@@ -298,7 +298,7 @@ def test_origins_constant():
 def test_recensor_keeps_known_exits_and_censors_the_rest_at_the_origin():
     # origin 202110 = slot 5 of a 201910 admission: an exit is known when its period <= 202010 (slot 3), an egress when <= 202110 (slot 5)
     t3 = _t3(_e2(1, "201910", 3, 2),      # exit at 202010 (slot 3): known
-             _e2(2, "201910", 4, 2),      # exit at 202020: not yet knowable (absence rule) -> censored at its last slot (4)
+             _e2(2, "201910", 4, 2),      # exit at 202020: not yet knowable (absence rule) -> censored at the origin (slot 5)
              _e2(3, "201910", 7, 2),      # exit after the origin -> censored
              _e2(4, "201910", 5, 1),      # egress at 202110: known
              _e2(5, "201910", 7, 1),      # egress after the origin -> censored
@@ -306,7 +306,7 @@ def test_recensor_keeps_known_exits_and_censors_the_rest_at_the_origin():
              _e2(7, "202120", 1, 0))      # admitted after the origin -> dropped
     c = QT.censurar_en(t3, TR_VACIO, "202110").set_index("episodio_id")
     assert c["causa"].to_dict() == {1: 2, 2: 0, 3: 0, 4: 1, 5: 0, 6: 0}
-    assert c["tiempo"].to_dict() == {1: 3, 2: 4, 3: 5, 4: 5, 5: 5, 6: 5}
+    assert c["tiempo"].to_dict() == {1: 3, 2: 5, 3: 5, 4: 5, 5: 5, 6: 5}
 
 
 def test_recensor_transfer_after_the_origin_is_not_a_transfer():
@@ -337,12 +337,15 @@ def _manipular_despues_de(t3, origen):
 
 
 def test_backtest_inputs_are_invariant_to_what_happens_after_the_origin():
-    t3 = _t3_backtest()
-    tr = pd.DataFrame([_tr(1, 901, "P1", "P2", "201910"), _tr(2, 902, "P1", "P3", "202220")])
+    # O = 202110 is slot 4 of a 201920 admission: 801 exits at O-1 (slot 3, not knowable); 802 exits at O-2 (slot 2, known) but its transfer starts after O
+    t3 = pd.concat([_t3_backtest(), _t3(_e2(801, "201920", 3, 2), _e2(802, "201920", 2, 2, cambio=True))], ignore_index=True)
+    tr = pd.DataFrame([_tr(1, 901, "P1", "P2", "201910"), _tr(2, 902, "P1", "P3", "202220"), _tr(802, 903, "P1", "P2", "202120")])
     tit = pd.DataFrame([{"persona_key": "p2", "codigo_carrera": "P1", "fecha_titulacion": "2019-05-01", "episodio_id": 2},
                         {"persona_key": "p6", "codigo_carrera": "P1", "fecha_titulacion": "2022-05-01", "episodio_id": 6}])
     t3b = _manipular_despues_de(t3, "202110")
-    tr_b = pd.concat([tr, pd.DataFrame([_tr(i, 950 + i, "P1", "P4", "202120") for i in range(10, 14)])], ignore_index=True)
+    t3b.loc[t3b["episodio_id"] == 802, "cambio_programa"] = False                  # the transfer (after O) never happened
+    tr_b = pd.concat([tr[tr["origen_episodio_id"] != 802], pd.DataFrame([_tr(i, 950 + i, "P1", "P4", "202120") for i in range(10, 14)])],
+                     ignore_index=True)
     a = QT.entradas_backtest(t3, tr, tit, MAT_VACIA, "202110")
     b = QT.entradas_backtest(t3b, tr_b, tit, MAT_VACIA, "202110")
     assert a["tasas"] and a["stock"] and a["destinos"]
