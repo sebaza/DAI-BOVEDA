@@ -1,0 +1,59 @@
+// Tests of the view logic of DAI Quantum: timeline, avisos placement and data-table rows.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { Banda, PuntoHistorico, ResultadoEjecucion, Serie } from "../quantum";
+import { anioVigente, filasTablaMatricula, intervaloMs, moverAnio, rangoFirmado, repartirAvisos } from "../quantumVista";
+
+describe("línea de tiempo", () => {
+  const anios = [2026, 2027, 2028, 2029];
+  it("moves one computed year at a time and stops at the ends", () => {
+    assert.equal(moverAnio(anios, 2027, 1), 2028);
+    assert.equal(moverAnio(anios, 2027, -1), 2026);
+    assert.equal(moverAnio(anios, 2029, 1), 2029);
+    assert.equal(moverAnio(anios, 2026, -1), 2026);
+  });
+  it("never lands on a year that was not computed", () => {
+    assert.equal(moverAnio(anios, 2040, 1), 2029);
+    assert.equal(anioVigente(anios, 2040), 2029);
+    assert.equal(anioVigente(anios, 2028), 2028);
+    assert.equal(anioVigente([], 2028), null);
+  });
+  it("plays faster at higher speed", () => {
+    assert.ok(intervaloMs(2) < intervaloMs(1) && intervaloMs(1) < intervaloMs(0.5));
+  });
+});
+
+describe("avisos", () => {
+  it("sends saturated levers to the levers and titulación to its figure", () => {
+    const r = repartirAvisos({ avisos: ["matricula_no_oficial", "titulacion_no_medible", "saturada:C1", "supuesto_efecto"], aviso_validacion: false });
+    assert.deepEqual(r.saturadas, ["saturada:C1"]);
+    assert.equal(r.titulacionNoMedible, true);
+    assert.deepEqual(r.generales, ["matricula_no_oficial", "supuesto_efecto"]);
+  });
+  it("adds the validation warning from its flag once", () => {
+    assert.deepEqual(repartirAvisos({ avisos: [], aviso_validacion: true }).generales, ["aviso_validacion"]);
+    assert.deepEqual(repartirAvisos({ avisos: ["aviso_validacion"], aviso_validacion: true }).generales, ["aviso_validacion"]);
+  });
+});
+
+const banda = (e: number, d = 10): Banda => ({ esperado: e, p5: e - d, p50: e, p95: e + d, extrapolado: false });
+const serie = (xs: number[]): Serie => {
+  const ceros = xs.map(() => banda(0));
+  return { matricula_activa: xs.map((x) => banda(x)), ingresos: ceros, traslados_entrantes: ceros, egresos: ceros, titulados: null, cambio_programa: ceros, eliminacion: ceros, dejo_ucn: ceros };
+};
+const hist = (anio: number, m: number | null): PuntoHistorico => ({ anio, matricula_activa: m, ingresos: null, traslados_entrantes: null, egresos: null, titulados: null, cambio_programa: null, eliminacion: null, dejo_ucn: null });
+
+describe("tabla de matrícula", () => {
+  const r = { anios: [2026, 2027], base: serie([1000, 1010]), escenario: serie([1000, 1060]), diferencia: serie([0, 50]) } as unknown as ResultadoEjecucion;
+  it("has one row per year, history and projection, in text", () => {
+    const filas = filasTablaMatricula([hist(2025, 990), hist(2026, 1000)], r);
+    assert.deepEqual(filas.map((f) => f[0]), ["2025", "2026", "2027"]);
+    assert.deepEqual(filas[0], ["2025", "990", "—", "—", "—", "—"]);
+    assert.deepEqual(filas[2], ["2027", "—", "1.010", "1.060", "1.050 a 1.070", "+50"]);
+  });
+  it("formats a signed range", () => {
+    assert.equal(rangoFirmado(250, 580), "[+250 … +580]");
+    assert.equal(rangoFirmado(-20, 30), "[−20 … +30]");
+  });
+});

@@ -1,0 +1,62 @@
+// Lógica pura de la vista de DAI Quantum: línea de tiempo, reparto de avisos y filas de las tablas de datos. Sin React ni DOM.
+import type { PuntoHistorico, ResultadoEjecucion } from "./quantum";
+import { formatoCifra, formatoDiferencia } from "./quantum";
+import { QUANTUM_TEXTOS } from "./quantumTextos";
+
+// ---- Línea de tiempo: solo se mueve entre años ya calculados ----
+export const VELOCIDADES = [0.5, 1, 2] as const;
+export type Velocidad = (typeof VELOCIDADES)[number];
+const PASO_BASE_MS = 1500;
+export const intervaloMs = (v: number): number => Math.round(PASO_BASE_MS / v);
+
+/** El mismo año si sigue entre los calculados; si no, el último. `null` sin años. */
+export function anioVigente(anios: readonly number[], actual: number | null): number | null {
+  if (anios.length === 0) return null;
+  return actual !== null && anios.includes(actual) ? actual : anios[anios.length - 1];
+}
+
+/** Año contiguo calculado (`paso` ±1); en los extremos se queda donde está. */
+export function moverAnio(anios: readonly number[], actual: number, paso: -1 | 1): number {
+  const i = anios.indexOf(actual);
+  if (i < 0) return anioVigente(anios, null) ?? actual;
+  return anios[Math.min(Math.max(i + paso, 0), anios.length - 1)];
+}
+
+// ---- Avisos junto a la cifra que califican ----
+export interface AvisosRepartidos {
+  /** `saturada:<cod>`: califican las palancas. */
+  saturadas: string[];
+  /** La titulación no se mide: el aviso va junto a la cifra de titulados. */
+  titulacionNoMedible: boolean;
+  /** El resto va junto al gráfico y al impacto. */
+  generales: string[];
+}
+
+export function repartirAvisos(r: Pick<ResultadoEjecucion, "avisos" | "aviso_validacion">): AvisosRepartidos {
+  const saturadas = r.avisos.filter((a) => a.startsWith("saturada:"));
+  const generales = r.avisos.filter((a) => !a.startsWith("saturada:") && a !== "titulacion_no_medible");
+  if (r.aviso_validacion && !generales.includes("aviso_validacion")) generales.push("aviso_validacion");
+  return { saturadas, titulacionNoMedible: r.avisos.includes("titulacion_no_medible"), generales };
+}
+
+// ---- Tabla de datos del gráfico de matrícula ----
+const firmado = (n: number): string => formatoDiferencia(n, null);
+
+/** Una fila por año (histórico y proyectado): lo mismo que dibuja el gráfico, en texto. */
+export function filasTablaMatricula(historico: readonly PuntoHistorico[], r: ResultadoEjecucion): string[][] {
+  const T = QUANTUM_TEXTOS.flujos.sinDato;
+  const hist = new Map(historico.map((h) => [h.anio, h.matricula_activa]));
+  const anios = [...new Set([...historico.map((h) => h.anio), ...r.anios])].sort((a, b) => a - b);
+  return anios.map((anio) => {
+    const i = r.anios.indexOf(anio);
+    const h = hist.get(anio);
+    const historicoTxt = h == null ? T : formatoCifra(h);
+    if (i < 0) return [String(anio), historicoTxt, T, T, T, T];
+    const e = r.escenario.matricula_activa[i];
+    const d = r.diferencia.matricula_activa[i];
+    return [String(anio), historicoTxt, formatoCifra(r.base.matricula_activa[i].esperado), formatoCifra(e.esperado), `${formatoCifra(e.p5)} a ${formatoCifra(e.p95)}`, firmado(d.esperado)];
+  });
+}
+
+/** Cifra firmada con su rango, p. ej. «[+250 … +580]». */
+export const rangoFirmado = (p5: number, p95: number): string => `[${firmado(p5)} … ${firmado(p95)}]`;

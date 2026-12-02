@@ -1,0 +1,97 @@
+"use client";
+
+// Barra de alcance y escenario de DAI Quantum: alcance, horizonte, escenario guardado a comparar con la base y guardar/duplicar/exportar.
+// Presentacional: el estado y las llamadas a la API viven en SimuladorQuantum.
+import { useId, useMemo } from "react";
+
+import type { CatalogoPrograma, EscenarioGuardado, FormatoExportacion, TipoAlcance } from "../lib/quantum";
+import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
+import { BOTON, CARD, ETIQUETA_CAMPO, INPUT, SELECT } from "./NeuralUI";
+
+const TX = QUANTUM_TEXTOS.filtros;
+const TIPOS: TipoAlcance[] = ["ucn", "sede", "facultad", "carreras"];
+
+/** Valores que se pueden elegir para un tipo de alcance, ya ordenados («valor» es el que viaja a la API). */
+function opcionesDe(tipo: TipoAlcance, catalogo: readonly CatalogoPrograma[]): { valor: string; etiqueta: string }[] {
+  if (tipo === "ucn") return [];
+  const unicos = (campo: "sede" | "facultad") => [...new Set(catalogo.map((p) => p[campo]).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b, "es"));
+  if (tipo === "sede" || tipo === "facultad") return unicos(tipo).map((v) => ({ valor: v, etiqueta: v }));
+  return catalogo.map((p) => ({ valor: p.cod_programa, etiqueta: p.nombre ?? p.cod_programa })).sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, "es"));
+}
+
+export interface PropsEscenarios {
+  catalogo: readonly CatalogoPrograma[];
+  alcance: { tipo: TipoAlcance; valor: string };
+  onAlcance: (a: { tipo: TipoAlcance; valor: string }) => void;
+  horizonte: number;
+  horizontes: readonly number[];
+  onHorizonte: (h: number) => void;
+  nombre: string;
+  onNombre: (n: string) => void;
+  guardados: readonly EscenarioGuardado[];
+  /** Id del escenario guardado que se compara con la base; vacío: el escenario en edición. */
+  seleccionId: string;
+  onSeleccion: (id: string) => void;
+  sucio: boolean;
+  ocupado: boolean;
+  onGuardar: () => void;
+  onDuplicar: () => void;
+  onExportar: (f: FormatoExportacion) => void;
+}
+
+export function QuantumEscenarios(p: PropsEscenarios) {
+  const id = useId();
+  const valores = useMemo(() => opcionesDe(p.alcance.tipo, p.catalogo), [p.alcance.tipo, p.catalogo]);
+  const hayGuardado = p.seleccionId !== "";
+  const puedeGuardar = !p.ocupado && p.nombre.trim() !== "" && (!hayGuardado || p.sucio);
+  const puedeUsarGuardado = !p.ocupado && hayGuardado && !p.sucio;
+  const ayuda = p.nombre.trim() === "" ? TX.guardarSinNombre : !hayGuardado ? TX.sinGuardar : p.sucio ? `${TX.cambiosSinGuardar} ${TX.sinGuardar}` : "";
+  return (
+    <section className={`${CARD} space-y-3`} aria-label={TX.etiqueta}>
+      <div className="flex flex-wrap items-end gap-3">
+        <div>
+          <label htmlFor={`${id}-tipo`} className={ETIQUETA_CAMPO}>{TX.alcance}</label>
+          <select id={`${id}-tipo`} className={SELECT} value={p.alcance.tipo} onChange={(e) => p.onAlcance({ tipo: e.target.value as TipoAlcance, valor: "" })}>
+            {TIPOS.map((t) => <option key={t} value={t}>{TX.tipos[t]}</option>)}
+          </select>
+        </div>
+        {p.alcance.tipo === "ucn" ? null : (
+          <div className="min-w-48 max-w-xs flex-1">
+            <label htmlFor={`${id}-valor`} className={ETIQUETA_CAMPO}>{TX.tipos[p.alcance.tipo]}</label>
+            <select id={`${id}-valor`} className={SELECT} value={p.alcance.valor} onChange={(e) => p.onAlcance({ tipo: p.alcance.tipo, valor: e.target.value })}>
+              <option value="">{TX.elegir}</option>
+              {valores.map((v) => <option key={v.valor} value={v.valor}>{v.etiqueta}</option>)}
+            </select>
+          </div>
+        )}
+        <div>
+          <label htmlFor={`${id}-hor`} className={ETIQUETA_CAMPO}>{TX.horizonte}</label>
+          <select id={`${id}-hor`} className={SELECT} value={p.horizonte} onChange={(e) => p.onHorizonte(Number(e.target.value))}>
+            {p.horizontes.map((h) => <option key={h} value={h}>{h === 1 ? TX.unAnio : TX.anios.replace("{n}", String(h))}</option>)}
+          </select>
+        </div>
+        <div className="min-w-48 max-w-xs flex-1">
+          <label htmlFor={`${id}-esc`} className={ETIQUETA_CAMPO}>{TX.escenario}</label>
+          <select id={`${id}-esc`} className={SELECT} value={p.seleccionId} onChange={(e) => p.onSeleccion(e.target.value)}>
+            <option value="">{TX.enEdicion}</option>
+            {p.guardados.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-48 max-w-sm flex-1">
+          <label htmlFor={`${id}-nombre`} className={ETIQUETA_CAMPO}>{TX.nombre}</label>
+          <input id={`${id}-nombre`} className={INPUT} type="text" maxLength={120} value={p.nombre} onChange={(e) => p.onNombre(e.target.value)} />
+        </div>
+        <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeGuardar} onClick={p.onGuardar} aria-describedby={`${id}-ayuda`}>{TX.guardar}</button>
+        <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeUsarGuardado} onClick={p.onDuplicar}>{TX.duplicar}</button>
+        <fieldset className="flex items-center gap-2 border-0 p-0" disabled={!puedeUsarGuardado} aria-label={TX.exportar}>
+          <span className="text-sm font-semibold text-[var(--portal-fg)]" aria-hidden="true">{TX.exportar}</span>
+          <button type="button" className={`${BOTON} min-h-11`} onClick={() => p.onExportar("csv")}>{TX.exportarCsv}</button>
+          <button type="button" className={`${BOTON} min-h-11`} onClick={() => p.onExportar("json")}>{TX.exportarJson}</button>
+        </fieldset>
+      </div>
+      <p id={`${id}-ayuda`} className="min-h-5 text-sm text-[var(--portal-muted)]" aria-live="polite">{ayuda}</p>
+    </section>
+  );
+}

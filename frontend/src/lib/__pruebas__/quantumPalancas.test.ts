@@ -1,0 +1,121 @@
+// Tests of the lever form logic of DAI Quantum (pure functions).
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { CatalogoPrograma, PalancaDescriptor } from "../quantum";
+import {
+  aniosProyectados, ajustarAnio, alcanceDe, codigosDelAlcance, construirEscenario, desdeEscenario, estadosIniciales, huellaCalculo, huellaCompleta,
+  palancasDelError, pasosComunes, valorNumerico,
+} from "../quantumPalancas";
+
+const desc = (tipo: string, unidades: string[]): PalancaDescriptor => ({ tipo, unidades, minimo: null, maximo: null, supuesto_efecto: false, pasos: null });
+const DESCRIPTORES = [
+  desc("matricula_nueva", ["absoluto", "porcentaje"]), desc("vacantes", ["personas"]), desc("retencion_primer_anio", ["pp"]),
+  desc("salida_posterior", ["porcentaje"]), desc("egreso_oportuno", ["pp"]),
+];
+const ANIOS = aniosProyectados(2026, 10);
+const UCN = alcanceDe("ucn", "");
+const prog = (cod: string, facultad: string, sede: string): CatalogoPrograma => ({ cod_programa: cod, nombre: cod, facultad, sede, duracion_nominal_sem: 10, fuente: null });
+
+describe("estado y escenario", () => {
+  it("starts with the five levers at 0 in their first unit", () => {
+    const e = estadosIniciales(DESCRIPTORES);
+    assert.deepEqual(e.map((x) => x.tipo), ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"]);
+    assert.ok(e.every((x) => x.valor === "0"));
+    assert.equal(e[0].unidad, "absoluto");
+  });
+  it("sends no levers when every value is 0 (the base scenario)", () => {
+    const esc = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados: estadosIniciales(DESCRIPTORES), aniosProyectados: ANIOS });
+    assert.deepEqual(esc.palancas, []);
+  });
+  it("builds a lever over the view scope with its unit and timing", () => {
+    const estados = estadosIniciales(DESCRIPTORES).map((e) => (e.tipo === "matricula_nueva" ? { ...e, valor: "10", unidad: "porcentaje" as const, modo: "desde" as const, desde: 2027 } : e));
+    const esc = construirEscenario({ nombre: " Mi escenario ", alcance: alcanceDe("carreras", "C1"), horizonte: 10, estados, aniosProyectados: ANIOS });
+    assert.equal(esc.nombre, "Mi escenario");
+    assert.deepEqual(esc.palancas, [{ tipo: "matricula_nueva", alcance: { tipo: "carreras", valores: ["C1"] }, valor: 10, unidad: "porcentaje", aplicacion: { modo: "desde", desde: 2027, hasta: null } }]);
+  });
+  it("keeps the years inside the projected ones and 'hasta' after 'desde'", () => {
+    const estados = estadosIniciales(DESCRIPTORES).map((e) => (e.tipo === "retencion_primer_anio" ? { ...e, valor: "3", modo: "gradual" as const, desde: 2040, hasta: 2020 } : e));
+    const ap = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 3, estados, aniosProyectados: aniosProyectados(2026, 3) }).palancas[0].aplicacion;
+    assert.deepEqual(ap, { modo: "gradual", desde: 2029, hasta: 2029 });
+    assert.equal(ajustarAnio(null, ANIOS), 2027);
+  });
+  it("reads decimal commas and treats junk as 0", () => {
+    assert.equal(valorNumerico("2,5"), 2.5);
+    assert.equal(valorNumerico("-3"), -3);
+    assert.equal(valorNumerico(""), 0);
+    assert.equal(valorNumerico("abc"), 0);
+  });
+  it("falls back to a title when the name is empty", () => {
+    assert.equal(construirEscenario({ nombre: "  ", alcance: UCN, horizonte: 5, estados: [], aniosProyectados: [] }).nombre, "Escenario");
+  });
+});
+
+describe("huellas", () => {
+  const estados = estadosIniciales(DESCRIPTORES).map((e) => (e.tipo === "salida_posterior" ? { ...e, valor: "5" } : e));
+  const a = construirEscenario({ nombre: "A", alcance: UCN, horizonte: 10, estados, aniosProyectados: ANIOS });
+  it("the name does not change the calculation print but changes the full one", () => {
+    const b = { ...a, nombre: "B" };
+    assert.equal(huellaCalculo(a), huellaCalculo(b));
+    assert.notEqual(huellaCompleta(a), huellaCompleta(b));
+  });
+  it("treats null and missing timing years the same", () => {
+    const b = { ...a, palancas: a.palancas.map((p) => ({ ...p, aplicacion: { modo: p.aplicacion.modo } })) };
+    assert.equal(huellaCalculo(a), huellaCalculo(b));
+  });
+  it("a changed value changes the calculation print", () => {
+    assert.notEqual(huellaCalculo(a), huellaCalculo({ ...a, palancas: a.palancas.map((p) => ({ ...p, valor: 6 })) }));
+  });
+});
+
+describe("desdeEscenario", () => {
+  it("round-trips a scenario built by the form", () => {
+    const estados = estadosIniciales(DESCRIPTORES).map((e) => (e.tipo === "egreso_oportuno" ? { ...e, valor: "2", modo: "gradual" as const, desde: 2028, hasta: 2030 } : e));
+    const esc = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados, aniosProyectados: ANIOS });
+    const { estados: vuelta, exacto } = desdeEscenario(esc, DESCRIPTORES);
+    assert.equal(exacto, true);
+    assert.equal(huellaCalculo(construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados: vuelta, aniosProyectados: ANIOS })), huellaCalculo(esc));
+  });
+  it("flags levers the form cannot represent", () => {
+    const base = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados: [], aniosProyectados: ANIOS });
+    const otro = { tipo: "salida_posterior" as const, alcance: alcanceDe("sede", "Coquimbo"), valor: 5, unidad: "porcentaje" as const, aplicacion: { modo: "inmediata" as const } };
+    assert.equal(desdeEscenario({ ...base, palancas: [otro] }, DESCRIPTORES).exacto, false);
+    const igual = { ...otro, alcance: UCN };
+    assert.equal(desdeEscenario({ ...base, palancas: [igual, igual] }, DESCRIPTORES).exacto, false);
+  });
+});
+
+describe("alcance y vacantes", () => {
+  const catalogo = [prog("A", "Ingeniería", "Antofagasta"), prog("B", "Ingeniería", "Coquimbo"), prog("C", "Salud", "Coquimbo")];
+  it("lists the programs of each scope", () => {
+    assert.deepEqual(codigosDelAlcance(catalogo, UCN), ["A", "B", "C"]);
+    assert.deepEqual(codigosDelAlcance(catalogo, alcanceDe("sede", "Coquimbo")), ["B", "C"]);
+    assert.deepEqual(codigosDelAlcance(catalogo, alcanceDe("facultad", "Ingeniería")), ["A", "B"]);
+    assert.deepEqual(codigosDelAlcance(catalogo, alcanceDe("carreras", "C")), ["C"]);
+  });
+  it("offers only the vacancy steps every program of the scope has", () => {
+    const pasos = { A: [-5, 0, 5, 10], B: [-5, 5] };
+    assert.deepEqual(pasosComunes(pasos, ["A", "B"]), [-5, 5]);
+    assert.deepEqual(pasosComunes(pasos, ["A"]), [-5, 5, 10]);
+    assert.equal(pasosComunes(pasos, ["A", "C"]), null);
+    assert.equal(pasosComunes(null, ["A"]), null);
+    assert.equal(pasosComunes(pasos, []), null);
+  });
+});
+
+describe("errores 422 junto a su palanca", () => {
+  const activas = ["matricula_nueva", "vacantes", "salida_posterior"] as const;
+  it("matches the lever named in the message", () => {
+    assert.deepEqual(palancasDelError("palancas", "El valor de «salida_posterior» debe estar entre -50 y 50.", activas), ["salida_posterior"]);
+  });
+  it("marks both levers of an intake conflict", () => {
+    assert.deepEqual(palancasDelError("palancas", "La carrera C1 tiene vacantes y matrícula nueva en 2027; use solo una de las dos.", activas), ["matricula_nueva", "vacantes"]);
+  });
+  it("marks vacancies when the program has no steps", () => {
+    assert.deepEqual(palancasDelError("palancas", "La carrera X no tiene tramos de vacantes disponibles.", activas), ["vacantes"]);
+  });
+  it("has no lever for other fields or unmatched messages (general message)", () => {
+    assert.deepEqual(palancasDelError("realizaciones", "El número de realizaciones debe estar entre 1 y 1000.", activas), []);
+    assert.deepEqual(palancasDelError("palancas", "El año «desde» debe estar entre 2027 y 2036.", activas), []);
+  });
+});
