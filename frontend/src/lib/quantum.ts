@@ -1,0 +1,191 @@
+// DAI Quantum: tipos (espejo de backend/app/services/simulador/quantum/schemas.py y palancas.py), formatos y escenario por defecto. Sin React ni DOM.
+import { QUANTUM_TEXTOS } from "./quantumTextos";
+
+// ---- Escenario (cuerpo de POST/PUT, espejo de palancas.py) ----
+export type TipoAlcance = "ucn" | "sede" | "facultad" | "carreras";
+export interface Alcance { tipo: TipoAlcance; valores: string[] }
+export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_anio" | "salida_posterior" | "egreso_oportuno";
+export type UnidadPalanca = "absoluto" | "porcentaje" | "pp" | "personas";
+export interface Aplicacion { modo: "inmediata" | "desde" | "gradual"; desde?: number | null; hasta?: number | null }
+export interface Palanca { tipo: TipoPalanca; alcance: Alcance; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion }
+export type Horizonte = 1 | 3 | 5 | 10 | 15;
+export interface Escenario {
+  nombre: string;
+  alcance_vista: Alcance;
+  horizonte_anios: Horizonte;
+  palancas: Palanca[];
+  semilla: number;
+  realizaciones: number;
+}
+
+// ---- Resultado (espejo de schemas.py) ----
+export interface Banda { esperado: number; p5: number; p50: number; p95: number; extrapolado: boolean }
+export interface Serie {
+  matricula_activa: Banda[];
+  ingresos: Banda[];
+  traslados_entrantes: Banda[];
+  egresos: Banda[];
+  /** `null` cuando la titulación no es medible para el alcance. */
+  titulados: Banda[] | null;
+  cambio_programa: Banda[];
+  eliminacion: Banda[];
+  dejo_ucn: Banda[];
+}
+export interface Flujo {
+  anio: number;
+  ingresos: number;
+  traslados_entrantes: number;
+  egresos: number;
+  cambio_programa: number;
+  eliminacion: number;
+  dejo_ucn: number;
+  siguen: number;
+}
+export interface FilaCohorte { cohorte: number; activos: (number | null)[] }
+export interface ResultadoEjecucion {
+  version_datos: string;
+  version_vigente: boolean;
+  version_motor: string;
+  semilla: number;
+  realizaciones: number;
+  horizonte_anios: number;
+  anios: number[];
+  base: Serie;
+  escenario: Serie;
+  diferencia: Serie;
+  diferencia_pct: (number | null)[];
+  acumulado: Record<string, number>;
+  flujos: Flujo[];
+  cohortes: FilaCohorte[];
+  rango: "monte_carlo" | "ensanchado_backtest";
+  titulacion_medible: boolean;
+  avisos: string[];
+  supuestos: string[];
+  aviso_validacion: boolean;
+}
+export interface CatalogoPrograma { cod_programa: string; nombre: string | null; facultad: string | null; sede: string | null; duracion_nominal_sem: number | null; fuente: string | null }
+export interface PalancaDescriptor {
+  tipo: string;
+  unidades: string[];
+  minimo: number | null;
+  maximo: number | null;
+  supuesto_efecto: boolean;
+  /** Pasos de vacantes por carrera (solo `vacantes`). */
+  pasos: Record<string, number[]> | null;
+}
+export interface PuntoHistorico {
+  anio: number;
+  matricula_activa: number | null;
+  ingresos: number | null;
+  traslados_entrantes: number | null;
+  egresos: number | null;
+  titulados: number | null;
+  cambio_programa: number | null;
+  eliminacion: number | null;
+  dejo_ucn: number | null;
+}
+export interface PuntoOficial { anio: number; matricula_oficial: number; programas: number }
+export interface BaseQuantum {
+  version_datos: string;
+  catalogo: CatalogoPrograma[];
+  palancas: PalancaDescriptor[];
+  historico: PuntoHistorico[];
+  oficial: PuntoOficial[];
+  interrupcion_pct: number | null;
+  horizontes: number[];
+}
+export interface EscenarioGuardado {
+  id: string;
+  nombre: string;
+  descripcion: string | null;
+  autor_correo: string;
+  creado: string;
+  modificado: string;
+  archivado: boolean;
+  escenario: Escenario;
+  version_datos: string;
+  version_motor: string;
+  origen_id: string | null;
+}
+export interface Metricas { wape: number | null; mae: number | null; sesgo: number | null; cobertura_90: number | null }
+export interface SerieValidada {
+  anios: number[];
+  observado: (number | null)[];
+  esperado: number[];
+  p5: number[];
+  p50: number[];
+  p95: number[];
+  persistencia: (number | null)[] | null;
+  tendencia: (number | null)[] | null;
+  motor: Metricas;
+  base_persistencia: Metricas | null;
+  base_tendencia: Metricas | null;
+}
+export interface OrigenValidado { origen: string; poblacion_truncada: boolean; ventana_corta: boolean; horizontes: number[]; ucn: Record<string, SerieValidada> }
+export interface PuertaValidacion { origen: string; gana: boolean | null; series: Record<string, Record<string, number | null>> }
+export interface Validacion {
+  version_datos: string;
+  aviso_validacion: boolean;
+  gana_a_persistencia: boolean | null;
+  gate: PuertaValidacion;
+  cobertura_ucn: Record<string, number>;
+  cobertura_ucn_ensanchada: Record<string, number>;
+  escala_relativa_ucn: Record<string, number>;
+  origenes: OrigenValidado[];
+}
+export type FormatoExportacion = "csv" | "json";
+
+// ---- Escenario por defecto ----
+export const REALIZACIONES_POR_DEFECTO = 500;
+export const NOMBRE_ESCENARIO_BASE = "Escenario sin cambios";
+
+/** Escenario sin palancas: reproduce la línea base. La semilla es fija para que dos ejecuciones iguales den lo mismo. */
+export function escenarioBase(alcance: Alcance, horizonte: number): Escenario {
+  return {
+    nombre: NOMBRE_ESCENARIO_BASE,
+    alcance_vista: { tipo: alcance.tipo, valores: [...alcance.valores] },
+    horizonte_anios: horizonte as Horizonte,
+    palancas: [],
+    semilla: 1,
+    realizaciones: REALIZACIONES_POR_DEFECTO,
+  };
+}
+
+// ---- Formatos (coma decimal, punto de miles; el menos tipográfico, como textoCambio de simulador.ts) ----
+const MENOS = "−";
+
+/** Número sin signo con coma decimal y punto de miles; `fijos` conserva los ceros decimales. */
+function numeroAbs(abs: number, decimales: number, fijos: boolean): string {
+  const [ent, dec = ""] = abs.toFixed(decimales).split(".");
+  const miles = ent.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const resto = fijos ? dec : dec.replace(/0+$/, "");
+  return resto ? `${miles},${resto}` : miles;
+}
+
+const conSigno = (v: number, texto: string, explicito: boolean): string => {
+  if (/^0(,0*)?$/.test(texto)) return texto;
+  return v < 0 ? `${MENOS}${texto}` : explicito ? `+${texto}` : texto;
+};
+
+/** «12.345,6»: una decimal como máximo; sin decimales cuando es entero. */
+export function formatoCifra(n: number): string {
+  return conSigno(n, numeroAbs(Math.abs(n), 1, false), false);
+}
+
+/** «+412 (+3,1 %)»; sin porcentaje cuando no está definido. */
+export function formatoDiferencia(abs: number, pct: number | null): string {
+  const principal = conSigno(abs, numeroAbs(Math.abs(abs), 1, false), true);
+  if (pct === null) return principal;
+  return `${principal} (${conSigno(pct, numeroAbs(Math.abs(pct), 1, true), true)} %)`;
+}
+
+// ---- Avisos ----
+export const AVISOS_CONOCIDOS = ["matricula_no_oficial", "titulacion_no_medible", "ensanchado_backtest", "extrapolado", "aviso_validacion", "supuesto_efecto"] as const;
+const PREFIJO_SATURADA = "saturada:";
+
+/** Texto en español de un código de aviso; `saturada:<cod>` lleva el código de la carrera. */
+export function textoAviso(codigo: string): string {
+  const A = QUANTUM_TEXTOS.avisos;
+  if (codigo.startsWith(PREFIJO_SATURADA)) return A.saturada.replace("{cod}", codigo.slice(PREFIJO_SATURADA.length));
+  return (A as Record<string, string>)[codigo] ?? A.desconocido;
+}

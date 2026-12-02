@@ -35,7 +35,7 @@ export function esCancelacion(e: unknown): boolean {
   return e instanceof DOMException && e.name === "AbortError";
 }
 
-function authHeaders(): Headers {
+export function authHeaders(): Headers {
   const headers = new Headers();
   if (typeof window !== "undefined") {
     const token = MODO_PAGES ? obtenerToken() : window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
@@ -63,7 +63,7 @@ function aceptacionRequerida(detail: unknown): AceptacionRequerida | null {
   return new AceptacionRequerida(typeof d.version === "string" ? d.version : "");
 }
 
-async function errorDeRespuesta(res: Response): Promise<NeuralError> {
+export async function errorDeRespuesta(res: Response): Promise<NeuralError> {
   const detail = await leerDetalle(res);
   const detalle = detalleFijo(detail);
   // Modo Pages: un 401 es token vencido o revocado; se borra y reaparece la pantalla del PIN.
