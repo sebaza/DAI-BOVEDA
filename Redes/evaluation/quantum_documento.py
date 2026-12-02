@@ -26,11 +26,22 @@ RAIZ = Path(__file__).resolve().parents[1]
 ANIO_DESDE, ANIO_HASTA = 2016, int(QT.CORTE[:4])
 FECHA_LIMITE = date(int(QT.CORTE[:4]), 7, 31)          # the last day of the semester ``CORTE`` (titles are dated by day)
 
-# Q_T3 plus the person key (titles without an episode match by person and program code), bounded at CORTE.
-Q_T3 = (VH.Q_T3.replace("SELECT s.episodio_id,", "SELECT s.persona_key, s.episodio_id, s.episodio_especialidad_id,", 1)
-        + "  AND s.periodo_admision <= %s\n")
-if "s.episodio_especialidad_id" not in Q_T3 or not VH.Q_T3.rstrip().endswith("WHERE s.k = 0"):
-    raise RuntimeError("vista_historica.Q_T3 changed: update the derived Q_T3 of quantum_documento")
+# Derived Q_T3: plus the person key (titles without an episode match by person and program code), bounded at CORTE.
+_PREFIJO_T3 = "SELECT s.persona_key, s.episodio_id, s.episodio_especialidad_id,"
+
+
+def derivar_q_t3(base: str) -> str:
+    """``base`` (``vista_historica.Q_T3``) with the person key and the specialty episode selected and the admission bound ``<= CORTE`` appended;
+    ``RuntimeError`` if the text no longer has the shape this patch relies on."""
+    if not base.rstrip().endswith("WHERE s.k = 0") or "SELECT s.episodio_id," not in base:
+        raise RuntimeError("vista_historica.Q_T3 changed: update the derived Q_T3 of quantum_documento")
+    derivada = base.replace("SELECT s.episodio_id,", _PREFIJO_T3, 1) + "  AND s.periodo_admision <= %s\n"
+    if _PREFIJO_T3 not in derivada or derivada == base:
+        raise RuntimeError("the derived Q_T3 of quantum_documento does not select the person key and the specialty episode")
+    return derivada
+
+
+Q_T3 = derivar_q_t3(VH.Q_T3)
 Q_TRASLADOS = """
 SELECT origen_episodio_id, destino_episodio_id, cod_programa_origen, cod_programa_destino, primer_periodo_destino, cuenta_abandono
 FROM neural_mart.programa_traslados WHERE primer_periodo_destino <= %s

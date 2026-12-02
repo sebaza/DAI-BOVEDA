@@ -234,4 +234,19 @@ def test_derived_t3_query_carries_the_person_key_and_the_cut_bound():
     from evaluation import quantum_documento as D
     from evaluation import vista_historica as VH
 
-    assert "s.persona_key" in D.Q_T3 and "s.episodio_especialidad_id" in D.Q_T3 and "s.periodo_admision <= %s" in D.Q_T3 and D.Q_T3.count("%s") == VH.Q_T3.count("%s") + 1
+    assert "SELECT s.persona_key, s.episodio_id, s.episodio_especialidad_id," in D.Q_T3 and "s.periodo_admision <= %s" in D.Q_T3 and D.Q_T3.count("%s") == VH.Q_T3.count("%s") + 1
+
+
+def test_derived_t3_query_guard_checks_the_full_select_prefix():
+    from evaluation import quantum_documento as D
+    from evaluation import vista_historica as VH
+
+    prefijo = "SELECT s.persona_key, s.episodio_id, s.episodio_especialidad_id,"
+    assert prefijo in D.Q_T3 and D.Q_T3 != VH.Q_T3
+    # a base whose text lacks the leading SELECT (the replace is a no-op) is refused even though it mentions the column elsewhere
+    sin_select = VH.Q_T3.replace("SELECT s.episodio_id,", "SELECT s.cod_programa,", 1)
+    assert "s.episodio_especialidad_id" in sin_select
+    with pytest.raises(RuntimeError):
+        D.derivar_q_t3(sin_select)
+    with pytest.raises(RuntimeError):
+        D.derivar_q_t3(VH.Q_T3 + "\n-- trailing")
