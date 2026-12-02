@@ -79,7 +79,7 @@ Se recomienda rotar esas credenciales. Este documento no reproduce los valores.
 | Fase | Contenido | Depende de |
 |---|---|---|
 | 0. Diagnóstico | este documento | — |
-| **1. Quantum Core** | tasas, stock, series, motor, palancas de matrícula, vacantes (D131), retención y egreso, escenarios, backtest, página y CSV/JSON | Redes y la Bóveda |
+| **1. Quantum Core** | tasas, stock, series, motor, palancas de matrícula, vacantes (D131), retención y egreso, escenarios, backtest, página y CSV/JSON | Redes y la Bóveda. **Estado: implementada, con la verificación en navegador pendiente** (sección 8) |
 | 2. Quantum Admissions | embudo postulación → matrícula, demanda, ocupación de vacantes, perfil de las cohortes, puntajes homologados PSU/PDT/PAES; absorbe la parte 3 de D131 (efecto en otras carreras) | `bench.demre_*`, `sies_carrera_registro_f`; radar de la Torre (pendiente) |
 | 3. Quantum Neural | tasas por perfil desde T1, T3, T4 y T5; perfiles sintéticos agregados; parte 2 de D131 (ramo más fácil) con T2 | modelos conservados |
 | 4. Quantum Finance | arancel publicado, regulado y efectivo; beneficios; ingresos percibidos | `ingresos_gastos`, `sies_finanzas_f` |
@@ -119,3 +119,22 @@ Se recomienda rotar esas credenciales. Este documento no reproduce los valores.
 | `frontend/src/components/SimuladorQuantum*.tsx` | nuevos |
 | `frontend/src/lib/quantum{,Api,Graficos,Textos}.ts` y `__pruebas__/quantum*.test.ts` | nuevos |
 | `README.md` | sección del simulador y migración 010 |
+
+## 8. Estado de la fase 1 (02-12-2026)
+
+Decisión D132 en `Redes/docs/00_plan.md` (estado «Implementado»); método y validación en `Redes/docs/16_quantum_core.md`.
+
+**Entregado**
+
+- Redes: tasas empíricas por programa y semestre desde el ingreso, stock inicial, series, traslados, titulación y entradas del backtest (`evaluation/quantum_tasas.py`, `evaluation/quantum_documento.py`); mart versionado `neural_mart.quantum_tasas` (migración 042, solo INSERT).
+- Backend: motor de cohortes con Monte Carlo (`numpy`), palancas, validación y ensanchado de rangos, repositorio de escenarios con auditoría, rutas `/simulador/quantum/*`; migración `backend/sql/010_simulador_escenarios.sql`.
+- Frontend: pestaña «Escenarios» (palancas, matrícula por año con rango, flujos, matriz de cohortes, exportación CSV y JSON).
+- Backtest en datos de desarrollo (`q202612022159`): el motor gana a la persistencia en el origen 202210 a 2 o más años; rangos ensanchados; la cobertura sin ensanchar es 0 (cifras y límites en `16_quantum_core.md`).
+
+**Pendiente**
+
+- Verificación en navegador de la pestaña «Escenarios»: la migración 010 no está aplicada en el esquema `boveda` local de desarrollo y aplicarla es decisión del dueño (solo con su autorización; sin DELETE en los permisos).
+- Cargar una versión del documento en el mart de producción cuando el dueño lo decida.
+- Corregir aguas arriba los estados `E` que faltan desde 202420, que distorsionan la serie de salidas.
+- Sin reingreso en el motor y con historia truncada por la izquierda antes de 2022 (límites de la fase 1, ver el método).
+- Las fases 2 a 6 siguen sin iniciar.
