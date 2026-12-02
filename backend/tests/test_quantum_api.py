@@ -317,6 +317,16 @@ def test_reproducible_json_export_is_bytewise_identical(api):
     assert j["versiones"] == {"datos": "v1", "motor": VERSION_MOTOR} and j["resultado"]["version_datos"] == "v1"
 
 
+def test_json_export_does_not_change_when_the_current_version_changes(api, estado):
+    g = guardar(api, esc([palanca()])).json()
+    url = f"/simulador/quantum/escenarios/{g['id']}/exportar"
+    antes = api.get(url, params={"formato": "json"}, headers=_h(LECTOR))
+    estado["vigente"] = "v2"
+    despues = api.get(url, params={"formato": "json"}, headers=_h(LECTOR))
+    assert antes.content == despues.content and "version_vigente" not in antes.text
+    assert api.get(f"/simulador/quantum/escenarios/{g['id']}/ejecutar", headers=_h(LECTOR)).json()["version_vigente"] is False
+
+
 def test_csv_export_has_header_with_versions_and_seed(api):
     g = guardar(api, esc([palanca()], nombre="Plan\nmalicioso")).json()
     r = api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "csv"}, headers=_h(LECTOR))

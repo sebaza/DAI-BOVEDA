@@ -229,9 +229,9 @@ def ejecutar_guardado(id: UUID, usuario: AuthUser, conn) -> Tuple[EscenarioGuard
 
 # ------------------------------------------------------------------------------------------------------ exports
 def exportar_json(g: EscenarioGuardado, r: ResultadoEjecucion) -> str:
-    """Reproducible document: same scenario, versions and seed give the same bytes (no execution date)."""
+    """Reproducible document: same scenario, versions and seed give the same bytes (no execution date, no ``version_vigente``: it changes when a newer version is published)."""
     doc = {"escenario": g.escenario.model_dump(mode="json"), "versiones": {"datos": r.version_datos, "motor": r.version_motor},
-           "semilla": r.semilla, "resultado": r.model_dump(mode="json")}
+           "semilla": r.semilla, "resultado": r.model_dump(mode="json", exclude={"version_vigente"})}
     return json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 

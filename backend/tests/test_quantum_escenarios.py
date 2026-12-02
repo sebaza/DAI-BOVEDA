@@ -152,8 +152,8 @@ def test_postgres_adapter_roundtrip_on_throwaway_schema():
     import psycopg
 
     env = os.environ
-    ddl = re.sub(r"boveda", T, SQL.read_text(encoding="utf-8"))  # every reference to the schema, not only "boveda."
-    assert not re.search(r"boveda", ddl) and "boveda_app" in ddl  # the real schema is never touched; the role name stays
+    ddl = re.sub(r"\bboveda\b", T, SQL.read_text(encoding="utf-8"))  # every reference to the schema, not only "boveda."
+    assert not re.search(r"\bboveda\b", ddl) and "boveda_app" in ddl  # the real schema is never touched; the role name stays
     with psycopg.connect(host=env["DEV_HOST"], port=env["DEV_PORT"], dbname=env["DEV_DB"], user=env["DEV_USER"],
                          password=env["DEV_PASSWORD"], autocommit=True) as c:
         c.execute(f"DROP SCHEMA IF EXISTS {T} CASCADE")
