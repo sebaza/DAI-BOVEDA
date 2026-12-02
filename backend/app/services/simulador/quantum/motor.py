@@ -11,15 +11,18 @@ must be an ``AAAA10`` period, so the first projected semester is ``AAAA20``. One
 
 Annual figures: ``matricula_activa[a]`` is the stock right after the step of ``a``10 (for the cut year, the initial stock). The flows of a year
 add up its two semesters and are dated by the semester of the event; an incoming transfer carries the date of its outgoing leg, so the transfers
-inside any scope net to zero within each year. Titles convert egresses with the program's lag distribution and linked share, in expectation,
-and are never taken from the stock again.
+inside any scope net to zero within each year. Transfer flows are kept only on the edges of ``destinos`` (its non-zero entries). Titles convert
+egresses with the program's lag distribution and linked share, in expectation, and are never taken from the stock again.
+
+Entry cohorts (expectation only): the year of a person's slot-1 semester, where an ``AAAA20`` semester belongs to cohort ``AAAA+1``. The same
+rule places the cut stock, the new cohorts (``AAAA10`` -> ``AAAA``) and the transferees (their slot-1 semester is the arrival semester).
 
 Index 0 of every output is the deterministic expectation (Dirichlet means, real-valued stocks, no rounding); indices ``1..R`` are Monte Carlo
 realizations. ``SeedSequence(semilla)`` spawns two streams: parameter draws (one Dirichlet row per realization, program and slot, drawn up front
 and independent of the stocks and of the levers, so two scenarios run with the same seed share them: common random numbers) and process draws
 (multinomial events on integer stocks, stochastic rounding of fractional entrants, multinomial split of transferees). Realizations run in fixed
-blocks of ``_BLOQUE``, each with its own child of the process stream, on a thread pool (numpy releases the GIL while drawing): the result
-depends only on the inputs and the seed, never on the number of threads.
+blocks of ``_BLOQUE``, each with its own child of the process stream, on a thread pool of ``QUANTUM_HILOS`` threads (default
+``min(8, cpu_count)``; numpy releases the GIL while drawing): the result depends only on the inputs and the seed, never on the number of threads.
 """
 from __future__ import annotations
 
@@ -30,13 +33,23 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-VERSION_MOTOR = "1.0.0"
+VERSION_MOTOR = "1.1.0"
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 _EGRESO, _CAMBIO, _ELIMINACION, _DEJO, _SIGUE = range(5)
 _FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
 _SERIES = ("matricula_activa", "ingresos", "traslados_entrantes", "egresos", "titulados", "cambio_programa", "eliminacion", "dejo_ucn")
+_COHORTES = ("cohortes_activos", "cohortes_egresos", "cohortes_titulados")
 _BLOQUE = 16  # realizations per block; part of the random stream layout, so changing it changes the draws of a seed
-_HILOS = max(1, min(8, os.cpu_count() or 1))
+_BLOQUE_PARAMETROS = 64  # realizations per batch of parameter draws (bounds the peak memory; the stream is consumed in the same order)
+
+
+def _hilos() -> int:
+    """Threads for the Monte Carlo blocks: ``QUANTUM_HILOS`` if it is a positive integer, else ``min(8, cpu_count)``."""
+    try:
+        valor = int(os.environ.get("QUANTUM_HILOS", ""))
+    except ValueError:
+        valor = 0
+    return valor if valor >= 1 else max(1, min(8, os.cpu_count() or 1))
 _SOLO_SIGUE = np.array([0.0, 0.0, 0.0, 0.0, 1.0])
 
 
@@ -69,9 +82,11 @@ class Ajustes:
 
 @dataclass(eq=False)
 class Proyeccion:
-    """Projection by year and program; index 0 of the realization axis is the expectation. ``cohortes[c, a]`` (expectation only) is the active
-    stock of entry cohort ``cohortes_anios[c]`` in year ``anios[a]``. ``saturada[p]``: a lever pushed some event row of ``p`` above 1 in the
-    expectation and it was rescaled. ``semestral`` (on request) holds the per-semester stock carried into each semester, ``(R+1, S+1, P)``, and
+    """Projection by year and program; index 0 of the realization axis is the expectation. ``flujo_traslados[r, a, e]`` is the transfer flow
+    on edge ``aristas[e] = (origin p, destination d)`` (``d == P``: out of scope). ``cohortes_activos``, ``cohortes_egresos`` and
+    ``cohortes_titulados`` ``[c, a, p]`` (expectation only) are the active stock, egresses and titles of entry cohort ``cohortes_anios[c]`` in
+    calendar year ``anios[a]``. ``saturada[p]``: a lever pushed some event row of ``p`` above 1 in the expectation and it was rescaled.
+    ``semestral`` (on request) holds the per-semester stock carried into each semester, ``(R+1, S+1, P)``, and
     the per-semester flows, ``(R+1, S, P)``."""
 
     anios: List[int]
@@ -84,8 +99,11 @@ class Proyeccion:
     cambio_programa: np.ndarray
     eliminacion: np.ndarray
     dejo_ucn: np.ndarray
-    flujo_traslados: np.ndarray  # (R+1, A, P, P+1) float32
-    cohortes: np.ndarray
+    flujo_traslados: np.ndarray  # (R+1, A, E)
+    aristas: np.ndarray  # (E, 2) int
+    cohortes_activos: np.ndarray  # (C, A, P)
+    cohortes_egresos: np.ndarray  # (C, A, P)
+    cohortes_titulados: np.ndarray  # (C, A, P)
     cohortes_anios: List[int]
     saturada: np.ndarray
     semestral: Optional[Dict[str, np.ndarray]] = None
@@ -100,20 +118,22 @@ class _Calendario:
     cohortes_anios: List[int]
     cohorte_slot: np.ndarray  # (J,) cohort index of each slot of the initial stock
     cohorte_ingreso: np.ndarray  # (A,) cohort index of each year's new cohort
-    cohorte_llegada: np.ndarray  # (S,) cohort index of the transferees moved in each semester (they arrive the next one)
+    cohorte_llegada: np.ndarray  # (S,) cohort index of the transferees moved in each semester (they arrive in the next one)
 
 
 def _calendario(corte: str, semestres: int, j: int) -> _Calendario:
     """Semester ordinals: ``2 * AAAA`` for ``AAAA10`` and ``2 * AAAA + 1`` for ``AAAA20``. Slot ``j`` at risk in the first projected semester
     had its slot-1 period ``j - 1`` semesters earlier (the cut period minus ``j - 2``); an ``AAAA20`` slot-1 period belongs to cohort ``AAAA+1``.
-    Transferees join the cohort of the calendar year of their arrival semester."""
+    Transferees moved in semester ``s`` have their slot 1 in ``s + 1`` and follow the same rule."""
     y0 = int(corte[:4])
     ords = 2 * y0 + 1 + np.arange(semestres)
     anio = ords // 2
     anios = list(range(y0, int(anio[-1]) + 1))
-    entrada_slot = (2 * y0 + 2 - np.arange(1, j + 1))
-    entrada_slot = entrada_slot // 2 + entrada_slot % 2
-    llegada = (ords + 1) // 2
+    def cohorte(ordinal: np.ndarray) -> np.ndarray:
+        return ordinal // 2 + ordinal % 2
+
+    entrada_slot = cohorte(2 * y0 + 2 - np.arange(1, j + 1))
+    llegada = cohorte(ords + 1)
     primero = int(entrada_slot.min())
     ultimo = max(int(entrada_slot.max()), anios[-1], int(llegada.max()))
     return _Calendario(
@@ -131,11 +151,19 @@ def _arreglo(nombre: str, valor, forma: Tuple[int, ...]) -> np.ndarray:
     return x
 
 
-def _validar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones: int):
-    if int(semestres) != semestres or semestres < 1:
-        raise ValueError("semestres must be a positive integer")
-    if int(realizaciones) != realizaciones or realizaciones < 0:
-        raise ValueError("realizaciones must be a non-negative integer")
+def _entero(nombre: str, valor, minimo: int) -> int:
+    """``valor`` as an ``int`` (a whole float such as ``2.0`` is accepted); anything else raises ``ValueError``."""
+    if isinstance(valor, (bool, np.bool_)) or not isinstance(valor, (int, float, np.integer, np.floating)):
+        raise ValueError(f"{nombre} must be an integer, got {valor!r}")
+    if not np.isfinite(valor) or int(valor) != valor or valor < minimo:
+        raise ValueError(f"{nombre} must be an integer >= {minimo}, got {valor!r}")
+    return int(valor)
+
+
+def _validar(datos: DatosMotor, ajustes: Ajustes, semestres, realizaciones, semilla):
+    semestres = _entero("semestres", semestres, 1)
+    realizaciones = _entero("realizaciones", realizaciones, 0)
+    semilla = _entero("semilla", semilla, 0)
     corte = str(datos.corte)
     if len(corte) != 6 or not corte.isdigit() or not corte.endswith("10"):
         raise ValueError(f"corte must be an AAAA10 period, got {corte!r}")
@@ -157,14 +185,14 @@ def _validar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones:
     prop_titulo = _arreglo("prop_titulo", datos.prop_titulo, (p,))
     if np.any(prop_titulo > 1.0):
         raise ValueError("prop_titulo must be in [0, 1]")
-    cal = _calendario(corte, int(semestres), j)
+    cal = _calendario(corte, semestres, j)
     ingresos = _arreglo("ingresos", ajustes.ingresos, (len(cal.anios), p))
-    mult = _arreglo("mult", ajustes.mult, (int(semestres), p, j, 5))
+    mult = _arreglo("mult", ajustes.mult, (semestres, p, j, 5))
     total = destinos.sum(1, keepdims=True)
     fuera = np.zeros(p + 1)
     fuera[-1] = 1.0
     destinos = np.where(total > 0, destinos / np.where(total > 0, total, 1.0), fuera)
-    return cal, stock, alfa, destinos, rezago, prop_titulo, ingresos, mult
+    return semestres, realizaciones, semilla, cal, stock, alfa, destinos, rezago, prop_titulo, ingresos, mult
 
 
 def _medias(alfa: np.ndarray) -> np.ndarray:
@@ -174,10 +202,19 @@ def _medias(alfa: np.ndarray) -> np.ndarray:
 
 
 def _sortear_parametros(alfa: np.ndarray, realizaciones: int, rng: np.random.Generator) -> np.ndarray:
-    """``(R, P, J, 5)`` Dirichlet(``alfa``) draws as normalized gamma draws; a row whose draws are all zero keeps its mean."""
-    g = rng.standard_gamma(np.broadcast_to(alfa, (realizaciones,) + alfa.shape))
-    total = g.sum(-1, keepdims=True)
-    return np.where(total > 0, g / np.where(total > 0, total, 1.0), _medias(alfa))
+    """``(R, P, J, 5)`` Dirichlet(``alfa``) draws as normalized gamma draws, in batches of ``_BLOQUE_PARAMETROS`` realizations normalized in
+    place (the peak is the output plus one batch); a row whose draws are all zero keeps its mean."""
+    salida = np.empty((realizaciones,) + alfa.shape)
+    medias = _medias(alfa)
+    for inicio in range(0, realizaciones, _BLOQUE_PARAMETROS):
+        lote = salida[inicio:inicio + _BLOQUE_PARAMETROS]
+        lote[...] = rng.standard_gamma(np.broadcast_to(alfa, lote.shape))
+        total = lote.sum(-1, keepdims=True)
+        np.divide(lote, total, out=lote, where=total > 0)
+        vacias = total[..., 0] == 0
+        if vacias.any():
+            lote[vacias] = np.broadcast_to(medias, lote.shape)[vacias]
+    return salida
 
 
 def _tasas_semestre(tasas: np.ndarray, mult: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
@@ -222,11 +259,12 @@ class _Azar:
 
 
 def _trayectoria(x: np.ndarray, tasas: np.ndarray, cal: _Calendario, ingresos: np.ndarray, mult: np.ndarray, cambia_mult: np.ndarray,
-                 destinos: np.ndarray, sorteo, salida: Dict[str, np.ndarray], semestral: Optional[Dict[str, np.ndarray]],
-                 cohortes: Optional[np.ndarray]) -> np.ndarray:
+                 destinos: np.ndarray, aristas: np.ndarray, sorteo, salida: Dict[str, np.ndarray],
+                 semestral: Optional[Dict[str, np.ndarray]], cohortes: Optional[Dict[str, np.ndarray]]) -> np.ndarray:
     """Runs every semester on ``x``. Monte Carlo: ``x`` is ``(b, P, J)`` (one row per realization). Expectation: ``x`` is ``(C, P, J)`` (one row
-    per entry cohort, filled in ``cohortes``) and outputs are summed over cohorts. ``salida`` and ``semestral`` are views of the output rows of
-    this batch. Rates are recomputed only in the semesters where ``cambia_mult``. Returns the programs with a rescaled row."""
+    per entry cohort; ``cohortes`` receives ``activos`` ``(C, A, P)`` and ``egresos_sem`` ``(C, S, P)``) and the other outputs are summed over
+    cohorts. ``salida`` and ``semestral`` are views of the output rows of this batch. Rates are recomputed only in the semesters where
+    ``cambia_mult``. Returns the programs with a rescaled row."""
     p = destinos.shape[0]
     reducir: Callable[[np.ndarray], np.ndarray] = (lambda a: a.sum(0, keepdims=True)) if cohortes is not None else (lambda a: a)
     filas = 1 if cohortes is not None else x.shape[0]
@@ -236,9 +274,10 @@ def _trayectoria(x: np.ndarray, tasas: np.ndarray, cal: _Calendario, ingresos: n
         return slice(c, c + 1) if cohortes is not None else slice(None)
 
     def medir(a: int) -> None:
-        salida["matricula_activa"][:, a] = reducir(x.sum(-1))
+        por_programa = x.sum(-1)
+        salida["matricula_activa"][:, a] = reducir(por_programa)
         if cohortes is not None:
-            cohortes[:, a] = x.sum((1, 2))
+            cohortes["activos"][:, a] = por_programa
 
     medir(0)
     for s in range(len(cal.periodos)):
@@ -255,7 +294,8 @@ def _trayectoria(x: np.ndarray, tasas: np.ndarray, cal: _Calendario, ingresos: n
             h, exceso = _tasas_semestre(tasas, mult[s])
             saturada |= exceso.any(axis=(0, 2))
         eventos = sorteo.eventos(x, h)  # (rows, P, J, 5)
-        por_programa = reducir(eventos.sum(-2))  # (filas, P, 5)
+        por_fila = eventos.sum(-2)  # (rows, P, 5)
+        por_programa = reducir(por_fila)  # (filas, P, 5)
         traslados = sorteo.repartir(por_programa[..., _CAMBIO], destinos)  # (filas, P, P + 1)
         llegan = traslados[..., :p].sum(-2)  # (filas, P)
         siguen = eventos[..., _SIGUE]
@@ -269,8 +309,10 @@ def _trayectoria(x: np.ndarray, tasas: np.ndarray, cal: _Calendario, ingresos: n
             salida[nombre][:, a] += valor
             if semestral is not None:
                 semestral[nombre][:, s] = valor
-        salida["flujo_traslados"][:, a] += traslados
+        salida["flujo_traslados"][:, a] += traslados[..., aristas[:, 0], aristas[:, 1]]
         salida["egresos_sem"][:, s] = por_programa[..., _EGRESO]
+        if cohortes is not None:
+            cohortes["egresos_sem"][:, s] = por_fila[..., _EGRESO]
         if cal.es_10[s]:
             medir(a)
     if semestral is not None:
@@ -298,15 +340,18 @@ def _titulados(egresos_sem: np.ndarray, rezago: np.ndarray, prop_titulo: np.ndar
 
 def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones: int, semilla: int, *,
               semestral: bool = False) -> Proyeccion:
-    """Projects ``semestres`` semesters after the cut: the expectation (index 0) and ``realizaciones`` seeded Monte Carlo paths."""
-    cal, stock, alfa, destinos, rezago, prop_titulo, ingresos, mult = _validar(datos, ajustes, semestres, realizaciones)
+    """Projects ``semestres`` semesters after the cut: the expectation (index 0) and ``realizaciones`` seeded Monte Carlo paths. Whole floats
+    (``2.0``) are accepted for the three counts; anything else that is not a non-negative integer raises ``ValueError``."""
+    (semestres, realizaciones, semilla, cal, stock, alfa, destinos, rezago, prop_titulo, ingresos,
+     mult) = _validar(datos, ajustes, semestres, realizaciones, semilla)
     p, j = stock.shape
-    anios, filas = len(cal.anios), realizaciones + 1
+    anios, filas, n_cohortes = len(cal.anios), realizaciones + 1, len(cal.cohortes_anios)
+    aristas = np.argwhere(destinos > 0)  # (E, 2): origin, destination (P = out of scope), row-major order
     semilla_parametros, semilla_proceso = np.random.SeedSequence(semilla).spawn(2)
     tasas = _sortear_parametros(alfa, realizaciones, np.random.default_rng(semilla_parametros))
 
     salida = {nombre: np.zeros((filas, anios, p)) for nombre in ("matricula_activa",) + _FLUJOS}
-    salida["flujo_traslados"] = np.zeros((filas, anios, p, p + 1), dtype=np.float32)
+    salida["flujo_traslados"] = np.zeros((filas, anios, len(aristas)))
     salida["egresos_sem"] = np.zeros((filas, semestres, p))
     detalle = None
     if semestral:
@@ -316,12 +361,12 @@ def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones
     def vista(d: Optional[Dict[str, np.ndarray]], filas_: slice) -> Optional[Dict[str, np.ndarray]]:
         return None if d is None else {k: v[filas_] for k, v in d.items()}
 
-    cohortes = np.zeros((len(cal.cohortes_anios), anios))
-    x = np.zeros((len(cal.cohortes_anios), p, j))
+    cohortes = {"activos": np.zeros((n_cohortes, anios, p)), "egresos_sem": np.zeros((n_cohortes, semestres, p))}
+    x = np.zeros((n_cohortes, p, j))
     x[cal.cohorte_slot, :, np.arange(j)] = stock.T
     cambia_mult = np.r_[True, np.any(mult[1:] != mult[:-1], axis=(1, 2, 3))]
-    saturada = _trayectoria(x, _medias(alfa)[None], cal, ingresos, mult, cambia_mult, destinos, _Esperanza(), vista(salida, slice(0, 1)),
-                            vista(detalle, slice(0, 1)), cohortes)
+    saturada = _trayectoria(x, _medias(alfa)[None], cal, ingresos, mult, cambia_mult, destinos, aristas, _Esperanza(),
+                            vista(salida, slice(0, 1)), vista(detalle, slice(0, 1)), cohortes)
 
     bloques = [(inicio, min(inicio + _BLOQUE, realizaciones)) for inicio in range(0, realizaciones, _BLOQUE)]
     hijos = semilla_proceso.spawn(len(bloques)) if bloques else []
@@ -330,11 +375,12 @@ def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones
         inicio, fin = bloque
         sorteo = _Azar(np.random.default_rng(hijo))
         filas_ = slice(1 + inicio, 1 + fin)
-        _trayectoria(sorteo.entero(stock, (fin - inicio, p, j)), tasas[inicio:fin], cal, ingresos, mult, cambia_mult, destinos, sorteo,
-                     vista(salida, filas_), vista(detalle, filas_), None)
+        _trayectoria(sorteo.entero(stock, (fin - inicio, p, j)), tasas[inicio:fin], cal, ingresos, mult, cambia_mult, destinos, aristas,
+                     sorteo, vista(salida, filas_), vista(detalle, filas_), None)
 
-    if len(bloques) > 1 and _HILOS > 1:
-        with ThreadPoolExecutor(max_workers=min(_HILOS, len(bloques))) as pool:
+    hilos = min(_hilos(), len(bloques))
+    if hilos > 1:
+        with ThreadPoolExecutor(max_workers=hilos) as pool:
             list(pool.map(correr, bloques, hijos))
     else:
         for bloque, hijo in zip(bloques, hijos):
@@ -344,16 +390,23 @@ def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones
         anios=list(cal.anios), periodos=list(cal.periodos), matricula_activa=salida["matricula_activa"], ingresos=salida["ingresos"],
         traslados_entrantes=salida["traslados_entrantes"], egresos=salida["egresos"],
         titulados=_titulados(salida["egresos_sem"], rezago, prop_titulo, cal), cambio_programa=salida["cambio_programa"],
-        eliminacion=salida["eliminacion"], dejo_ucn=salida["dejo_ucn"], flujo_traslados=salida["flujo_traslados"], cohortes=cohortes,
-        cohortes_anios=list(cal.cohortes_anios), saturada=saturada, semestral=detalle)
+        eliminacion=salida["eliminacion"], dejo_ucn=salida["dejo_ucn"], flujo_traslados=salida["flujo_traslados"], aristas=aristas,
+        cohortes_activos=cohortes["activos"], cohortes_egresos=_anual(cohortes["egresos_sem"], cal.anio_sem, anios),
+        cohortes_titulados=_titulados(cohortes["egresos_sem"], rezago, prop_titulo, cal), cohortes_anios=list(cal.cohortes_anios),
+        saturada=saturada, semestral=detalle)
 
 
 def agregar(proy: Proyeccion, idx: Sequence[int]) -> Dict[str, np.ndarray]:
-    """``(R+1, A)`` series of the scope ``idx``. Transfers whose origin and destination are both in the scope are internal: they leave both
-    ``cambio_programa`` and ``traslados_entrantes`` of the scope (clipped at 0 against float32 rounding of ``flujo_traslados``)."""
+    """Series of the scope ``idx``: ``(R+1, A)`` for the yearly series and ``(C, A)`` for the cohort outputs. Transfers on an edge whose origin
+    and destination are both in the scope are internal: they leave both ``cambio_programa`` and ``traslados_entrantes`` of the scope (the
+    difference is clipped at 0 against float rounding)."""
+    n_programas = proy.matricula_activa.shape[-1]
     idx = np.unique(np.asarray(list(idx), dtype=np.int64))
-    salida = {nombre: getattr(proy, nombre)[..., idx].sum(-1) for nombre in _SERIES}
-    interno = np.sum(proy.flujo_traslados[:, :, idx[:, None], idx[None, :]], axis=(-2, -1), dtype=np.float64)
+    if idx.size and (idx[0] < 0 or idx[-1] >= n_programas):
+        raise ValueError(f"program indexes must be in [0, {n_programas})")
+    salida = {nombre: getattr(proy, nombre)[..., idx].sum(-1) for nombre in _SERIES + _COHORTES}
+    internas = np.isin(proy.aristas[:, 0], idx) & np.isin(proy.aristas[:, 1], idx)
+    interno = proy.flujo_traslados[..., internas].sum(-1)
     for nombre in ("cambio_programa", "traslados_entrantes"):
         salida[nombre] = np.maximum(salida[nombre] - interno, 0.0)
     return salida

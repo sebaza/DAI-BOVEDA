@@ -16,6 +16,7 @@ from app.services.simulador.quantum import motor
 from app.services.simulador.quantum.motor import EVENTOS, Ajustes, DatosMotor, agregar, proyectar
 
 SERIES = ("matricula_activa", "ingresos", "traslados_entrantes", "egresos", "titulados", "cambio_programa", "eliminacion", "dejo_ucn")
+COHORTES = ("cohortes_activos", "cohortes_egresos", "cohortes_titulados")
 FLUJOS_SEM = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
 
 
@@ -63,7 +64,17 @@ def sistema_aleatorio(semilla=7, p=4, j=5, semestres=6):
 
 def test_events_order_and_version():
     assert EVENTOS == ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
-    assert motor.VERSION_MOTOR == "1.0.0"
+    assert motor.VERSION_MOTOR == "1.1.0"
+
+
+def por_arista(proy, n_programas):
+    """One-hot ``(E, P)`` origin matrix and ``(E, P)`` in-scope destination matrix of ``proy.aristas``."""
+    origen = np.zeros((len(proy.aristas), n_programas))
+    destino = np.zeros((len(proy.aristas), n_programas))
+    origen[np.arange(len(proy.aristas)), proy.aristas[:, 0]] = 1.0
+    dentro = proy.aristas[:, 1] < n_programas
+    destino[np.flatnonzero(dentro), proy.aristas[dentro, 1]] = 1.0
+    return origen, destino
 
 
 def test_expectation_matches_hand_computed_two_slot_example():
@@ -116,10 +127,14 @@ def test_transfers_net_zero_at_ucn():
     datos, ajustes = sistema_aleatorio(semestres=8)
     proy = proyectar(datos, ajustes, semestres=8, realizaciones=30, semilla=5, semestral=True)
     p = len(datos.programas)
-    flujo = proy.flujo_traslados.astype(float)
-    assert np.allclose(flujo.sum(-1), proy.cambio_programa, atol=1e-3)
-    assert np.allclose(flujo[..., :p].sum(-2), proy.traslados_entrantes, atol=1e-3)
-    assert flujo[..., :p].sum() > 0
+    flujo = proy.flujo_traslados
+    assert flujo.dtype == np.float64 and flujo.shape == (31, 5, len(proy.aristas))
+    origen, destino = por_arista(proy, p)
+    assert np.allclose(flujo[0] @ origen, proy.cambio_programa[0], rtol=0, atol=1e-9)
+    assert np.allclose(flujo[0] @ destino, proy.traslados_entrantes[0], rtol=0, atol=1e-9)
+    assert np.array_equal(flujo[1:] @ origen, proy.cambio_programa[1:])
+    assert np.array_equal(flujo[1:] @ destino, proy.traslados_entrantes[1:])
+    assert (flujo @ destino).sum() > 0
     # At UCN level the internal transfers cancel: the stock only moves with entrants, graduations, exits and out-of-scope transfers.
     s = proy.semestral
     total = s["stock"].sum(-1)
@@ -128,8 +143,11 @@ def test_transfers_net_zero_at_ucn():
     esperado = total[:, :-1] + (s["ingresos"] - s["egresos"] - s["eliminacion"] - s["dejo_ucn"]).sum(-1) - fuera
     assert np.allclose(total[:, 1:], esperado, atol=1e-9)
     ucn = agregar(proy, range(p))
-    assert np.allclose(ucn["traslados_entrantes"], 0.0, atol=1e-3)
-    assert np.allclose(ucn["cambio_programa"], flujo[..., p].sum(-1), atol=1e-3)
+    fuera_anual = flujo[..., proy.aristas[:, 1] == p].sum(-1)
+    assert np.allclose(ucn["traslados_entrantes"][0], 0.0, rtol=0, atol=1e-9)
+    assert np.allclose(ucn["cambio_programa"][0], fuera_anual[0], rtol=0, atol=1e-9)
+    assert np.array_equal(ucn["traslados_entrantes"][1:], np.zeros_like(ucn["traslados_entrantes"][1:]))
+    assert np.array_equal(ucn["cambio_programa"][1:], fuera_anual[1:])
 
 
 def test_transfer_to_out_of_scope_program_is_not_reentered():
@@ -139,7 +157,8 @@ def test_transfer_to_out_of_scope_program_is_not_reentered():
     proy = proyectar(datos, hacer_ajustes(datos, 4), semestres=4, realizaciones=20, semilla=2, semestral=True)
     assert np.all(proy.traslados_entrantes == 0)
     assert proy.cambio_programa[0].sum() > 0 and proy.cambio_programa[1:].sum() > 0
-    assert np.allclose(proy.flujo_traslados[..., 2].astype(float), proy.cambio_programa, atol=1e-3)
+    assert proy.aristas.tolist() == [[0, 2], [1, 2]]
+    assert np.allclose(proy.flujo_traslados, proy.cambio_programa, rtol=0, atol=1e-9)
     assert np.allclose(proy.semestral["stock"][0, :, :].sum(-1), 230 * 0.8 ** np.arange(5))
 
 
@@ -148,18 +167,20 @@ def test_scope_nets_internal_transfers():
     destinos = np.array([[0.0, 0.5, 0.25, 0.25], [0.0, 0.0, 0.0, 1.0], [1.0, 0.0, 0.0, 0.0]])
     datos = hacer_datos([[100, 40], [60, 20], [30, 10]], alfa, destinos=destinos)
     proy = proyectar(datos, hacer_ajustes(datos, 4), semestres=4, realizaciones=10, semilla=9)
-    flujo = proy.flujo_traslados.astype(float)
+    assert proy.aristas.tolist() == [[0, 1], [0, 2], [0, 3], [1, 3], [2, 0]]
     alcance = agregar(proy, [0, 1])
-    interno = flujo[:, :, 0, 1] + flujo[:, :, 1, 0] + flujo[:, :, 0, 0] + flujo[:, :, 1, 1]
+    interno = proy.flujo_traslados[..., 0]  # the only edge with origin and destination in {0, 1}
     assert np.all(interno[0] > 0)
-    assert np.allclose(alcance["cambio_programa"], proy.cambio_programa[..., [0, 1]].sum(-1) - interno, atol=1e-3)
-    assert np.allclose(alcance["traslados_entrantes"], proy.traslados_entrantes[..., [0, 1]].sum(-1) - interno, atol=1e-3)
+    assert np.allclose(alcance["cambio_programa"], proy.cambio_programa[..., [0, 1]].sum(-1) - interno, rtol=0, atol=1e-9)
+    assert np.allclose(alcance["traslados_entrantes"], proy.traslados_entrantes[..., [0, 1]].sum(-1) - interno, rtol=0, atol=1e-9)
     for nombre in ("matricula_activa", "egresos", "titulados", "eliminacion", "dejo_ucn", "ingresos"):
         assert np.allclose(alcance[nombre], getattr(proy, nombre)[..., [0, 1]].sum(-1))
     solo = agregar(proy, [2])
-    assert np.allclose(solo["cambio_programa"], proy.cambio_programa[..., 2], atol=1e-3)
-    assert np.allclose(solo["traslados_entrantes"], proy.traslados_entrantes[..., 2], atol=1e-3)
-    assert set(alcance) == set(SERIES)
+    assert np.allclose(solo["cambio_programa"], proy.cambio_programa[..., 2], rtol=0, atol=1e-9)
+    assert np.allclose(solo["traslados_entrantes"], proy.traslados_entrantes[..., 2], rtol=0, atol=1e-9)
+    assert set(alcance) == set(SERIES) | set(COHORTES)
+    for nombre in COHORTES:
+        assert np.allclose(alcance[nombre], getattr(proy, nombre)[..., [0, 1]].sum(-1))
 
 
 def test_graduation_does_not_reduce_stock_again():
@@ -197,7 +218,8 @@ def test_no_negative_quantities_with_extreme_multipliers():
         assert np.all(getattr(proy, nombre) >= 0), nombre
     assert np.all(proy.flujo_traslados >= 0)
     assert np.all(proy.semestral["stock"] >= 0)
-    assert np.all(proy.cohortes >= 0)
+    for nombre in COHORTES:
+        assert np.all(getattr(proy, nombre) >= 0), nombre
 
 
 def test_multipliers_scale_events_and_free_mass_goes_to_sigue():
@@ -228,7 +250,7 @@ def test_same_seed_same_result_bitwise():
     a = proyectar(datos, ajustes, semestres=6, realizaciones=70, semilla=123)
     b = proyectar(datos, ajustes, semestres=6, realizaciones=70, semilla=123)
     c = proyectar(datos, ajustes, semestres=6, realizaciones=70, semilla=124)
-    for nombre in SERIES + ("flujo_traslados", "cohortes", "saturada"):
+    for nombre in SERIES + COHORTES + ("flujo_traslados", "aristas", "saturada"):
         assert np.array_equal(getattr(a, nombre), getattr(b, nombre)), nombre
     assert a.cohortes_anios == b.cohortes_anios
     assert not np.array_equal(a.matricula_activa[1:], c.matricula_activa[1:])
@@ -310,31 +332,96 @@ def test_cohort_matrix_maps_slots_to_entry_years():
     alfa = np.array([0.0, 0.0, 0.0, 0.0, 1.0]) * 1000
     datos = hacer_datos([[1, 2, 4, 8]], alfa)
     proy = proyectar(datos, hacer_ajustes(datos, 2, ingresos=np.array([[0.0], [5.0]])), semestres=2, realizaciones=3, semilla=1)
-    assert proy.cohortes_anios == [2025, 2026, 2027]
-    assert proy.cohortes.shape == (3, 2)
-    assert np.allclose(proy.cohortes[:, 0], [8.0, 6.0, 1.0])
-    assert np.allclose(proy.cohortes[:, 1], [8.0, 6.0, 6.0])  # the 2027 cohort enters in 202710
-    assert np.allclose(proy.cohortes.sum(0), proy.matricula_activa[0].sum(-1))
+    # 2028 is the cohort of transferees moved in 202710 (they arrive in 202720); none here.
+    assert proy.cohortes_anios == [2025, 2026, 2027, 2028]
+    assert proy.cohortes_activos.shape == (4, 2, 1)
+    assert np.allclose(proy.cohortes_activos[:, 0, 0], [8.0, 6.0, 1.0, 0.0])
+    assert np.allclose(proy.cohortes_activos[:, 1, 0], [8.0, 6.0, 6.0, 0.0])  # the 2027 cohort enters in 202710
+    assert np.allclose(proy.cohortes_activos.sum(0), proy.matricula_activa[0])
 
 
-def test_transferees_join_the_destination_cohort_of_their_arrival_year():
+def test_transferees_join_the_cohort_of_their_arrival_semester_like_the_cut_stock():
     alfa = np.array([[[0.0, 0.1, 0.0, 0.0, 0.9]] * 2, [[0.0, 0.0, 0.0, 0.0, 1.0]] * 2]) * 1000
     destinos = np.array([[0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
     datos = hacer_datos([[0, 100], [0, 0]], alfa, destinos=destinos)
     proy = proyectar(datos, hacer_ajustes(datos, 2), semestres=2, realizaciones=0, semilla=1)
-    # 202620: 10 leave program 0 and arrive at 202710 (2027); 202710: 9 more arrive at 202720 (2027).
-    assert proy.cohortes_anios == [2026, 2027]
-    assert np.allclose(proy.cohortes[:, 0], [100.0, 0.0])
-    assert np.allclose(proy.cohortes[:, 1], [81.0, 19.0])
+    # 202620: 10 leave program 0 and arrive at 202710 -> cohort 2027; 202710: 9 more arrive at 202720 -> cohort 2028 (AAAA20 -> AAAA+1).
+    assert proy.cohortes_anios == [2026, 2027, 2028]
+    assert np.allclose(proy.cohortes_activos[:, 0], [[100.0, 0.0], [0.0, 0.0], [0.0, 0.0]])
+    assert np.allclose(proy.cohortes_activos[:, 1], [[81.0, 0.0], [0.0, 10.0], [0.0, 9.0]])
     assert np.allclose(proy.matricula_activa[0, 1], [81.0, 19.0])
     assert np.allclose(proy.traslados_entrantes[0, :, 1], [10.0, 9.0])
+
+
+def test_cohort_outputs_by_program_add_up_and_can_be_scoped():
+    datos, ajustes = sistema_aleatorio(semestres=8)
+    proy = proyectar(datos, ajustes, semestres=8, realizaciones=4, semilla=3)
+    c, a, p = len(proy.cohortes_anios), len(proy.anios), len(datos.programas)
+    assert not hasattr(proy, "cohortes")
+    for nombre, serie in (("cohortes_activos", "matricula_activa"), ("cohortes_egresos", "egresos"), ("cohortes_titulados", "titulados")):
+        cohorte = getattr(proy, nombre)
+        assert cohorte.shape == (c, a, p) and np.all(cohorte >= 0)
+        assert np.allclose(cohorte.sum(0), getattr(proy, serie)[0], rtol=0, atol=1e-9), nombre
+        alcance = agregar(proy, [1, 3])[nombre]
+        assert alcance.shape == (c, a)
+        assert np.allclose(alcance, cohorte[..., [1, 3]].sum(-1))
+    assert proy.cohortes_egresos.sum() > 0 and proy.cohortes_titulados.sum() > 0
+
+
+def test_titles_by_cohort_follow_the_egresses_of_that_cohort():
+    alfa = np.array([0.5, 0.0, 0.0, 0.0, 0.5]) * 1000
+    datos = hacer_datos([[0, 100]], alfa, rezago=[[0.0, 1.0]], prop_titulo=[0.8])
+    proy = proyectar(datos, hacer_ajustes(datos, 4, ingresos=np.array([[0.0], [40.0], [0.0]])), semestres=4, realizaciones=0, semilla=1)
+    # Cohort 2026 (slot 2): egresses 50 (2026), 25 + 12.5 (2027), 6.25 (2028). Cohort 2027 (40 in 202710): 20 (2027), 10 (2027), 5 (2028).
+    k26, k27 = proy.cohortes_anios.index(2026), proy.cohortes_anios.index(2027)
+    assert np.allclose(proy.cohortes_egresos[k26, :, 0], [50.0, 37.5, 6.25])
+    assert np.allclose(proy.cohortes_egresos[k27, :, 0], [0.0, 30.0, 5.0])
+    # Titles one semester later at 80 %: cohort 2026 -> 2027: 40 + 20, 2028: 10; cohort 2027 -> 2027: 16, 2028: 8.
+    assert np.allclose(proy.cohortes_titulados[k26, :, 0], [0.0, 60.0, 10.0])
+    assert np.allclose(proy.cohortes_titulados[k27, :, 0], [0.0, 16.0, 8.0])
+
+
+def test_edges_are_the_non_zero_destinations():
+    destinos = np.array([[0.0, 0.7, 0.0, 0.3], [0.2, 0.0, 0.0, 0.8], [0.0, 0.0, 0.0, 0.0]])
+    datos = hacer_datos([[10, 10], [10, 10], [10, 10]], np.array([0.0, 0.3, 0.0, 0.0, 0.7]) * 100, destinos=destinos)
+    proy = proyectar(datos, hacer_ajustes(datos, 2), semestres=2, realizaciones=5, semilla=1)
+    # A row with no destination sends every transfer out of scope (column P = 3).
+    assert proy.aristas.tolist() == [[0, 1], [0, 3], [1, 0], [1, 3], [2, 3]]
+    assert np.issubdtype(proy.aristas.dtype, np.integer)
+    assert proy.flujo_traslados.shape == (6, 2, 5)
+
+
+def test_thread_count_does_not_change_results(monkeypatch):
+    datos, ajustes = sistema_aleatorio(semestres=6)
+    monkeypatch.setenv("QUANTUM_HILOS", "1")
+    uno = proyectar(datos, ajustes, semestres=6, realizaciones=70, semilla=5)
+    monkeypatch.setenv("QUANTUM_HILOS", "4")
+    cuatro = proyectar(datos, ajustes, semestres=6, realizaciones=70, semilla=5)
+    assert motor._hilos() == 4
+    monkeypatch.setenv("QUANTUM_HILOS", "no-es-numero")
+    assert motor._hilos() == max(1, min(8, os.cpu_count() or 1))
+    monkeypatch.delenv("QUANTUM_HILOS")
+    assert motor._hilos() == max(1, min(8, os.cpu_count() or 1))
+    for nombre in SERIES + ("flujo_traslados",):
+        assert np.array_equal(getattr(uno, nombre), getattr(cuatro, nombre)), nombre
+
+
+def test_whole_float_counts_are_accepted_and_others_rejected():
+    datos, ajustes = sistema_aleatorio(semestres=4)
+    entero = proyectar(datos, ajustes, semestres=4, realizaciones=3, semilla=2)
+    flotante = proyectar(datos, ajustes, semestres=4.0, realizaciones=3.0, semilla=2)
+    assert flotante.periodos == entero.periodos
+    assert np.array_equal(flotante.matricula_activa, entero.matricula_activa)
+    for semestres, realizaciones, semilla in ((4.5, 3, 2), (4, 2.5, 2), ("4", 3, 2), (4, None, 2), (4, 3, 2.5), (4, 3, -1)):
+        with pytest.raises(ValueError):
+            proyectar(datos, ajustes, semestres=semestres, realizaciones=realizaciones, semilla=semilla)
 
 
 def test_zero_realizations_returns_only_the_expectation():
     datos, ajustes = sistema_aleatorio(semestres=4)
     proy = proyectar(datos, ajustes, semestres=4, realizaciones=0, semilla=1)
     assert proy.matricula_activa.shape == (1, 3, 4)
-    assert proy.flujo_traslados.shape == (1, 3, 4, 5)
+    assert proy.flujo_traslados.shape == (1, 3, len(proy.aristas))
     assert proy.semestral is None
 
 
