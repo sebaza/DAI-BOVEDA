@@ -1,0 +1,422 @@
+"""DAI Quantum API (``/simulador/quantum/*``): real engine on a small synthetic package, in-memory repositories, no database.
+
+The loaders of the mart (``datos.version_vigente`` / ``datos.cargar``), the backtest and the D131 reader are replaced by fakes at the seam the service
+uses; access goes through the in-memory adapter as in ``test_simulador_api.py``.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import uuid
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import get_settings
+from app.main import app
+from app.schemas import AuthUser
+from app.services import accesos
+from app.services import auth as auth_service
+from app.services.accesos import InMemoryAccessRepository
+from app.services.neural.db import get_neural_conn
+from app.services.simulador import repository as sim_repo
+from app.services.simulador.quantum import datos, escenarios, validacion
+from app.services.simulador.quantum.datos import Paquete, VersionNoEncontrada, armar_motor
+from app.services.simulador.quantum.escenarios import EscenariosEnMemoria
+from app.services.simulador.quantum.motor import VERSION_MOTOR
+
+LECTOR = "lector@ucn.cl"
+OTRO = "otro@ucn.cl"
+AJENO = "cualquiera@ucn.cl"
+SOLO_NEURAL = "neural@ucn.cl"
+ADMIN = "admin@ucn.cl"
+J = 4
+EVENTOS = np.array([0.0, 0.02, 0.05, 0.03, 0.90])
+
+
+def _tasas() -> dict:
+    filas = []
+    for j in range(J):
+        p = np.array([0.15, 0.02, 0.02, 0.01, 0.80]) if j == J - 1 else EVENTOS
+        filas.append((p * 400.0).tolist())
+    return {"j_max": J, "alfa": filas, "n_riesgo": [500] * J, "fuente": "propia"}
+
+
+def _programa(cod, facultad, sede, n=300, prop_titulo=0.9) -> dict:
+    return {"cod_programa": cod, "facultad": facultad, "sede": sede, "duracion_nominal_sem": 8, "tasas": _tasas(),
+            "stock_inicial": [{"j": j, "n": n} for j in range(1, J + 1)], "destinos": {"fuera_alcance": 1.0},
+            "titulacion": {"proporcion_enlazada": prop_titulo, "rezago_sem": [0.5, 0.5]}}
+
+
+def hacer_paquete(ingresos=400.0, prop_titulo=0.9) -> Paquete:
+    progs = [_programa("A", "Ingenieria", "Coquimbo", prop_titulo=prop_titulo), _programa("B", "Ingenieria", "Coquimbo", 250, prop_titulo),
+             _programa("C", "Ciencias", "Antofagasta", 200, prop_titulo)]
+    cods = [p["cod_programa"] for p in progs]
+    fila = lambda a: {"anio": a, "matricula_activa": 1000.0 + a - 2022, "ingresos": 300, "egresos": 90, "cambio_programa": 10,
+                      "eliminacion": 30, "dejo_ucn": 20, "persona_key": "NO-DEBE-SALIR", "stock": [1, 2, 3]}
+    return Paquete(
+        meta={"version_datos": "x", "corte": "202610", "secreto": "NO-DEBE-SALIR"}, motor=armar_motor(progs, "202610"),
+        catalogo=[{"cod_programa": p["cod_programa"], "nombre": f"Carrera {p['cod_programa']}", "facultad": p["facultad"], "sede": p["sede"],
+                   "duracion_nominal_sem": 8, "fuente": "propia", "alfa": [[1, 2, 3, 4, 5]], "rut": "1-9"} for p in progs],
+        ingresos_base=np.full(len(cods), ingresos), serie={c: [fila(a) for a in range(2022, 2027)] for c in cods},
+        oficial={"A": [{"anio": 2022, "matricula_oficial": 1100, "j": 3}]}, interrupcion={"A": 4.0, "B": 2.0, "C": 3.0}, backtest={"origenes": []},
+        serie_completa={})
+
+
+def backtest_falso(cobertura=0.9, medidos=(1, 2, 3, 4, 5), gana=True) -> dict:
+    escala = {"ucn": {h: 0.05 * h for h in medidos}}
+    return {"origenes": [], "escala_relativa": escala, "cobertura_ucn": {h: cobertura for h in medidos},
+            "cobertura_ucn_ensanchada": {h: 0.9 for h in medidos}, "gana_a_persistencia": gana,
+            "gate": {"origen": "202210", "gana": gana, "series": {"matricula_activa": {"wape_motor": 0.02, "wape_persistencia": 0.03}}}}
+
+
+def vacantes_falsas() -> dict:
+    return {"meta": {}, "programas": [{"cod_programa": "A", "tramos": [
+        {"delta": 0, "n": 100.0, "vacantes_sin_llenar": 0.0}, {"delta": 5, "n": 104.0, "vacantes_sin_llenar": 1.0}]}]}
+
+
+def _conexion_falsa():
+    yield object()
+
+
+@pytest.fixture()
+def estado():
+    """Mutable fake of the mart: current version, packages by version and the backtest in force."""
+    return {"vigente": "v1", "paquetes": {"v1": hacer_paquete(), "v2": hacer_paquete(ingresos=600.0)}, "backtest": backtest_falso(),
+            "vacantes": vacantes_falsas()}
+
+
+@pytest.fixture()
+def repo_esc():
+    return EscenariosEnMemoria()
+
+
+@pytest.fixture()
+def api(monkeypatch, estado, repo_esc):
+    monkeypatch.setattr(get_settings(), "boveda_database_url", "postgresql+psycopg://configurada-solo-en-test")
+    r = InMemoryAccessRepository()
+    r.add_module("simulador", "DAI Simulador")
+    r.add_module("neural", "DAI Neural")
+    for correo in (LECTOR, OTRO):
+        r.grant_access("simulador", correo, "lector", by="test")
+    r.grant_access("neural", SOLO_NEURAL, "lector", by="test")
+    r.add_admin(ADMIN)
+    accesos.configure(r)
+    escenarios.configure(repo_esc)
+    app.dependency_overrides[get_neural_conn] = _conexion_falsa
+    monkeypatch.setattr(datos, "version_vigente", lambda conn: estado["vigente"])
+
+    def cargar(conn, version):
+        if version not in estado["paquetes"]:
+            raise VersionNoEncontrada(version)
+        return estado["paquetes"][version]
+
+    monkeypatch.setattr(datos, "cargar", cargar)
+    monkeypatch.setattr(validacion, "cargar_backtest", lambda version, paquete, *a, **k: estado["backtest"])
+    monkeypatch.setattr(sim_repo, "simulador_vacantes", lambda conn: estado["vacantes"])
+    with TestClient(app) as client:
+        yield client
+    app.dependency_overrides.clear()
+    accesos.reset()
+    escenarios.reset()
+
+
+def _h(email: str) -> dict:
+    user = AuthUser(email=email, name=email, auth_mode="google")
+    return {"Authorization": f"Bearer {auth_service.build_login_response(user, message='', next_step='').session_token}"}
+
+
+def esc(palancas=None, nombre="Prueba", vista=None, horizonte=5, realizaciones=40, semilla=7) -> dict:
+    return {"nombre": nombre, "alcance_vista": vista or {"tipo": "ucn", "valores": []}, "horizonte_anios": horizonte,
+            "palancas": palancas or [], "semilla": semilla, "realizaciones": realizaciones}
+
+
+def palanca(tipo="matricula_nueva", valor=10.0, unidad="porcentaje", alcance=None, aplicacion=None) -> dict:
+    return {"tipo": tipo, "alcance": alcance or {"tipo": "ucn", "valores": []}, "valor": valor, "unidad": unidad,
+            "aplicacion": aplicacion or {"modo": "inmediata"}}
+
+
+def ejecutar(api, cuerpo, email=LECTOR):
+    return api.post("/simulador/quantum/ejecutar", json=cuerpo, headers=_h(email))
+
+
+def guardar(api, cuerpo, email=LECTOR):
+    return api.post("/simulador/quantum/escenarios", json=cuerpo, headers=_h(email))
+
+
+# --------------------------------------------------------------------------- #
+# Access
+# --------------------------------------------------------------------------- #
+RUTAS = [("get", "/simulador/quantum/base"), ("post", "/simulador/quantum/ejecutar"), ("get", "/simulador/quantum/escenarios"),
+         ("post", "/simulador/quantum/escenarios"), ("get", f"/simulador/quantum/escenarios/{uuid.uuid4()}"),
+         ("get", f"/simulador/quantum/escenarios/{uuid.uuid4()}/ejecutar"), ("get", "/simulador/quantum/validacion")]
+
+
+@pytest.mark.parametrize("metodo,ruta", RUTAS)
+def test_requires_module_access(api, metodo, ruta):
+    kw = {"json": esc()} if metodo == "post" else {}
+    assert getattr(api, metodo)(ruta, **kw).status_code == 401
+    for correo in (AJENO, SOLO_NEURAL):
+        assert getattr(api, metodo)(ruta, headers=_h(correo), **kw).status_code == 403
+
+
+# --------------------------------------------------------------------------- #
+# Run: base, scenario, difference
+# --------------------------------------------------------------------------- #
+def test_run_returns_base_scenario_and_difference(api):
+    r = ejecutar(api, esc([palanca(valor=20.0)]))
+    assert r.status_code == 200
+    j = r.json()
+    assert j["version_datos"] == "v1" and j["version_vigente"] is True and j["version_motor"] == VERSION_MOTOR
+    assert j["semilla"] == 7 and j["realizaciones"] == 40 and j["horizonte_anios"] == 5
+    assert j["anios"] == [2026, 2027, 2028, 2029, 2030, 2031]
+    for nombre in ("base", "escenario", "diferencia"):
+        for serie in ("matricula_activa", "ingresos", "egresos", "titulados"):
+            assert len(j[nombre][serie]) == 6
+    b, e, d = (j[k]["matricula_activa"][-1] for k in ("base", "escenario", "diferencia"))
+    assert e["esperado"] > b["esperado"] and d["esperado"] == pytest.approx(e["esperado"] - b["esperado"])
+    assert set(b) == {"esperado", "p5", "p50", "p95", "extrapolado"} and b["p5"] <= b["p50"] <= b["p95"]
+    assert j["diferencia_pct"][0] == 0 and j["diferencia_pct"][-1] == pytest.approx(d["esperado"] / b["esperado"] * 100.0)
+    assert j["acumulado"]["ingresos"] > 0 and j["rango"] == "monte_carlo" and j["aviso_validacion"] is False
+    assert [f["anio"] for f in j["flujos"]] == [2027, 2028, 2029, 2030, 2031]
+    f = j["flujos"][0]
+    assert set(f) == {"anio", "ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn", "siguen"} and f["siguen"] >= 0
+    assert j["cohortes"] and all(len(c["activos"]) == 6 for c in j["cohortes"])
+    assert "matricula_no_oficial" in j["avisos"] and j["supuestos"]
+
+
+def test_base_scenario_with_no_levers_has_zero_difference(api):
+    j = ejecutar(api, esc()).json()
+    for serie, bandas in j["diferencia"].items():
+        if bandas is None:
+            continue
+        for b in bandas:
+            assert b["esperado"] == 0 and b["p5"] == 0 and b["p50"] == 0 and b["p95"] == 0, serie
+    assert all(v == 0 for v in j["diferencia_pct"]) and all(v == 0 for v in j["acumulado"].values())
+    assert j["base"] == j["escenario"]
+
+
+def test_view_scope_aggregates_only_its_programs(api):
+    todo = ejecutar(api, esc()).json()["base"]["matricula_activa"][0]["esperado"]
+    una = ejecutar(api, esc(vista={"tipo": "carreras", "valores": ["A"]})).json()["base"]["matricula_activa"][0]["esperado"]
+    assert una == pytest.approx(1200.0) and todo == pytest.approx(1200.0 + 1000.0 + 800.0)
+
+
+def test_conflicting_levers_return_422_with_field(api):
+    cuerpo = esc([palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]}),
+                  palanca("matricula_nueva", 10.0, "porcentaje", {"tipo": "carreras", "valores": ["A"]})])
+    r = ejecutar(api, cuerpo)
+    assert r.status_code == 422 and r.json()["detail"]["campo"] == "palancas" and "vacantes" in r.json()["detail"]["mensaje"]
+    assert ejecutar(api, esc(realizaciones=5000)).json()["detail"]["campo"] == "realizaciones"
+    assert api.get("/simulador/quantum/base", params={"tipo": "facultad", "valor": "Nada"}, headers=_h(LECTOR)).status_code == 422
+
+
+def test_vacancy_lever_uses_the_d131_steps(api):
+    ok = ejecutar(api, esc([palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]})]))
+    assert ok.status_code == 200 and ok.json()["diferencia"]["ingresos"][1]["esperado"] == pytest.approx(4.0)  # +5 vacancies, 1 already unfilled
+    assert ejecutar(api, esc([palanca("vacantes", 10.0, "personas", {"tipo": "carreras", "valores": ["A"]})])).status_code == 422
+
+
+def test_unknown_data_version_answers_404(api, estado):
+    estado["paquetes"].clear()
+    assert ejecutar(api, esc()).status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# Avisos
+# --------------------------------------------------------------------------- #
+def test_titulados_null_when_not_measurable(api, estado):
+    estado["paquetes"]["v1"] = hacer_paquete(prop_titulo=0.5)
+    j = ejecutar(api, esc()).json()
+    assert j["titulacion_medible"] is False and "titulacion_no_medible" in j["avisos"]
+    assert j["base"]["titulados"] is None and j["escenario"]["titulados"] is None and j["diferencia"]["titulados"] is None
+    assert "titulados" not in j["acumulado"]
+    estado["paquetes"]["v1"] = hacer_paquete(prop_titulo=0.8)
+    j = ejecutar(api, esc()).json()
+    assert j["titulacion_medible"] is True and "titulacion_no_medible" not in j["avisos"] and len(j["base"]["titulados"]) == 6
+
+
+def test_widened_range_and_extrapolation_are_flagged(api, estado):
+    estado["backtest"] = backtest_falso(cobertura=0.5, medidos=(1, 2, 3), gana=False)
+    j = ejecutar(api, esc()).json()
+    assert j["rango"] == "ensanchado_backtest" and {"ensanchado_backtest", "extrapolado"} <= set(j["avisos"]) and j["aviso_validacion"] is True
+    bandas = j["base"]["matricula_activa"]
+    assert bandas[0]["extrapolado"] is False and bandas[1]["extrapolado"] is False and bandas[4]["extrapolado"] is True
+    estado["backtest"] = backtest_falso()
+    assert ejecutar(api, esc()).json()["rango"] == "monte_carlo"
+
+
+def test_effect_levers_carry_their_assumption_notice(api):
+    j = ejecutar(api, esc([palanca("retencion_primer_anio", 3.0, "pp")])).json()
+    assert "supuesto_efecto" in j["avisos"] and any("supuesto" in s.lower() for s in j["supuestos"])
+
+
+# --------------------------------------------------------------------------- #
+# Saved scenarios
+# --------------------------------------------------------------------------- #
+def test_saved_scenario_runs_on_its_own_data_version(api, estado):
+    g = guardar(api, esc([palanca()])).json()
+    assert g["version_datos"] == "v1" and g["version_motor"] == VERSION_MOTOR and g["autor_correo"] == LECTOR
+    estado["vigente"] = "v2"
+    guardado = api.get(f"/simulador/quantum/escenarios/{g['id']}/ejecutar", headers=_h(OTRO)).json()
+    assert guardado["version_datos"] == "v1" and guardado["version_vigente"] is False
+    nuevo = ejecutar(api, esc([palanca()])).json()
+    assert nuevo["version_datos"] == "v2" and nuevo["version_vigente"] is True
+    assert guardado["base"]["ingresos"][1]["esperado"] != nuevo["base"]["ingresos"][1]["esperado"]
+
+
+def test_save_validates_and_lists(api):
+    assert guardar(api, esc(realizaciones=5000)).status_code == 422
+    a = guardar(api, esc(nombre="Uno")).json()
+    guardar(api, esc(nombre="Dos"), email=OTRO)
+    nombres = {x["nombre"] for x in api.get("/simulador/quantum/escenarios", headers=_h(LECTOR)).json()}
+    assert nombres == {"Uno", "Dos"}
+    assert api.get(f"/simulador/quantum/escenarios/{a['id']}", headers=_h(OTRO)).json()["escenario"]["nombre"] == "Uno"
+    assert api.get(f"/simulador/quantum/escenarios/{uuid.uuid4()}", headers=_h(OTRO)).status_code == 404
+
+
+def test_only_author_or_admin_edits_and_archives(api):
+    g = guardar(api, esc(nombre="Mio")).json()
+    url = f"/simulador/quantum/escenarios/{g['id']}"
+    assert api.put(url, json=esc(nombre="Ajeno"), headers=_h(OTRO)).status_code == 403
+    assert api.post(url + "/archivar", headers=_h(OTRO)).status_code == 403
+    nuevo = api.put(url, json=esc(nombre="Editado", semilla=9), headers=_h(LECTOR))
+    assert nuevo.status_code == 200 and nuevo.json()["nombre"] == "Editado" and nuevo.json()["escenario"]["semilla"] == 9
+    assert nuevo.json()["version_datos"] == "v1"
+    assert api.put(url, json=esc(realizaciones=5000), headers=_h(LECTOR)).status_code == 422
+    assert api.post(url + "/archivar", headers=_h(ADMIN)).status_code == 204
+    assert api.get(url, headers=_h(OTRO)).status_code == 404 and api.get(url, headers=_h(LECTOR)).status_code == 200
+
+
+def test_duplicate_has_caller_as_author_current_versions_and_origin(api, estado):
+    g = guardar(api, esc(nombre="Plan", palancas=[palanca()]), email=LECTOR).json()
+    estado["vigente"] = "v2"
+    r = api.post(f"/simulador/quantum/escenarios/{g['id']}/duplicar", headers=_h("Otro@UCN.cl"))
+    assert r.status_code == 201
+    c = r.json()
+    assert c["id"] != g["id"] and c["nombre"] == "Plan (copia)" and c["autor_correo"] == OTRO
+    assert c["version_datos"] == "v2" and c["version_motor"] == VERSION_MOTOR and c["origen_id"] == g["id"]
+    assert c["escenario"]["palancas"] == g["escenario"]["palancas"]
+    largo = guardar(api, esc(nombre="x" * 120)).json()
+    assert len(api.post(f"/simulador/quantum/escenarios/{largo['id']}/duplicar", headers=_h(LECTOR)).json()["nombre"]) <= 120
+    assert api.post(f"/simulador/quantum/escenarios/{uuid.uuid4()}/duplicar", headers=_h(LECTOR)).status_code == 404
+
+
+# --------------------------------------------------------------------------- #
+# Exports
+# --------------------------------------------------------------------------- #
+def test_reproducible_json_export_is_bytewise_identical(api):
+    g = guardar(api, esc([palanca()])).json()
+    url = f"/simulador/quantum/escenarios/{g['id']}/exportar"
+    a, b = api.get(url, params={"formato": "json"}, headers=_h(LECTOR)), api.get(url, params={"formato": "json"}, headers=_h(OTRO))
+    assert a.status_code == 200 and a.content == b.content
+    j = a.json()
+    assert j["escenario"]["nombre"] == "Prueba" and j["semilla"] == 7
+    assert j["versiones"] == {"datos": "v1", "motor": VERSION_MOTOR} and j["resultado"]["version_datos"] == "v1"
+
+
+def test_csv_export_has_header_with_versions_and_seed(api):
+    g = guardar(api, esc([palanca()], nombre="Plan\nmalicioso")).json()
+    r = api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "csv"}, headers=_h(LECTOR))
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/csv") and "attachment" in r.headers["content-disposition"]
+    lineas = r.text.splitlines()
+    cabecera = [x for x in lineas if x.startswith("#")]
+    texto = "\n".join(cabecera)
+    assert "escenario: Plan malicioso" in texto and "version_datos: v1" in texto and f"version_motor: {VERSION_MOTOR}" in texto
+    assert "semilla: 7" in texto and "fecha_ejecucion:" in texto
+    filas = list(csv.DictReader(io.StringIO("\n".join(x for x in lineas if not x.startswith("#")))))
+    assert list(filas[0]) == ["anio", "indicador", "base_esperado", "base_p5", "base_p95", "escenario_esperado", "escenario_p5",
+                              "escenario_p95", "diferencia"]
+    assert {f["indicador"] for f in filas} >= {"matricula_activa", "ingresos", "egresos"} and {int(f["anio"]) for f in filas} == set(range(2026, 2032))
+    assert api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "xml"}, headers=_h(LECTOR)).status_code == 422
+
+
+# --------------------------------------------------------------------------- #
+# Audit: fail closed
+# --------------------------------------------------------------------------- #
+def test_every_execution_is_audited_with_the_fingerprint(api, repo_esc):
+    ejecutar(api, esc(), email="Lector@UCN.cl")
+    g = guardar(api, esc()).json()
+    api.get(f"/simulador/quantum/escenarios/{g['id']}/ejecutar", headers=_h(OTRO))
+    (c1, h1, v1, id1), (c2, h2, v2, id2) = repo_esc.auditoria
+    assert (c1, v1, id1) == (LECTOR, "v1", None) and (c2, v2, str(id2)) == (OTRO, "v1", g["id"]) and len(h1) == 64 and h1 == h2
+
+
+def test_audit_failure_returns_503_and_no_result(api, repo_esc):
+    repo_esc.fallar_auditoria = True
+    r = ejecutar(api, esc([palanca()]))
+    assert r.status_code == 503 and "matricula_activa" not in r.text and set(r.json()) == {"detail"}
+    g = repo_esc.crear(escenarios.Escenario.model_validate(esc()), LECTOR, "v1", VERSION_MOTOR)
+    for ruta in (f"/ejecutar", f"/exportar?formato=json", f"/exportar?formato=csv"):
+        r = api.get(f"/simulador/quantum/escenarios/{g.id}{ruta}", headers=_h(LECTOR))
+        assert r.status_code == 503 and "matricula_activa" not in r.text
+
+
+def test_missing_repository_answers_503(api):
+    escenarios.configure(escenarios.EscenariosDenegado("sin base"))
+    assert api.get("/simulador/quantum/escenarios", headers=_h(LECTOR)).status_code == 503
+    assert ejecutar(api, esc()).status_code == 503
+
+
+# --------------------------------------------------------------------------- #
+# Base, validation, disclosure
+# --------------------------------------------------------------------------- #
+def test_base_describes_scope_history_and_levers(api):
+    j = api.get("/simulador/quantum/base", params={"tipo": "carreras", "valor": "A,B"}, headers=_h(LECTOR)).json()
+    assert j["version_datos"] == "v1" and j["horizontes"] == [1, 3, 5, 10, 15]
+    assert {c["cod_programa"] for c in j["catalogo"]} == {"A", "B", "C"}
+    assert {p["tipo"] for p in j["palancas"]} == {"matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"}
+    assert [h["anio"] for h in j["historico"]] == [2022, 2023, 2024, 2025, 2026] and j["historico"][0]["matricula_activa"] == 2000.0
+    assert j["oficial"] == [{"anio": 2022, "matricula_oficial": 1100, "programas": 1}] and j["interrupcion_pct"] == pytest.approx(3.0, abs=1.0)
+    ucn = api.get("/simulador/quantum/base", headers=_h(LECTOR)).json()
+    assert ucn["historico"][0]["matricula_activa"] == 3000.0
+
+
+def test_validation_endpoint_serves_the_gate_for_the_current_version(api, estado):
+    j = api.get("/simulador/quantum/validacion", headers=_h(LECTOR)).json()
+    assert j["version_datos"] == "v1" and j["aviso_validacion"] is False and j["gana_a_persistencia"] is True
+    assert j["cobertura_ucn"]["1"] == 0.9
+    estado["backtest"] = backtest_falso(gana=False)
+    assert api.get("/simulador/quantum/validacion", headers=_h(LECTOR)).json()["aviso_validacion"] is True
+
+
+def _claves(x):
+    if isinstance(x, dict):
+        for k, v in x.items():
+            yield k
+            yield from _claves(v)
+    elif isinstance(x, list):
+        for v in x:
+            yield from _claves(v)
+
+
+def test_no_stock_by_program_and_slot_in_any_response(api):
+    g = guardar(api, esc([palanca()])).json()
+    base = f"/simulador/quantum/escenarios/{g['id']}"
+    respuestas = [ejecutar(api, esc([palanca()])), api.get("/simulador/quantum/base", headers=_h(LECTOR)),
+                  api.get("/simulador/quantum/validacion", headers=_h(LECTOR)), api.get("/simulador/quantum/escenarios", headers=_h(LECTOR)),
+                  api.get(base, headers=_h(LECTOR)), api.get(base + "/ejecutar", headers=_h(LECTOR)),
+                  api.get(base + "/exportar", params={"formato": "json"}, headers=_h(LECTOR))]
+    for r in respuestas:
+        assert r.status_code == 200, r.url
+        assert not {"j", "stock", "alfa", "stock_inicial", "destinos"} & set(_claves(r.json())), r.url
+
+
+def test_response_fields_are_allowlisted(api):
+    g = guardar(api, esc()).json()
+    textos = [ejecutar(api, esc()).text, api.get("/simulador/quantum/base", headers=_h(LECTOR)).text,
+              api.get(f"/simulador/quantum/escenarios/{g['id']}/ejecutar", headers=_h(LECTOR)).text,
+              api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "csv"}, headers=_h(LECTOR)).text,
+              api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "json"}, headers=_h(LECTOR)).text]
+    for t in textos:
+        for prohibido in ("NO-DEBE-SALIR", "persona_key", "secreto", "rut", "alfa"):
+            assert prohibido not in t, prohibido
+
+
+def test_history_is_served_from_2022_only(api, estado):
+    for filas in estado["paquetes"]["v1"].serie.values():
+        filas.insert(0, {"anio": 2016, "matricula_activa": 1.0})  # a package that still held earlier years
+    j = api.get("/simulador/quantum/base", headers=_h(LECTOR)).json()
+    assert min(h["anio"] for h in j["historico"]) >= 2022

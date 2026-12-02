@@ -87,6 +87,11 @@ def test_audit_failure_raises(repo):
         repo.auditar(OTRO, "h" * 64, "v1", None)
 
 
+def test_in_memory_audit_lowercases_the_email_like_postgres(repo):
+    repo.auditar("Mixto@UCN.cl", "h" * 64, "v1", None)
+    assert repo.auditoria[-1][0] == "mixto@ucn.cl"
+
+
 def test_fingerprint_changes_with_any_parameter_or_version(monkeypatch):
     base = huella(escenario(), "v1")
     assert re.fullmatch(r"[0-9a-f]{64}", base)
@@ -147,7 +152,8 @@ def test_postgres_adapter_roundtrip_on_throwaway_schema():
     import psycopg
 
     env = os.environ
-    ddl = SQL.read_text(encoding="utf-8").replace("boveda.", f"{T}.")
+    ddl = re.sub(r"boveda", T, SQL.read_text(encoding="utf-8"))  # every reference to the schema, not only "boveda."
+    assert not re.search(r"boveda", ddl) and "boveda_app" in ddl  # the real schema is never touched; the role name stays
     with psycopg.connect(host=env["DEV_HOST"], port=env["DEV_PORT"], dbname=env["DEV_DB"], user=env["DEV_USER"],
                          password=env["DEV_PASSWORD"], autocommit=True) as c:
         c.execute(f"DROP SCHEMA IF EXISTS {T} CASCADE")

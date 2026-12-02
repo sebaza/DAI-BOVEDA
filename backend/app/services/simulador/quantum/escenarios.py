@@ -145,7 +145,7 @@ class EscenariosEnMemoria:
     def auditar(self, correo: str, huella: str, version_datos: str, escenario_id: UUID | None) -> None:
         if self.fallar_auditoria:
             raise AuditoriaFallida("No se pudo registrar la auditoría de la ejecución.")
-        self.auditoria.append((correo, huella, version_datos, escenario_id))
+        self.auditoria.append((_norm(correo), huella, version_datos, escenario_id))
 
 
 # --------------------------------------------------------------------------- #

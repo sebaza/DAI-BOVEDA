@@ -1,0 +1,316 @@
+"""Orchestration of the DAI Quantum API: load a data version, validate and resolve the scenario, run base and scenario with the same seed
+(common random numbers), aggregate the view scope, widen the bands with the backtest, audit (fail closed) and build the allow-listed response.
+
+Nothing here touches SQL directly: the mart goes through ``datos`` and the D131 vacancy steps through ``repository.simulador_vacantes``.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+from datetime import date
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from uuid import UUID
+
+import numpy as np
+
+from app.schemas import AuthUser
+from app.services.simulador import repository as lectura
+from app.services.simulador.quantum import datos, escenarios, validacion
+from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado, huella
+from app.services.simulador.quantum.motor import VERSION_MOTOR, agregar, proyectar
+from app.services.simulador.quantum.palancas import (
+    _EFECTO, _UNIDADES, RANGOS, Alcance, Escenario, _indices, resolver, validar)
+from app.services.simulador.quantum.schemas import (
+    Banda, BaseQuantum, CatalogoPrograma, FilaCohorte, Flujo, Metricas, OrigenValidado, PalancaDescriptor, PuertaValidacion, PuntoHistorico,
+    PuntoOficial, ResultadoEjecucion, Serie, SerieValidada, Validacion)
+
+SERIES = ("matricula_activa", "ingresos", "traslados_entrantes", "egresos", "titulados", "cambio_programa", "eliminacion", "dejo_ucn")
+FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
+HORIZONTES = [1, 3, 5, 10, 15]
+UMBRAL_TITULACION = 0.80
+SUFIJO_COPIA = " (copia)"
+MAX_NOMBRE = 120
+
+SUPUESTOS = [
+    "Las tasas de egreso, cambio de programa y salida se estiman con los últimos cinco años cerrados y se suponen estables durante todo el horizonte.",
+    "La matrícula activa de cada año corresponde al primer semestre (AAAA10) y sigue las definiciones de DAI Neural; no es la cifra oficial.",
+    "Los ingresos de cada año repiten los de la última cohorte observada, salvo que una palanca los modifique.",
+]
+SUPUESTO_VACANTES = "La curva de matrícula esperada por tramo de vacantes (D131) se supone estable después de 2027."
+SUPUESTO_EFECTO = ("El efecto de las palancas de retención, salida posterior y egreso oportuno es un supuesto del escenario: "
+                   "no se midió una intervención equivalente.")
+
+
+# ------------------------------------------------------------------------------------------------------ loading
+def _vacantes(conn) -> Dict[str, List[dict]]:
+    """D131 steps by program code (``{}`` when the mart of the simulator was not exported)."""
+    doc = lectura.simulador_vacantes(conn)
+    return {str(p["cod_programa"]): list(p.get("tramos") or []) for p in (doc or {}).get("programas", [])}
+
+
+def _cargar(conn, version: Optional[str]) -> Tuple[str, str, datos.Paquete]:
+    """``(version used, current version, package)``; ``VersionNoEncontrada`` when either does not exist."""
+    vigente = datos.version_vigente(conn)
+    usada = version or vigente
+    return usada, vigente, datos.cargar(conn, usada)
+
+
+# ------------------------------------------------------------------------------------------------------ bands
+def _bandas(m: np.ndarray) -> List[Banda]:
+    """Bands of a ``(R+1, A)`` array: row 0 is the expectation, rows 1.. the realizations."""
+    esperado = m[0]
+    if m.shape[0] > 1:
+        p5, p50, p95 = np.percentile(m[1:], [5, 50, 95], axis=0)
+    else:
+        p5 = p50 = p95 = esperado
+    return [Banda(esperado=float(e), p5=float(a), p50=float(b), p95=float(c)) for e, a, b, c in zip(esperado, p5, p50, p95)]
+
+
+def _ensanchadas(m: np.ndarray, escala: Mapping[int, float], cobertura: Mapping[int, float]) -> Tuple[List[Banda], bool]:
+    """Bands of the stock widened where the UCN backtest coverage is below 80 % (projected years only); returns them and whether any was widened."""
+    bandas = _bandas(m)
+    if len(bandas) < 2 or not escala or not cobertura:
+        return bandas, False
+    ens = validacion.ensanchar(
+        {"p5": np.array([b.p5 for b in bandas[1:]]), "p50": np.array([b.p50 for b in bandas[1:]]), "p95": np.array([b.p95 for b in bandas[1:]]),
+         "cobertura": cobertura}, escala, m[0, 1:])
+    for i, b in enumerate(bandas[1:]):
+        bandas[i + 1] = Banda(esperado=b.esperado, p5=float(ens["p5"][i]), p50=b.p50, p95=float(ens["p95"][i]), extrapolado=bool(ens["extrapolado"][i]))
+    return bandas, ens["rango"] == "ensanchado_backtest"
+
+
+def _ambito(alcance: Alcance) -> str:
+    """Backtest scope that matches the view: a single faculty or program has its own scale, anything else uses the UCN one."""
+    if alcance.tipo == "facultad" and len(alcance.valores) == 1:
+        return f"facultad:{alcance.valores[0]}"
+    if alcance.tipo == "carreras" and len(alcance.valores) == 1:
+        return f"programa:{alcance.valores[0]}"
+    return validacion.UCN
+
+
+def _escala_y_cobertura(bt: Mapping[str, Any], alcance: Alcance) -> Tuple[Dict[int, float], Dict[int, float]]:
+    escalas = bt.get("escala_relativa") or {}
+    escala = escalas.get(_ambito(alcance)) or escalas.get(validacion.UCN) or {}
+    return ({int(h): float(v) for h, v in escala.items()}, {int(h): float(v) for h, v in (bt.get("cobertura_ucn") or {}).items()})
+
+
+# ------------------------------------------------------------------------------------------------------ run
+def _titulacion_medible(proy, motor, idx: np.ndarray) -> bool:
+    """Weighted share of egresses that get a title in the scope (weights: expected base egresses over the horizon) reaches 80 %."""
+    peso = proy.egresos[0][:, idx].sum(0)
+    prop = np.asarray(motor.prop_titulo)[idx]
+    media = float(np.average(prop, weights=peso)) if peso.sum() > 0 else float(prop.mean())
+    return media >= UMBRAL_TITULACION
+
+
+def _serie(agg: Mapping[str, np.ndarray], medible: bool, escala, cobertura) -> Tuple[Serie, bool]:
+    campos: Dict[str, Any] = {}
+    ensanchada = False
+    for nombre in SERIES:
+        if nombre == "titulados" and not medible:
+            campos[nombre] = None
+        elif nombre == "matricula_activa":
+            campos[nombre], ensanchada = _ensanchadas(agg[nombre], escala, cobertura)
+        else:
+            campos[nombre] = _bandas(agg[nombre])
+    return Serie(**campos), ensanchada
+
+
+def _diferencia(b: Mapping[str, np.ndarray], e: Mapping[str, np.ndarray], medible: bool) -> Serie:
+    return Serie(**{n: (None if n == "titulados" and not medible else _bandas(e[n] - b[n])) for n in SERIES})
+
+
+def _flujos(agg: Mapping[str, np.ndarray], anios: Sequence[int]) -> List[Flujo]:
+    """Expected flows of the projected years. ``siguen`` = stock of the previous year + entries - exits (the people who carry on to next year)."""
+    esperado = {n: agg[n][0] for n in FLUJOS + ("matricula_activa",)}
+    salida = []
+    for a in range(1, len(anios)):
+        entra = esperado["ingresos"][a] + esperado["traslados_entrantes"][a]
+        sale = sum(esperado[n][a] for n in ("egresos", "cambio_programa", "eliminacion", "dejo_ucn"))
+        salida.append(Flujo(anio=anios[a], siguen=float(max(esperado["matricula_activa"][a - 1] + entra - sale, 0.0)),
+                            **{n: float(esperado[n][a]) for n in FLUJOS}))
+    return salida
+
+
+def _cohortes(agg: Mapping[str, np.ndarray], cohortes_anios: Sequence[int], anios: Sequence[int]) -> List[FilaCohorte]:
+    filas = []
+    for c, anio_c in enumerate(cohortes_anios):
+        valores = [None if anio_c > y else float(v) for v, y in zip(agg["cohortes_activos"][c], anios)]
+        if any(v for v in valores):
+            filas.append(FilaCohorte(cohorte=int(anio_c), activos=valores))
+    return filas
+
+
+def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, escenario_id: Optional[UUID] = None) -> ResultadoEjecucion:
+    """Runs ``esc`` on ``version`` (``None``: the current one). ``ErrorPalanca`` / ``VersionNoEncontrada`` before any work is done;
+    ``AuditoriaFallida`` when the run could not be audited (nothing is returned then)."""
+    usada, vigente, paquete = _cargar(conn, version)
+    motor = paquete.motor
+    vacantes = _vacantes(conn)
+    ajustes, avisos_palancas = resolver(esc, motor, vacantes, paquete.ingresos_base)
+    ajustes_base, _ = resolver(esc.model_copy(update={"palancas": []}), motor, vacantes, paquete.ingresos_base)
+    semestres = 2 * esc.horizonte_anios
+    proy_b = proyectar(motor, ajustes_base, semestres, esc.realizaciones, esc.semilla)
+    proy_e = proyectar(motor, ajustes, semestres, esc.realizaciones, esc.semilla) if esc.palancas else proy_b
+
+    idx = _indices(esc.alcance_vista, motor, "alcance_vista")
+    agg_b, agg_e = agregar(proy_b, idx), agregar(proy_e, idx)
+    bt = validacion.cargar_backtest(usada, paquete)
+    escala, cobertura = _escala_y_cobertura(bt, esc.alcance_vista)
+    medible = _titulacion_medible(proy_b, motor, idx)
+    base, ens_b = _serie(agg_b, medible, escala, cobertura)
+    escenario, ens_e = _serie(agg_e, medible, escala, cobertura)
+    rango = "ensanchado_backtest" if ens_b or ens_e else "monte_carlo"
+
+    anios = list(proy_b.anios)
+    b0, e0 = agg_b["matricula_activa"][0], agg_e["matricula_activa"][0]
+    pct = [float((e - b) / b * 100.0) if b else None for b, e in zip(b0, e0)]
+    acumulado = {n: float((agg_e[n][0] - agg_b[n][0])[1:].sum()) for n in FLUJOS + (("titulados",) if medible else ())}
+
+    avisos = ["matricula_no_oficial"]
+    if not medible:
+        avisos.append("titulacion_no_medible")
+    if rango == "ensanchado_backtest":
+        avisos.append("ensanchado_backtest")
+    if any(b.extrapolado for serie in (base, escenario) for b in serie.matricula_activa):
+        avisos.append("extrapolado")
+    avisos += [a for a in avisos_palancas if a not in avisos]
+    supuestos = list(SUPUESTOS)
+    if any(p.tipo == "vacantes" for p in esc.palancas):
+        supuestos.append(SUPUESTO_VACANTES)
+    if any(p.tipo in _EFECTO for p in esc.palancas):
+        supuestos.append(SUPUESTO_EFECTO)
+
+    resultado = ResultadoEjecucion(
+        version_datos=usada, version_vigente=usada == vigente, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
+        horizonte_anios=esc.horizonte_anios, anios=anios, base=base, escenario=escenario, diferencia=_diferencia(agg_b, agg_e, medible),
+        diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, anios), cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios),
+        rango=rango, titulacion_medible=medible, avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
+    escenarios.get_repository().auditar(usuario.email, huella(esc, usada), usada, escenario_id)  # fail closed: raises before anything is returned
+    return resultado
+
+
+# ------------------------------------------------------------------------------------------------------ saved scenarios
+def _guardado(id: UUID, usuario: AuthUser) -> EscenarioGuardado:
+    g = escenarios.get_repository().obtener(id, usuario.email, usuario.is_admin)
+    if g is None:
+        raise NoEncontrado("El escenario no existe.")
+    return g
+
+
+def guardar(esc: Escenario, usuario: AuthUser, conn) -> EscenarioGuardado:
+    """Saves ``esc`` on the current data version after validating it."""
+    version, _, paquete = _cargar(conn, None)
+    validar(esc, paquete.motor, _vacantes(conn))
+    return escenarios.get_repository().crear(esc, usuario.email, version, VERSION_MOTOR)
+
+
+def actualizar(id: UUID, esc: Escenario, usuario: AuthUser, conn) -> EscenarioGuardado:
+    """Edits a scenario; it keeps its stored data and engine versions, so it is validated against that data version."""
+    g = _guardado(id, usuario)
+    validar(esc, datos.cargar(conn, g.version_datos).motor, _vacantes(conn))
+    return escenarios.get_repository().actualizar(id, esc, usuario.email, usuario.is_admin)
+
+
+def duplicar(id: UUID, usuario: AuthUser, conn) -> EscenarioGuardado:
+    """Copy owned by the caller, on the CURRENT data and engine versions, linked to its origin."""
+    g = _guardado(id, usuario)
+    vigente = datos.version_vigente(conn)
+    nombre = g.escenario.nombre[: MAX_NOMBRE - len(SUFIJO_COPIA)] + SUFIJO_COPIA
+    return escenarios.get_repository().crear(g.escenario.model_copy(update={"nombre": nombre}), usuario.email, vigente, VERSION_MOTOR, origen_id=id)
+
+
+def ejecutar_guardado(id: UUID, usuario: AuthUser, conn) -> Tuple[EscenarioGuardado, ResultadoEjecucion]:
+    """Runs a saved scenario on its OWN stored data version (``version_vigente`` of the result tells whether that is still the current one)."""
+    g = _guardado(id, usuario)
+    return g, ejecutar(g.escenario, g.version_datos, usuario, conn, escenario_id=id)
+
+
+# ------------------------------------------------------------------------------------------------------ exports
+def exportar_json(g: EscenarioGuardado, r: ResultadoEjecucion) -> str:
+    """Reproducible document: same scenario, versions and seed give the same bytes (no execution date)."""
+    doc = {"escenario": g.escenario.model_dump(mode="json"), "versiones": {"datos": r.version_datos, "motor": r.version_motor},
+           "semilla": r.semilla, "resultado": r.model_dump(mode="json")}
+    return json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _linea(texto: str) -> str:
+    return " ".join(str(texto).split())
+
+
+def exportar_csv(g: EscenarioGuardado, r: ResultadoEjecucion, hoy: Optional[date] = None) -> str:
+    salida = io.StringIO()
+    for linea in (f"escenario: {_linea(g.escenario.nombre)}", f"version_datos: {r.version_datos}", f"version_motor: {r.version_motor}",
+                  f"semilla: {r.semilla}", f"realizaciones: {r.realizaciones}", f"fecha_ejecucion: {(hoy or date.today()).isoformat()}"):
+        salida.write(f"# {linea}\n")
+    w = csv.writer(salida, lineterminator="\n")
+    w.writerow(["anio", "indicador", "base_esperado", "base_p5", "base_p95", "escenario_esperado", "escenario_p5", "escenario_p95", "diferencia"])
+    for n in SERIES:
+        b, e, d = getattr(r.base, n), getattr(r.escenario, n), getattr(r.diferencia, n)
+        if b is None:
+            continue
+        for i, anio in enumerate(r.anios):
+            w.writerow([anio, n, b[i].esperado, b[i].p5, b[i].p95, e[i].esperado, e[i].p5, e[i].p95, d[i].esperado])
+    return salida.getvalue()
+
+
+# ------------------------------------------------------------------------------------------------------ base and validation
+def _agregado_anual(series: Mapping[str, Sequence[Mapping[str, Any]]], cods: Sequence[str], desde: int, campos: Sequence[str]) -> List[dict]:
+    por_anio: Dict[int, Dict[str, float]] = {}
+    for c in cods:
+        for fila in series.get(c) or []:
+            if int(fila["anio"]) < desde:
+                continue
+            acum = por_anio.setdefault(int(fila["anio"]), {})
+            for k in campos:
+                if fila.get(k) is not None:
+                    acum[k] = acum.get(k, 0.0) + float(fila[k])
+    return [{"anio": a, **v} for a, v in sorted(por_anio.items())]
+
+
+def base(conn, tipo: str, valor: str) -> BaseQuantum:
+    """Catalogue, levers, history and official figures of the data version in force, for the scope ``tipo`` / ``valor`` (comma-separated)."""
+    version, _, p = _cargar(conn, None)
+    alcance = Alcance(tipo=tipo, valores=[v.strip() for v in valor.split(",") if v.strip()])  # type: ignore[arg-type]
+    idx = _indices(alcance, p.motor, "alcance")
+    cods = [p.motor.programas[i] for i in idx]
+    vacantes = _vacantes(conn)
+    pasos = {c: sorted(float(t["delta"]) for t in vacantes[c]) for c in cods if vacantes.get(c)}
+    palancas = [PalancaDescriptor(tipo=t, unidades=list(u), minimo=RANGOS.get(t, (None, None))[0], maximo=RANGOS.get(t, (None, None))[1],
+                                  supuesto_efecto=t in _EFECTO, pasos=pasos if t == "vacantes" else None) for t, u in _UNIDADES.items()]
+    historico = [PuntoHistorico(**f) for f in _agregado_anual(p.serie, cods, p.historico_desde, list(PuntoHistorico.model_fields)[1:])]
+    oficial = []
+    for a in sorted({int(f["anio"]) for c in cods for f in p.oficial.get(c) or [] if int(f["anio"]) >= p.historico_desde}):
+        cifras = [float(f["matricula_oficial"]) for c in cods for f in p.oficial.get(c) or [] if int(f["anio"]) == a]
+        oficial.append(PuntoOficial(anio=a, matricula_oficial=sum(cifras), programas=len(cifras)))
+    pesos = {c: float(p.motor.stock[i].sum()) for i, c in zip(idx, cods)}
+    con_dato = [c for c in cods if c in p.interrupcion and pesos[c] > 0]
+    interrupcion = float(np.average([p.interrupcion[c] for c in con_dato], weights=[pesos[c] for c in con_dato])) if con_dato else None
+    catalogo = [CatalogoPrograma(**{k: f.get(k) for k in CatalogoPrograma.model_fields}) for f in p.catalogo]
+    return BaseQuantum(version_datos=version, catalogo=catalogo, palancas=palancas, historico=historico, oficial=oficial,
+                       interrupcion_pct=interrupcion, horizontes=list(HORIZONTES))
+
+
+def _metricas(m: Optional[Mapping[str, Any]]) -> Optional[Metricas]:
+    return None if m is None else Metricas(**{k: m.get(k) for k in Metricas.model_fields})
+
+
+def validacion_vigente(conn) -> Validacion:
+    """Backtest of the current data version, UCN scope only (cached per version by ``validacion.cargar_backtest``)."""
+    version, _, paquete = _cargar(conn, None)
+    bt = validacion.cargar_backtest(version, paquete)
+    origenes = []
+    for o in bt.get("origenes") or []:
+        series = {s: SerieValidada(**{**{k: m.get(k) for k in ("anios", "observado", "esperado", "p5", "p50", "p95", "persistencia", "tendencia")},
+                                      "motor": _metricas(m["motor"]), "base_persistencia": _metricas(m.get("base_persistencia")),
+                                      "base_tendencia": _metricas(m.get("base_tendencia"))})
+                  for s, m in o["ambitos"][validacion.UCN].items()}
+        origenes.append(OrigenValidado(origen=o["origen"], poblacion_truncada=o["poblacion_truncada"], ventana_corta=o["ventana_corta"],
+                                       horizontes=o["horizontes"], ucn=series))
+    gate = bt.get("gate") or {}
+    return Validacion(
+        version_datos=version, aviso_validacion=validacion.aviso_validacion(bt), gana_a_persistencia=bt.get("gana_a_persistencia"),
+        gate=PuertaValidacion(origen=str(gate.get("origen", "")), gana=gate.get("gana"), series=gate.get("series") or {}),
+        cobertura_ucn=bt.get("cobertura_ucn") or {}, cobertura_ucn_ensanchada=bt.get("cobertura_ucn_ensanchada") or {},
+        escala_relativa_ucn=(bt.get("escala_relativa") or {}).get(validacion.UCN) or {}, origenes=origenes)

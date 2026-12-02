@@ -1,0 +1,171 @@
+"""Response models of the DAI Quantum API: field allow-lists.
+
+Every response is built explicitly from these models (never ``**dict`` from the data package), so a column added to the mart cannot leak. All
+figures are aggregates over a scope (program-level aggregates are the finest, as in DAI Neural, D122): no stock by (program, slot), no
+``alfa`` and no per-person row is declared anywhere here.
+"""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+
+class Banda(BaseModel):
+    """Expected value and the 5 / 50 / 95 percentiles of one year; ``extrapolado``: the widening borrowed a horizon the backtest did not measure."""
+
+    esperado: float
+    p5: float
+    p50: float
+    p95: float
+    extrapolado: bool = False
+
+
+class Serie(BaseModel):
+    """One band per year (``anios`` order). ``titulados`` is ``None`` when graduation is not measurable for the scope."""
+
+    matricula_activa: list[Banda]
+    ingresos: list[Banda]
+    traslados_entrantes: list[Banda]
+    egresos: list[Banda]
+    titulados: list[Banda] | None = None
+    cambio_programa: list[Banda]
+    eliminacion: list[Banda]
+    dejo_ucn: list[Banda]
+
+
+class Flujo(BaseModel):
+    """Expected flows of one projected year (Sankey); ``siguen`` = previous stock + entries - exits, never negative."""
+
+    anio: int
+    ingresos: float
+    traslados_entrantes: float
+    egresos: float
+    cambio_programa: float
+    eliminacion: float
+    dejo_ucn: float
+    siguen: float
+
+
+class FilaCohorte(BaseModel):
+    """Expected active people of one entry cohort per year (``None`` before the cohort enters)."""
+
+    cohorte: int
+    activos: list[float | None]
+
+
+class ResultadoEjecucion(BaseModel):
+    version_datos: str
+    version_vigente: bool
+    version_motor: str
+    semilla: int
+    realizaciones: int
+    horizonte_anios: int
+    anios: list[int]
+    base: Serie
+    escenario: Serie
+    diferencia: Serie
+    diferencia_pct: list[float | None]
+    acumulado: dict[str, float]
+    flujos: list[Flujo]
+    cohortes: list[FilaCohorte]
+    rango: Literal["monte_carlo", "ensanchado_backtest"]
+    titulacion_medible: bool
+    avisos: list[str]
+    supuestos: list[str]
+    aviso_validacion: bool
+
+
+class CatalogoPrograma(BaseModel):
+    cod_programa: str
+    nombre: str | None = None
+    facultad: str | None = None
+    sede: str | None = None
+    duracion_nominal_sem: float | None = None
+    fuente: str | None = None
+
+
+class PalancaDescriptor(BaseModel):
+    """What the interface may offer for one lever; ``pasos`` (vacancy steps by program, only those that exist in D131) only for ``vacantes``."""
+
+    tipo: str
+    unidades: list[str]
+    minimo: float | None = None
+    maximo: float | None = None
+    supuesto_efecto: bool
+    pasos: dict[str, list[float]] | None = None
+
+
+class PuntoHistorico(BaseModel):
+    anio: int
+    matricula_activa: float | None = None
+    ingresos: float | None = None
+    traslados_entrantes: float | None = None
+    egresos: float | None = None
+    titulados: float | None = None
+    cambio_programa: float | None = None
+    eliminacion: float | None = None
+    dejo_ucn: float | None = None
+
+
+class PuntoOficial(BaseModel):
+    anio: int
+    matricula_oficial: float
+    programas: int
+
+
+class BaseQuantum(BaseModel):
+    version_datos: str
+    catalogo: list[CatalogoPrograma]
+    palancas: list[PalancaDescriptor]
+    historico: list[PuntoHistorico]
+    oficial: list[PuntoOficial]
+    interrupcion_pct: float | None = None
+    horizontes: list[int]
+
+
+# --------------------------------------------------------------------------- backtest (UCN scope only)
+class Metricas(BaseModel):
+    wape: float | None = None
+    mae: float | None = None
+    sesgo: float | None = None
+    cobertura_90: float | None = None
+
+
+class SerieValidada(BaseModel):
+    anios: list[int]
+    observado: list[float | None]
+    esperado: list[float]
+    p5: list[float]
+    p50: list[float]
+    p95: list[float]
+    persistencia: list[float | None] | None = None
+    tendencia: list[float | None] | None = None
+    motor: Metricas
+    base_persistencia: Metricas | None = None
+    base_tendencia: Metricas | None = None
+
+
+class OrigenValidado(BaseModel):
+    origen: str
+    poblacion_truncada: bool
+    ventana_corta: bool
+    horizontes: list[int]
+    ucn: dict[str, SerieValidada]
+
+
+class PuertaValidacion(BaseModel):
+    origen: str
+    gana: bool | None = None
+    series: dict[str, dict[str, float | None]] = {}
+
+
+class Validacion(BaseModel):
+    version_datos: str
+    aviso_validacion: bool
+    gana_a_persistencia: bool | None = None
+    gate: PuertaValidacion
+    cobertura_ucn: dict[int, float]
+    cobertura_ucn_ensanchada: dict[int, float]
+    escala_relativa_ucn: dict[int, float]
+    origenes: list[OrigenValidado]

@@ -5,23 +5,35 @@ escritura). Como solo sirve cifras agregadas en tramos de 5 personas, NO exige l
 
   GET  /vacantes     parte 1: qué cambia si una carrera abre o cierra vacantes de admisión (tramos de 5, por año, con su rango)
 
+DAI Quantum (proyección de matrícula por escenarios, prefijo /simulador/quantum): ``base``, ``ejecutar``, ``escenarios`` (listar, crear, leer, editar,
+duplicar, archivar, ejecutar, exportar) y ``validacion``. Mismo acceso; solo agregados. Cada ejecución se audita y, si la auditoría falla, no se entrega.
+
 Los datos salen del mart ``simulador_vacantes`` que construye Redes (``python -m evaluation.simulador_vacantes``); el backend no corre modelos.
 """
 from __future__ import annotations
 
 import logging
-from typing import Awaitable, Callable
+from typing import Awaitable, Callable, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import DBAPIError, ProgrammingError
 
+from app.schemas import AuthUser
 from app.services.auth import require_module
 from app.services.neural.config import NeuralNoConfigurado
 from app.services.neural.db import get_neural_conn
 from app.services.simulador import repository as repo
 from app.services.simulador import schemas
+from app.services.simulador.quantum import escenarios as esc_repo
+from app.services.simulador.quantum import schemas as qs
+from app.services.simulador.quantum import servicio
+from app.services.simulador.quantum.datos import VersionNoEncontrada
+from app.services.simulador.quantum.escenarios import (
+    AuditoriaFallida, EscenarioGuardado, NoAutorizado, NoEncontrado, RepositorioNoDisponible)
+from app.services.simulador.quantum.palancas import ErrorPalanca, Escenario
 
 MODULO = "simulador"
 logger = logging.getLogger("boveda")
@@ -36,6 +48,18 @@ class _RutaSimulador(APIRoute):
         async def handler(request: Request) -> Response:
             try:
                 return await original(request)
+            except ErrorPalanca as exc:
+                raise HTTPException(422, {"campo": exc.campo, "mensaje": exc.mensaje}) from exc
+            except NoAutorizado as exc:
+                raise HTTPException(403, str(exc)) from exc
+            except NoEncontrado as exc:
+                raise HTTPException(404, str(exc)) from exc
+            except VersionNoEncontrada as exc:
+                raise HTTPException(404, "La versión de datos de Quantum no existe.") from exc
+            except AuditoriaFallida as exc:
+                raise HTTPException(503, "No se pudo registrar la auditoría: la ejecución no se entrega.") from exc
+            except RepositorioNoDisponible as exc:
+                raise HTTPException(503, "La base de escenarios no está disponible.") from exc
             except NeuralNoConfigurado as exc:
                 raise HTTPException(503, "DAI Simulador no está configurado en el servidor.") from exc
             except ProgrammingError as exc:
@@ -48,7 +72,8 @@ class _RutaSimulador(APIRoute):
         return handler
 
 
-router = APIRouter(prefix="/simulador", route_class=_RutaSimulador, dependencies=[Depends(require_module(MODULO))])
+_usuario = require_module(MODULO)  # one function object: FastAPI resolves it once per request, for the router and for the routes that need the user
+router = APIRouter(prefix="/simulador", route_class=_RutaSimulador, dependencies=[Depends(_usuario)])
 
 
 @router.get("/vacantes", response_model=schemas.SimuladorVacantes)
@@ -59,3 +84,80 @@ def vacantes(conn: Connection = Depends(get_neural_conn)):
         return {"disponible": False, "programas": [],
                 "notas": ["El simulador de vacantes aún no se ha exportado (tools/exportar_resumen_modelos.py)."]}
     return {"disponible": True, **doc["meta"], "programas": doc["programas"]}
+
+
+# --------------------------------------------------------------------------- #
+# DAI Quantum
+# --------------------------------------------------------------------------- #
+Q = "/quantum"
+
+
+@router.get(f"{Q}/base", response_model=qs.BaseQuantum)
+def quantum_base(tipo: Literal["ucn", "sede", "facultad", "carreras"] = "ucn", valor: str = Query("", max_length=2000),
+                 conn: Connection = Depends(get_neural_conn)):
+    """Catálogo, palancas, serie histórica (desde 2022) y cifra oficial del alcance pedido, con la versión de datos vigente."""
+    return servicio.base(conn, tipo, valor)
+
+
+@router.post(f"{Q}/ejecutar", response_model=qs.ResultadoEjecucion)
+def quantum_ejecutar(esc: Escenario, usuario: AuthUser = Depends(_usuario), conn: Connection = Depends(get_neural_conn)):
+    """Ejecuta un escenario sin guardarlo, sobre la versión de datos vigente."""
+    return servicio.ejecutar(esc, None, usuario, conn)
+
+
+@router.get(f"{Q}/escenarios", response_model=list[EscenarioGuardado])
+def quantum_listar(usuario: AuthUser = Depends(_usuario)):
+    return esc_repo.get_repository().listar(usuario.email, usuario.is_admin)
+
+
+@router.post(f"{Q}/escenarios", response_model=EscenarioGuardado, status_code=201)
+def quantum_crear(esc: Escenario, usuario: AuthUser = Depends(_usuario), conn: Connection = Depends(get_neural_conn)):
+    return servicio.guardar(esc, usuario, conn)
+
+
+@router.get(f"{Q}/escenarios/{{id}}", response_model=EscenarioGuardado)
+def quantum_leer(id: UUID, usuario: AuthUser = Depends(_usuario)):
+    g = esc_repo.get_repository().obtener(id, usuario.email, usuario.is_admin)
+    if g is None:
+        raise NoEncontrado("El escenario no existe.")
+    return g
+
+
+@router.put(f"{Q}/escenarios/{{id}}", response_model=EscenarioGuardado)
+def quantum_editar(id: UUID, esc: Escenario, usuario: AuthUser = Depends(_usuario), conn: Connection = Depends(get_neural_conn)):
+    """Solo el autor o un administrador. Conserva las versiones de datos y de motor con que se guardó."""
+    return servicio.actualizar(id, esc, usuario, conn)
+
+
+@router.post(f"{Q}/escenarios/{{id}}/duplicar", response_model=EscenarioGuardado, status_code=201)
+def quantum_duplicar(id: UUID, usuario: AuthUser = Depends(_usuario), conn: Connection = Depends(get_neural_conn)):
+    return servicio.duplicar(id, usuario, conn)
+
+
+@router.post(f"{Q}/escenarios/{{id}}/archivar", status_code=204)
+def quantum_archivar(id: UUID, usuario: AuthUser = Depends(_usuario)):
+    esc_repo.get_repository().archivar(id, usuario.email, usuario.is_admin)
+    return Response(status_code=204)
+
+
+@router.get(f"{Q}/escenarios/{{id}}/ejecutar", response_model=qs.ResultadoEjecucion)
+def quantum_ejecutar_guardado(id: UUID, usuario: AuthUser = Depends(_usuario), conn: Connection = Depends(get_neural_conn)):
+    """Ejecuta un escenario guardado con su propia versión de datos (``version_vigente`` dice si sigue siendo la vigente)."""
+    return servicio.ejecutar_guardado(id, usuario, conn)[1]
+
+
+@router.get(f"{Q}/escenarios/{{id}}/exportar")
+def quantum_exportar(id: UUID, formato: Literal["csv", "json"] = "json", usuario: AuthUser = Depends(_usuario),
+                     conn: Connection = Depends(get_neural_conn)):
+    """CSV de resultados (una fila por indicador y año, con encabezado de versiones y semilla) o JSON reproducible."""
+    g, r = servicio.ejecutar_guardado(id, usuario, conn)
+    if formato == "csv":
+        return Response(servicio.exportar_csv(g, r), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="quantum_{g.id}.csv"'})
+    return Response(servicio.exportar_json(g, r), media_type="application/json")
+
+
+@router.get(f"{Q}/validacion", response_model=qs.Validacion)
+def quantum_validacion(conn: Connection = Depends(get_neural_conn)):
+    """Backtest de la versión de datos vigente (con caché); ``aviso_validacion`` destaca que el motor no gana a la persistencia o que la cobertura no alcanza."""
+    return servicio.validacion_vigente(conn)
