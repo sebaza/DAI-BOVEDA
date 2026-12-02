@@ -91,7 +91,7 @@ async function errorDeRespuesta(res: Response): Promise<NeuralError> {
   }
 }
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, { headers: authHeaders(), cache: "no-store", signal, credentials: MODO_PAGES ? "omit" : undefined });
   if (!res.ok) throw await errorDeRespuesta(res);
   return res.json() as Promise<T>;

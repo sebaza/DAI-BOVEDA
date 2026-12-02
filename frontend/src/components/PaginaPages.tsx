@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BovedaCabecera } from "./BovedaCabecera";
 import { NeuralPanel } from "./NeuralPanel";
 import { PercepcionPanel } from "./PercepcionPanel";
+import { SimuladorVacantes } from "./SimuladorVacantes";
 import { PinScreen } from "./PinScreen";
 import { Recibidor } from "./Recibidor";
 import { ACCESO_CAMBIO_EVENT, limpiarToken, obtenerToken, vencimientoToken } from "../lib/accesoPages";
@@ -19,10 +20,11 @@ const MAX_TIMEOUT_MS = 2_000_000_000; // setTimeout overflows past ~24.8 days
 const MODULOS_PAGES: ModuloAcceso[] = [
   { id: "percepcion", nombre: "Termómetro Institucional", rol: "lector" },
   { id: "neural", nombre: "DAI Neural", rol: "lector" },
+  { id: "simulador", nombre: "DAI Simulador", rol: "lector" },
 ];
 
 /** Modo Pages: PIN -> token en sessionStorage -> recibidor (`/`) o un módulo de solo lectura. */
-export function PaginaPages({ modulo }: { modulo?: "percepcion" | "neural" }) {
+export function PaginaPages({ modulo }: { modulo?: "percepcion" | "neural" | "simulador" }) {
   const [estado, setEstado] = useState<Estado>({ fase: "verificando" });
   const [huboAcceso, setHuboAcceso] = useState(false);
 
@@ -85,6 +87,29 @@ export function PaginaPages({ modulo }: { modulo?: "percepcion" | "neural" }) {
             </ol>
           </nav>
           <NeuralPanel />
+        </main>
+      </div>
+    );
+  }
+  if (modulo === "simulador") {
+    return (
+      <div className="min-h-screen">
+        <BovedaCabecera onCerrarSesion={salir} modulo="DAI Simulador" />
+        <main className="mx-auto max-w-[1500px] px-4 py-6 md:px-6">
+          <nav data-no-imprimir aria-label="Ruta de navegación" className="mb-4 min-w-0">
+            <ol className="flex min-w-0 items-center gap-2 text-sm">
+              <li className="shrink-0">
+                <Link href="/" className="rounded text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline">
+                  Recibidor
+                </Link>
+              </li>
+              <li aria-hidden="true" className="shrink-0 text-[var(--portal-subtle)]">›</li>
+              <li className="min-w-0 truncate font-semibold text-[var(--portal-fg)]" aria-current="page">
+                DAI Simulador
+              </li>
+            </ol>
+          </nav>
+          <SimuladorVacantes />
         </main>
       </div>
     );

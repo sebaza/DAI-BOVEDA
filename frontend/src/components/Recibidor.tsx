@@ -24,6 +24,10 @@ const CATALOGO: Record<string, ModuloInfo> = {
     ruta: "/neural",
     descripcion: "Trayectorias estudiantiles: avance, malla y contexto de cohortes",
   },
+  simulador: {
+    ruta: "/simulador",
+    descripcion: "Simulación de decisiones institucionales (vacantes de admisión)",
+  },
 };
 
 function Compartimento({ modulo, mostrarRol }: { modulo: ModuloAcceso; mostrarRol: boolean }) {
