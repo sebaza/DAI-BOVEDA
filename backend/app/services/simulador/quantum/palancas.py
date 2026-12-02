@@ -216,7 +216,7 @@ def _mascara_slots(tipo: str, duracion: np.ndarray, j: int) -> np.ndarray:
         return np.broadcast_to(slot < 2, (len(duracion), j))
     if tipo == "salida_posterior":
         return np.broadcast_to(slot >= 2, (len(duracion), j))
-    return slot >= (duracion[:, None] - 2)  # slot number j + 1 >= duracion - 1
+    return (slot >= (duracion[:, None] - 2)) | (slot == j - 1)  # slot number j + 1 >= duracion - 1; the tail slot stands for every later one
 
 
 def _curva(tipo: str, medias: np.ndarray, tope: np.ndarray, duracion: np.ndarray, f: np.ndarray) -> np.ndarray:
@@ -321,7 +321,7 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
             else:
                 tope = _tope_factor(medias[idx], _EVENTOS_SALIDA if lever.tipo == "retencion_primer_anio" else _EVENTOS_EGRESO)
                 factor, alcanzada = _resolver_f(lever.tipo, medias[idx], tope, duracion[idx], lever.valor * fraccion)
-                alcanzada = alcanzada | _aplicar_factor(mult, sems, idx, lever.tipo, factor, medias, duracion)
+                _aplicar_factor(mult, sems, idx, lever.tipo, factor, medias, duracion)  # clipped cells are already part of the solved curve
             saturadas.update(datos.programas[i] for i, marca in zip(idx, alcanzada) if marca)
 
     ingresos = np.maximum(ingresos + cambio, 0.0)

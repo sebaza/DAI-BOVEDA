@@ -304,3 +304,36 @@ def test_resolved_adjustments_run_in_the_engine():
     assert isinstance(ajustes, Ajustes)
     proy = proyectar(datos, ajustes, 6, 5, 1)
     assert proy.matricula_activa.shape == (6, 4, P)
+
+
+def test_timely_graduation_lever_works_when_duration_exceeds_slots():
+    medias = medias_base()
+    datos = hacer_datos(medias)
+    datos = DatosMotor(**{**datos.__dict__, "duracion_nominal": np.array([J + 4.0, 8.0, 10.0])})  # P0: duracion > J + 1
+    ajustes, avisos = resolver(escenario([palanca("egreso_oportuno", 3.0, "pp", Alcance(tipo="carreras", valores=["P0"]))]), datos, {}, BASE)
+    mult = ajustes.mult[1, 0]
+    assert mult[J - 1, 0] > 1.0 and np.all(mult[: J - 1] == 1.0)  # only the tail slot carries the lever
+
+    def acumulado(mm):
+        vivo, acum = 1.0, 0.0
+        for k in range(J + 4 + 2):  # slots 1 ... duracion + 2, tail row beyond J
+            jj = min(k, J - 1)
+            ev = medias[0, jj, :4] * mm[jj, :4]
+            acum += vivo * ev[0]
+            vivo *= 1.0 - ev.sum()
+        return acum
+
+    assert abs(acumulado(mult) - acumulado(np.ones((J, 5))) - 0.03) < 1e-4
+    assert "saturada:P0" not in avisos
+
+
+def test_target_met_exactly_with_factor_above_cap_is_not_saturated():
+    medias = medias_base()
+    medias[0, 1] = [0.0, 0.10, 0.50, 0.30, 0.10]  # slot 2 caps the factor at 1.125; slot 1 can go higher
+    ajustes, avisos = resolver(escenario([palanca("retencion_primer_anio", -9.0, "pp", Alcance(tipo="carreras", valores=["P0"]))]),
+                               hacer_datos(medias), {}, BASE)
+    assert ajustes.mult[1, 0, 0, 2] > 1.125 + 1e-6 and abs(ajustes.mult[1, 0, 1, 2] - 1.125) < 1e-9
+    base = 1.0 - ci_salida(medias[0], np.ones((J, 5)))
+    nuevo = 1.0 - ci_salida(medias[0], np.stack([ajustes.mult[1, 0, 0], ajustes.mult[2, 0, 1]]))
+    assert abs((nuevo - base) + 0.09) < 1e-4
+    assert "saturada:P0" not in avisos
