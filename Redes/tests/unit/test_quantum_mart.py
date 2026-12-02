@@ -222,15 +222,16 @@ def test_transfer_after_the_cut_is_not_a_program_change():
 
     from evaluation.quantum_documento import acotar_cambio_programa
 
-    t3 = pd.DataFrame({"episodio_id": [1, 2, 3], "episodio_especialidad_id": [None, None, 30.0], "cambio_programa": [True, True, True]})
-    # episode 2 transferred in 202620: that row is outside the bounded frame, so its flag must go
-    traslados = pd.DataFrame({"origen_episodio_id": [1, 30], "cuenta_abandono": [True, True]})
-    assert acotar_cambio_programa(t3, traslados)["cambio_programa"].tolist() == [True, False, True]
-    assert acotar_cambio_programa(t3, traslados.iloc[0:0])["cambio_programa"].tolist() == [False, False, False]
+    t3 = pd.DataFrame({"episodio_id": [1, 2, 3, 4], "episodio_especialidad_id": [None, None, 30.0, 40.0], "cambio_programa": [True] * 4})
+    traslados = pd.DataFrame({"origen_episodio_id": [1, 2, 30, 40], "cuenta_abandono": [True, True, True, True],
+                              "primer_periodo_destino": ["202510", "202620", "202610", "202620"]})
+    # 2 and 40 transferred after CORTE (202620): their flag must go; 1 and 3 (via its specialty episode 30) stay
+    assert acotar_cambio_programa(t3, traslados)["cambio_programa"].tolist() == [True, False, True, False]
+    assert acotar_cambio_programa(t3, traslados.iloc[0:0])["cambio_programa"].tolist() == [False] * 4
 
 
 def test_derived_t3_query_carries_the_person_key_and_the_cut_bound():
     from evaluation import quantum_documento as D
     from evaluation import vista_historica as VH
 
-    assert "s.persona_key" in D.Q_T3 and "s.periodo_admision <= %s" in D.Q_T3 and D.Q_T3.count("%s") == VH.Q_T3.count("%s") + 1
+    assert "s.persona_key" in D.Q_T3 and "s.episodio_especialidad_id" in D.Q_T3 and "s.periodo_admision <= %s" in D.Q_T3 and D.Q_T3.count("%s") == VH.Q_T3.count("%s") + 1

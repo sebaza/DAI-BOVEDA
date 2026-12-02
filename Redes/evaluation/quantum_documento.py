@@ -27,7 +27,10 @@ ANIO_DESDE, ANIO_HASTA = 2016, int(QT.CORTE[:4])
 FECHA_LIMITE = date(int(QT.CORTE[:4]), 7, 31)          # the last day of the semester ``CORTE`` (titles are dated by day)
 
 # Q_T3 plus the person key (titles without an episode match by person and program code), bounded at CORTE.
-Q_T3 = VH.Q_T3.replace("SELECT s.episodio_id,", "SELECT s.persona_key, s.episodio_id,", 1) + "  AND s.periodo_admision <= %s\n"
+Q_T3 = (VH.Q_T3.replace("SELECT s.episodio_id,", "SELECT s.persona_key, s.episodio_id, s.episodio_especialidad_id,", 1)
+        + "  AND s.periodo_admision <= %s\n")
+if "s.episodio_especialidad_id" not in Q_T3 or not VH.Q_T3.rstrip().endswith("WHERE s.k = 0"):
+    raise RuntimeError("vista_historica.Q_T3 changed: update the derived Q_T3 of quantum_documento")
 Q_TRASLADOS = """
 SELECT origen_episodio_id, destino_episodio_id, cod_programa_origen, cod_programa_destino, primer_periodo_destino, cuenta_abandono
 FROM neural_mart.programa_traslados WHERE primer_periodo_destino <= %s
@@ -80,8 +83,11 @@ def oficial_ucn(doc: Optional[Mapping[str, Any]]) -> Dict[int, int]:
 
 
 def acotar_cambio_programa(t3: pd.DataFrame, traslados: pd.DataFrame) -> pd.DataFrame:
-    """``t3`` with ``cambio_programa`` checked against the (already bounded) ``traslados``: true only when the origin episode, or its specialty
-    episode, has a ``cuenta_abandono`` transfer in that frame (the flag of ``Q_T3`` also sees transfers after ``CORTE``)."""
+    """``t3`` with ``cambio_programa`` checked against ``traslados`` bounded at ``CORTE`` (``primer_periodo_destino <= CORTE``, applied here as well
+    as in the query): true only when the origin episode, or its specialty episode, has a ``cuenta_abandono`` transfer there (the flag of
+    ``Q_T3`` also sees transfers after ``CORTE``)."""
+    if len(traslados) and "primer_periodo_destino" in traslados:
+        traslados = traslados[traslados["primer_periodo_destino"] <= QT.CORTE]
     origenes = set(traslados.loc[traslados["cuenta_abandono"].astype(bool), "origen_episodio_id"]) if len(traslados) else set()
     esp = t3["episodio_especialidad_id"] if "episodio_especialidad_id" in t3 else pd.Series(None, index=t3.index, dtype=object)
     return t3.assign(cambio_programa=t3["episodio_id"].isin(origenes) | esp.isin(origenes))
