@@ -13,7 +13,7 @@ The caller must supply the ``facultad`` column of the input frame (``Q_T3`` has 
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -27,6 +27,11 @@ CAUSA_HASTA = "202410"                            # the exit cause (state E) is 
 M_CONTRACCION = 30                                # prior weight (pseudo-people) of the faculty rates
 MIN_RIESGO = 30                                   # people at risk for a slot to have its own rates
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
+ORIGENES = ("202010", "202110", "202210")         # backtest origins
+PRIMER_PERIODO = "201510"                         # first period with usable history: a backtest rate window never starts earlier
+VENTANA_SEM = 10                                  # semesters (5 years) a backtest rate window reaches back from its origin
+FUERA_ALCANCE = "fuera_alcance"                   # destination program outside the T3 population
+_SIN_EVENTO = 10 ** 9                             # ordinal "after everything": a censored episode has no event
 
 _CLASE_A_EVENTO = {"egresado": "egreso", "eliminado": "eliminacion", "cambio_programa": "cambio_programa", "dejo_ucn": "dejo_ucn"}
 _I_ELIM, _I_DEJO = EVENTOS.index("eliminacion"), EVENTOS.index("dejo_ucn")
@@ -35,7 +40,10 @@ _HORIZONTE_ABIERTO = 10 ** 6                      # ``clasificar`` without a hor
 
 def periodo_de_slot(periodo_admision: str, j: int) -> str:
     """Regular period of slot ``j`` (slot 1 = the admission period; a non-regular admission maps to the semester it falls in)."""
-    ordinal = base_ordinal(periodo_admision) + j - 1
+    return _periodo(base_ordinal(periodo_admision) + j - 1)
+
+
+def _periodo(ordinal: int) -> str:
     return f"{ordinal // 2}{'10' if ordinal % 2 == 0 else '20'}"
 
 
@@ -153,3 +161,193 @@ def tasas(expo: pd.DataFrame, expo_causa: pd.DataFrame, m: int = M_CONTRACCION, 
         resultado[str(prog)] = {"j_max": int(jm), "alfa": (cuentas + m * prior).tolist(), "n_riesgo": riesgo.tolist(),
                                 "fuente": "propia" if jm_propio > 0 else "facultad"}
     return resultado
+
+
+# ------------------------------------------------------------------------------------------- stock, entrants, series
+def _perfil(t3: pd.DataFrame) -> pd.DataFrame:
+    """One row per episode: ``cod_programa``, ``base`` (ordinal of the admission semester), ``fin`` (ordinal of the semester of its event,
+    ``_SIN_EVENTO`` when censored), ``clase`` (``clasificar`` class for episodes with an event, else ``""``) plus the id / person / enrollment columns present."""
+    d = con_eliminado_academico(t3).reset_index(drop=True)
+    base = d["periodo_admision"].map(base_ordinal).astype(int)
+    con_evento = d["causa"].isin([1, 2])
+    fin = (base + d["tiempo"].astype(int) - 1).where(con_evento, _SIN_EVENTO)
+    out = pd.DataFrame({"cod_programa": d["cod_programa"].astype(str), "base": base, "fin": fin.astype(int),
+                        "clase": clasificar(d, horizonte=_HORIZONTE_ABIERTO).where(con_evento, "")})
+    for col in ("episodio_id", "persona_key", "matriculado_actual"):
+        if col in d:
+            out[col] = d[col]
+    return out
+
+
+def _abiertos(perfil: pd.DataFrame, corte: str) -> pd.DataFrame:
+    """Episodes admitted by ``corte`` with no event at or before it, with their slot ``j`` at ``corte``."""
+    o = base_ordinal(corte)
+    ab = perfil[(perfil["base"] <= o) & (perfil["fin"] > o)]
+    return ab.assign(j=o - ab["base"] + 1)
+
+
+def stock_inicial(t3: pd.DataFrame, corte: str = CORTE) -> Dict[str, List[Dict[str, int]]]:
+    """Per program ``[{"j", "n"}]``: episodes admitted by ``corte`` with no event (egress / exit / transfer) at or before it, by slot ``j`` of
+    ``corte``. Interruptions (open episodes not enrolled at the cut) are part of the stock."""
+    if t3.empty:
+        return {}
+    g = _abiertos(_perfil(t3), corte).groupby(["cod_programa", "j"]).size()
+    salida: Dict[str, List[Dict[str, int]]] = {}
+    for (prog, j), n in g.items():
+        salida.setdefault(prog, []).append({"j": int(j), "n": int(n)})
+    return salida
+
+
+def interrupcion(t3: pd.DataFrame, corte: str = CORTE) -> Dict[str, float]:
+    """Per program, the share of the stock at ``corte`` not enrolled (``matriculado_actual`` false); needs ``matriculado_actual`` of that cut."""
+    if t3.empty:
+        return {}
+    ab = _abiertos(_perfil(t3), corte)
+    no = (~ab["matriculado_actual"].astype(bool)).groupby(ab["cod_programa"]).mean()
+    return {str(k): float(v) for k, v in no.items()}
+
+
+def _ingresos_por_anio(t3: pd.DataFrame, traslados: pd.DataFrame) -> pd.Series:
+    """Regular entrants per (program, admission year): every episode except the destination of a ``cuenta_abandono`` transfer."""
+    if t3.empty:
+        return pd.Series(dtype="int64")
+    destino = set(traslados.loc[traslados["cuenta_abandono"].astype(bool), "destino_episodio_id"]) if len(traslados) else set()
+    regulares = t3[~t3["episodio_id"].isin(destino)]
+    anio = regulares["periodo_admision"].astype(str).str[:4].astype(int)
+    return regulares.groupby([regulares["cod_programa"].astype(str), anio]).size()
+
+
+def ingresos(t3: pd.DataFrame, traslados: pd.DataFrame, anio: int) -> Dict[str, int]:
+    """Regular entrants of ``anio`` per program (admission year ``anio``), excluding the destination episodes of ``cuenta_abandono`` transfers."""
+    n = _ingresos_por_anio(t3, traslados)
+    return {str(p): int(v) for (p, a), v in n.items() if a == anio}
+
+
+def _perdidas(traslados: pd.DataFrame, desde: str, hasta: str) -> pd.DataFrame:
+    """The ``cuenta_abandono`` transfers whose first destination period lies in ``[desde, hasta]``."""
+    ok = traslados["cuenta_abandono"].astype(bool) & (traslados["primer_periodo_destino"] >= desde) & (traslados["primer_periodo_destino"] <= hasta)
+    return traslados[ok]
+
+
+def destinos(traslados: pd.DataFrame, desde: str, hasta: str, poblacion: Optional[Iterable[str]] = None) -> Dict[str, Dict[str, float]]:
+    """Per origin program, share of its ``cuenta_abandono`` transfers by destination program (first destination period in ``[desde, hasta]``).
+    With ``poblacion`` (programs of the T3 population) only those origins are kept and a destination outside it goes under ``FUERA_ALCANCE``.
+    The shares of every origin add up to 1."""
+    if traslados.empty:
+        return {}
+    t = _perdidas(traslados, desde, hasta)
+    origen, dest = t["cod_programa_origen"].astype(str), t["cod_programa_destino"].astype(str)
+    if poblacion is not None:
+        pob = {str(p) for p in poblacion}
+        origen_ok = origen.isin(pob)
+        origen, dest = origen[origen_ok], dest[origen_ok]
+        dest = dest.where(dest.isin(pob), FUERA_ALCANCE)
+    n = dest.groupby([origen, dest]).size()
+    return {str(o): {str(d): float(v) / float(g.sum()) for d, v in g.droplevel(0).items()} for o, g in n.groupby(level=0)}
+
+
+def _semestre_fecha(fecha: pd.Series) -> pd.Series:
+    """Semester ordinal of a title date: ``AAAA10`` for January-July, ``AAAA20`` for August-December."""
+    f = pd.to_datetime(fecha, errors="coerce")
+    return (f.dt.year * 2 + (f.dt.month > 7).astype(int)).astype("Int64")
+
+
+def titulacion(t3: pd.DataFrame, titulos: pd.DataFrame, hasta: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """Per program ``{"proporcion_enlazada", "rezago_sem"}``: the share of egresses (``causa == 1``) matched to a title and the distribution of
+    the lag, in semesters (index = lag), between the egress slot's period and the title's semester (clipped at 0). A title matches an egress by
+    ``episodio_id`` when it has one, else by ``persona_key`` + program code (``codigo_carrera``); the earliest title counts. ``hasta``
+    keeps only egresses and titles of semesters up to that period. ``rezago_sem`` is ``[]`` when nothing is linked."""
+    if t3.empty:
+        return {}
+    p = _perfil(t3)
+    limite = base_ordinal(hasta) if hasta else _SIN_EVENTO
+    eg = p[(p["clase"] == "egresado") & (p["fin"] <= limite)]
+    tit = titulos.assign(_ord=_semestre_fecha(titulos["fecha_titulacion"])).dropna(subset=["_ord"])
+    tit = tit[tit["_ord"] <= limite]
+    codigo = tit["codigo_carrera"].astype(str) if "codigo_carrera" in tit else tit["cod_programa"].astype(str)
+    con_ep = tit["episodio_id"].notna() if "episodio_id" in tit else pd.Series(False, index=tit.index)
+    por_ep = tit[con_ep].groupby("episodio_id")["_ord"].min().astype(float)
+    por_pp = tit[~con_ep].groupby([tit.loc[~con_ep, "persona_key"], codigo[~con_ep]])["_ord"].min().astype(float)
+    ord_ep = eg["episodio_id"].map(por_ep) if "episodio_id" in eg else pd.Series(np.nan, index=eg.index)
+    if "persona_key" in eg and len(por_pp):
+        ord_ep = ord_ep.fillna(pd.Series(list(zip(eg["persona_key"], eg["cod_programa"])), index=eg.index).map(por_pp.to_dict()))
+    lag = (ord_ep.astype(float) - eg["fin"]).clip(lower=0)
+    salida: Dict[str, Dict[str, Any]] = {}
+    for prog in sorted(p["cod_programa"].unique()):
+        propios = eg["cod_programa"] == prog
+        ligados = lag[propios].dropna().astype(int)
+        dist = (np.bincount(ligados) / len(ligados)).tolist() if len(ligados) else []
+        salida[prog] = {"proporcion_enlazada": len(ligados) / int(propios.sum()) if propios.any() else 0.0, "rezago_sem": dist}
+    return salida
+
+
+_CLASE_A_SERIE = {"egresado": "egresos", "cambio_programa": "cambio_programa", "eliminado": "eliminacion", "dejo_ucn": "dejo_ucn"}
+_COLUMNAS_SERIE = ("matricula_activa", "ingresos", "egresos", "cambio_programa", "eliminacion", "dejo_ucn", "matricula_banner")
+
+
+def serie(t3: pd.DataFrame, matricula: pd.DataFrame, traslados: pd.DataFrame, desde_anio: int = 2016, hasta_anio: int = 2026) -> Dict[str, List[Dict[str, Any]]]:
+    """Per program and year ``{"anio", "matricula_activa", "ingresos", "egresos", "cambio_programa", "eliminacion", "dejo_ucn", "matricula_banner"}``.
+
+    ``matricula_activa`` is the stock at ``AAAA10`` (same definition as ``stock_inicial``); ``ingresos`` the regular entrants of the admission
+    year; the exit counts sum both regular semesters of the year. ``matricula_banner`` (distinct persons with an enrollment state in ``AAAA10``
+    in ``matricula``) is only a reference column."""
+    if t3.empty:
+        return {}
+    p = _perfil(t3)
+    anios = list(range(desde_anio, hasta_anio + 1))
+    celdas = {(prog, a): dict.fromkeys(_COLUMNAS_SERIE, 0) for prog in sorted(p["cod_programa"].unique()) for a in anios}
+
+    def poner(col: str, conteo: Iterable[Tuple[Tuple[str, int], int]]) -> None:
+        for clave, n in conteo:
+            if clave in celdas:
+                celdas[clave][col] = int(n)
+
+    for a in anios:
+        poner("matricula_activa", (((prog, a), n) for prog, n in _abiertos(p, f"{a}10").groupby("cod_programa").size().items()))
+    poner("ingresos", _ingresos_por_anio(t3, traslados).items())
+    for clase, col in _CLASE_A_SERIE.items():
+        sel = p[p["clase"] == clase]
+        poner(col, sel.groupby(["cod_programa", sel["fin"] // 2]).size().items())
+    if len(matricula):
+        m = matricula[matricula["sem"] == "10"] if "sem" in matricula else matricula
+        poner("matricula_banner", m.groupby([m["cod_programa"].astype(str), m["anio"].astype(int)])["persona_key"].nunique().items())
+    salida: Dict[str, List[Dict[str, Any]]] = {}
+    for (prog, a), fila in celdas.items():
+        salida.setdefault(prog, []).append({"anio": a, **fila})
+    return salida
+
+
+# ------------------------------------------------------------------------------------------------------- backtest
+def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.DataFrame, matricula: pd.DataFrame, origen: str,
+                      auditar: bool = False) -> Dict[str, Any]:
+    """Inputs of the backtest at ``origen`` (one of ``ORIGENES``): only information of periods up to ``origen`` enters the rates, the stock,
+    the destinations and the graduation lags; what happened after it is returned apart as ``observado`` / ``ingresos_reales``.
+
+    The rate window starts ``VENTANA_SEM`` semesters before ``origen`` (spec: 201510-202010 at the first origin) and ends at it; it is
+    clipped at ``PRIMER_PERIODO`` and flagged ``ventana_corta`` when it reaches that floor (no older history exists); the cause
+    window ends at ``min(origen, CAUSA_HASTA)``. ``t3`` needs ``facultad``. ``auditar`` adds ``_auditoria_periodos`` (the periods consumed
+    per source), meant for tests."""
+    if origen not in ORIGENES:
+        raise ValueError(f"origen must be one of {ORIGENES}, got {origen!r}")
+    ventana_ini = _periodo(base_ordinal(origen) - VENTANA_SEM)
+    desde = max(ventana_ini, PRIMER_PERIODO)
+    causa_hasta = min(origen, CAUSA_HASTA)
+    expo, expo_causa = exposicion(t3, desde, origen), exposicion(t3, desde, causa_hasta)
+    observado = serie(t3, matricula, traslados, int(origen[:4]) + 1, 2026)
+    por_prog = t3.assign(cod_programa=t3["cod_programa"].astype(str)).groupby("cod_programa")
+    salida: Dict[str, Any] = {
+        "origen": origen, "ventana": [desde, origen], "ventana_corta": bool(ventana_ini <= PRIMER_PERIODO), "causa_hasta": causa_hasta,
+        "tasas": tasas(expo, expo_causa), "stock": stock_inicial(t3, origen),
+        "destinos": destinos(traslados, desde, origen, por_prog.groups.keys()), "titulacion": titulacion(t3, titulos, hasta=origen),
+        "facultad": por_prog["facultad"].first().to_dict(),
+        "ingresos_reales": {k: {r["anio"]: r["ingresos"] for r in v} for k, v in observado.items()}, "observado": observado}
+    if "duracion_nominal_sem" in t3:
+        salida["duracion_nominal_sem"] = {k: int(v) for k, v in por_prog["duracion_nominal_sem"].first().items()}
+    if auditar:
+        usados = [{"fuente": "exposicion", "periodo": x} for x in sorted(expo["periodo"].unique())]
+        usados += [{"fuente": "exposicion_causa", "periodo": x} for x in sorted(expo_causa["periodo"].unique())]
+        usados.append({"fuente": "stock", "periodo": origen})
+        if len(traslados):
+            usados += [{"fuente": "destinos", "periodo": x} for x in sorted(_perdidas(traslados, desde, origen)["primer_periodo_destino"].unique())]
+        salida["_auditoria_periodos"] = usados
+    return salida

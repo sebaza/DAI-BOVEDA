@@ -120,3 +120,169 @@ def test_cause_split_uses_its_own_window():
     assert a[:, 3].sum() == pytest.approx(0) and a[:, 2].sum() > 0
     # totals still come from expo: exits (counts) at slot 1 = 10 -> all in eliminacion
     assert a[0, 2] > 10 - 1e-9
+
+
+# ---------------------------------------------------------------------------------------------- task 2: stock, entrants, series
+def _e2(i, adm, tiempo, causa, prog="P1", persona=None, matriculado_actual=True, **kw):
+    f = _ep(i, tiempo, causa, adm=adm, prog=prog, **kw)
+    f.update({"persona_key": persona or f"p{i}", "matriculado_actual": matriculado_actual, "duracion_nominal_sem": 10})
+    return f
+
+
+def _tr(origen_ep, destino_ep, orig, dest, periodo, cuenta=True):
+    return {"origen_episodio_id": origen_ep, "destino_episodio_id": destino_ep, "cod_programa_origen": orig, "cod_programa_destino": dest,
+            "primer_periodo_destino": periodo, "anio_traslado": int(periodo[:4]), "cuenta_abandono": cuenta}
+
+
+TR_VACIO = pd.DataFrame(columns=["origen_episodio_id", "destino_episodio_id", "cod_programa_origen", "cod_programa_destino",
+                                 "primer_periodo_destino", "anio_traslado", "cuenta_abandono"])
+MAT_VACIA = pd.DataFrame({"anio": [], "sem": [], "cod_programa": [], "persona_key": []})
+TIT_VACIO = pd.DataFrame(columns=["persona_key", "codigo_carrera", "fecha_titulacion", "episodio_id"])
+
+
+def test_initial_stock_counts_open_episodes_at_their_slot():
+    t3 = _t3(_e2(1, "202410", 5, 0), _e2(2, "202410", 5, 0), _e2(3, "202510", 3, 0, prog="P2"))
+    s = QT.stock_inicial(t3)
+    assert s["P1"] == [{"j": 5, "n": 2}] and s["P2"] == [{"j": 3, "n": 1}]
+
+
+def test_initial_stock_keeps_interruptions_and_drops_exited_graduated_and_later_cohorts():
+    t3 = _t3(_e2(1, "202410", 5, 0),                      # open
+             _e2(2, "202410", 2, 0),                      # interrupted (censored early, no event): still stock
+             _e2(3, "202410", 3, 2),                      # exited at 202510
+             _e2(4, "202410", 5, 1),                      # graduated at 202610 (event at the cut)
+             _e2(5, "202620", 1, 0))                      # admitted after the cut
+    assert QT.stock_inicial(t3) == {"P1": [{"j": 5, "n": 2}]}
+
+
+def test_initial_stock_at_an_earlier_cut():
+    t3 = _t3(_e2(1, "202010", 12, 2), _e2(2, "202110", 8, 0))
+    # at 202110: the first one is at slot 3 and has no event yet; the second one enters (slot 1)
+    assert QT.stock_inicial(t3, "202110") == {"P1": [{"j": 1, "n": 1}, {"j": 3, "n": 1}]}
+
+
+def test_interruption_is_the_share_of_the_stock_not_enrolled():
+    t3 = _t3(_e2(1, "202410", 5, 0), _e2(2, "202410", 5, 0, matriculado_actual=False), _e2(3, "202410", 3, 2, matriculado_actual=False))
+    assert QT.interrupcion(t3) == {"P1": 0.5}
+
+
+def test_entrants_exclude_internal_transfer_destinations():
+    t3 = _t3(_e2(1, "202310", 4, 0), _e2(2, "202310", 4, 0), _e2(3, "202310", 4, 0), _e2(4, "202410", 4, 0), _e2(5, "202310", 4, 0, prog="P2"))
+    tr = pd.DataFrame([_tr(90, 2, "P2", "P1", "202310"), _tr(91, 3, "P2", "P1", "202310", cuenta=False)])
+    assert QT.ingresos(t3, tr, 2023) == {"P1": 2, "P2": 1}
+
+
+def test_entrants_without_transfers():
+    assert QT.ingresos(_t3(_e2(1, "202310", 4, 0)), TR_VACIO, 2023) == {"P1": 1}
+
+
+def test_destination_shares_sum_to_one_including_out_of_scope():
+    tr = pd.DataFrame([_tr(1, 11, "P1", "P2", "202220"), _tr(2, 12, "P1", "P2", "202310"), _tr(3, 13, "P1", "X9", "202310"),
+                       _tr(4, 14, "P1", "P3", "202310", cuenta=False),            # not a loss for the origin
+                       _tr(5, 15, "P1", "P2", "202620"),                          # outside the window
+                       _tr(6, 16, "P2", "P1", "202310")])
+    d = QT.destinos(tr, "202210", "202510", poblacion=["P1", "P2"])
+    assert d["P1"] == pytest.approx({"P2": 2 / 3, "fuera_alcance": 1 / 3})
+    assert sum(d["P1"].values()) == pytest.approx(1) and sum(d["P2"].values()) == pytest.approx(1)
+
+
+def test_graduation_lag_distribution_sums_to_one():
+    # egress at slot 6 of 202110 = 202320
+    t3 = _t3(*[_e2(i, "202110", 6, 1, persona=f"q{i}") for i in (1, 2, 3, 4)], _e2(5, "202110", 6, 0))
+    tit = pd.DataFrame([{"persona_key": "x", "codigo_carrera": "P1", "fecha_titulacion": "2023-12-15", "episodio_id": 1},      # lag 0
+                        {"persona_key": "q2", "codigo_carrera": "P1", "fecha_titulacion": "2024-03-10", "episodio_id": None},   # lag 1, by person
+                        {"persona_key": "q3", "codigo_carrera": "P1", "fecha_titulacion": "2024-09-01", "episodio_id": 3},      # lag 2
+                        {"persona_key": "q4", "codigo_carrera": "OTRO", "fecha_titulacion": "2024-03-10", "episodio_id": None}])  # other program
+    r = QT.titulacion(t3, tit)["P1"]
+    assert r["proporcion_enlazada"] == pytest.approx(3 / 4)
+    assert r["rezago_sem"] == pytest.approx([1 / 3, 1 / 3, 1 / 3]) and sum(r["rezago_sem"]) == pytest.approx(1)
+
+
+def test_graduation_without_linked_titles_has_empty_lag_list():
+    assert QT.titulacion(_t3(_e2(1, "202110", 6, 1)), TIT_VACIO)["P1"] == {"proporcion_enlazada": 0.0, "rezago_sem": []}
+
+
+def test_graduation_negative_lag_is_clipped_to_zero():
+    t3 = _t3(_e2(1, "202110", 6, 1))                       # egress 202320; title dated earlier (202310)
+    tit = pd.DataFrame([{"persona_key": "p1", "codigo_carrera": "P1", "fecha_titulacion": "2023-03-01", "episodio_id": 1}])
+    assert QT.titulacion(t3, tit)["P1"]["rezago_sem"] == [1.0]
+
+
+def _t3_serie():
+    return _t3(_e2(1, "202110", 10, 0), _e2(2, "202110", 3, 2), _e2(3, "202210", 10, 0), _e2(4, "202210", 2, 1), _e2(5, "202210", 2, 2, elim=True),
+               _e2(6, "202210", 2, 2, cambio=True))
+
+
+def test_series_active_stock_is_aaaa10_snapshot():
+    s = QT.serie(_t3_serie(), MAT_VACIA, TR_VACIO, 2021, 2023)["P1"]
+    por = {r["anio"]: r for r in s}
+    # 2021: eps 1, 2 | 2022: 1, 3, 4, 5, 6 (2 has its event at 202210) | 2023: 1, 3 (4, 5, 6 left at 202220)
+    assert [por[a]["matricula_activa"] for a in (2021, 2022, 2023)] == [2, 5, 2]
+    assert [por[a]["ingresos"] for a in (2021, 2022, 2023)] == [2, 4, 0]
+    assert por[2022]["dejo_ucn"] == 1 and por[2022]["egresos"] == 1 and por[2022]["eliminacion"] == 1 and por[2022]["cambio_programa"] == 1
+    assert por[2023]["egresos"] == 0
+    assert set(por[2022]) == {"anio", "matricula_activa", "ingresos", "egresos", "cambio_programa", "eliminacion", "dejo_ucn", "matricula_banner"}
+
+
+def test_series_flows_sum_both_semesters_and_banner_is_a_reference_column():
+    t3 = _t3(_e2(1, "202210", 2, 1), _e2(2, "202210", 1, 1))                       # egress at 202220 and at 202210
+    mat = pd.DataFrame({"anio": [2022, 2022, 2022, 2022], "sem": ["10", "10", "20", "10"], "cod_programa": ["P1"] * 4,
+                        "persona_key": ["a", "b", "a", "b"]})
+    r = QT.serie(t3, mat, TR_VACIO, 2022, 2022)["P1"][0]
+    assert r["egresos"] == 2 and r["matricula_banner"] == 2 and r["matricula_activa"] == 1
+
+
+def test_series_entrants_exclude_internal_transfers():
+    t3 = _t3(_e2(1, "202210", 4, 0), _e2(2, "202210", 4, 0))
+    tr = pd.DataFrame([_tr(90, 2, "P2", "P1", "202210")])
+    r = QT.serie(t3, MAT_VACIA, tr, 2022, 2022)["P1"][0]
+    assert r["ingresos"] == 1 and r["matricula_activa"] == 2                      # the transfer destination is still enrolled
+
+
+def _t3_backtest():
+    filas, i = [], 0
+    for adm in ("201510", "201610", "201710", "201810", "201910", "202010", "202110", "202210", "202310"):
+        for t, c in ((3, 2), (6, 1), (14, 0), (14, 0)):
+            i += 1
+            filas.append(_e2(i, adm, t, c))
+    return _t3(*filas)
+
+
+def test_backtest_inputs_use_no_period_after_origin():
+    t3 = _t3_backtest()
+    tr = pd.DataFrame([_tr(1, 901, "P1", "P2", "201910"), _tr(2, 902, "P1", "P3", "202220")])        # the second one is after the origin
+    tit = pd.DataFrame([{"persona_key": "p2", "codigo_carrera": "P1", "fecha_titulacion": "2022-05-01", "episodio_id": 2}])   # after the origin
+    e = QT.entradas_backtest(t3, tr, tit, MAT_VACIA, "202110", auditar=True)
+    assert e["_auditoria_periodos"] and max(r["periodo"] for r in e["_auditoria_periodos"]) <= "202110"
+    assert e["destinos"]["P1"] == {"fuera_alcance": 1.0}                                            # P3 (202220) never enters
+    assert e["titulacion"]["P1"] == {"proporcion_enlazada": 0.0, "rezago_sem": []}
+    assert all(r["anio"] > 2021 for r in e["observado"]["P1"])
+    assert "_auditoria_periodos" not in QT.entradas_backtest(t3, tr, tit, MAT_VACIA, "202110")
+
+
+def test_backtest_inputs_have_the_expected_shape():
+    t3 = _t3_backtest()
+    e = QT.entradas_backtest(t3, TR_VACIO, TIT_VACIO, MAT_VACIA, "202110")
+    assert e["stock"] == QT.stock_inicial(t3, "202110")
+    assert set(e["tasas"]) == {"P1"} and e["facultad"] == {"P1": "F1"} and e["duracion_nominal_sem"] == {"P1": 10}
+    assert e["ingresos_reales"]["P1"] == {2022: 4, 2023: 4, 2024: 0, 2025: 0, 2026: 0}
+    assert [r["anio"] for r in e["observado"]["P1"]] == [2022, 2023, 2024, 2025, 2026]
+
+
+def test_backtest_window_shrinks_at_first_origin():
+    t3 = _t3_backtest()
+    primero = QT.entradas_backtest(t3, TR_VACIO, TIT_VACIO, MAT_VACIA, "202010")
+    assert primero["ventana"] == ["201510", "202010"] and primero["ventana_corta"] is True
+    segundo = QT.entradas_backtest(t3, TR_VACIO, TIT_VACIO, MAT_VACIA, "202110")
+    assert segundo["ventana"] == ["201610", "202110"] and segundo["ventana_corta"] is False
+    tercero = QT.entradas_backtest(t3, TR_VACIO, TIT_VACIO, MAT_VACIA, "202210")
+    assert tercero["ventana"] == ["201710", "202210"] and primero["causa_hasta"] == "202010" and tercero["causa_hasta"] == "202210"
+
+
+def test_backtest_rejects_unknown_origin():
+    with pytest.raises(ValueError):
+        QT.entradas_backtest(_t3_backtest(), TR_VACIO, TIT_VACIO, MAT_VACIA, "202310")
+
+
+def test_origins_constant():
+    assert QT.ORIGENES == ("202010", "202110", "202210")
