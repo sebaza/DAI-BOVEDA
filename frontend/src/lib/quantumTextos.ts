@@ -22,6 +22,8 @@ export const QUANTUM_TEXTOS = {
     desactualizado: "Las cifras corresponden al cálculo anterior y se están actualizando.",
     sinResultado: "No hay resultado para mostrar.",
     corrijaPalancas: "Corrija las palancas marcadas para ver el resultado.",
+    auditoriaTitulo: "No se pudo calcular",
+    sinConexion: "No se pudo conectar con el servidor.",
     auditoria: "No se pudo registrar la auditoría de esta ejecución, por eso no hay resultado. Intente de nuevo.",
   },
   filtros: {

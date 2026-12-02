@@ -91,9 +91,10 @@ export function Esqueleto({ filas = 4, alto = "h-6" }: { filas?: number; alto?: 
   );
 }
 
-export function ErrorCarga({ mensaje, status, onReintentar }: { mensaje: string; status: number | null; onReintentar?: () => void }) {
+export function ErrorCarga({ mensaje, status, onReintentar, titulo: tituloPropio }: { mensaje: string; status: number | null; onReintentar?: () => void; titulo?: string }) {
   const titulo =
-    status === 503 ? "Módulo sin configurar o sin datos"
+    tituloPropio ? tituloPropio
+    : status === 503 ? "Módulo sin configurar o sin datos"
     : status === 403 ? "Sin acceso"
     : status === 404 ? "No encontrado"
     : "No se pudo cargar";
