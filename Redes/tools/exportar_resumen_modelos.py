@@ -3,7 +3,7 @@ per-task summary T1-T6 into ``neural_mart.resumen_tarea*`` (migration 023).
 
     python tools/exportar_resumen_modelos.py [--artefactos DIR]
 
-Reads ``artefactos/resultados_t{1,2,3,45,6}.json`` and, if present, ``resultados_t1_beneficios.json`` and ``resultados_t1_beneficios_cargas.json`` (both gitignored, optional), ``grupos_todos.json`` (model figures of every group, any size, with their 95 % intervals; REQUIRED: the run stops with a clear error if it is missing or holds another model than the registry's kept one), ``vista_historica.json`` (view "Lo que pasó", optional), ``vista_proyeccion.json`` (tab "Lo que viene", optional), ``simulador_vacantes.json`` («DAI Simulador», optional), the layer sizes of the model code and the program and
+Reads ``artefactos/resultados_t{1,2,3,45,6}.json`` and, if present, ``resultados_t1_beneficios.json`` and ``resultados_t1_beneficios_cargas.json`` (both gitignored, optional), ``grupos_todos.json`` (model figures of every group, any size, with their 95 % intervals; REQUIRED: the run stops with a clear error if it is missing or holds another model than the registry's kept one), ``vista_historica.json`` (view "Lo que pasó", optional), ``vista_proyeccion.json`` (tab "Lo que viene", optional), ``simulador_vacantes.json`` («DAI Simulador», optional), ``quantum_tasas.json`` («DAI Quantum», optional; a version already in the mart is skipped), the layer sizes of the model code and the program and
 faculty names of ``neural_core``, and replaces the content of the summary tables (each set in one transaction).
 Aggregates only: no prediction, no person key; every group is published, whatever its size. Prints counts, never values.
 Needs the ``DEV_*`` environment variables of the localhost database.
@@ -22,6 +22,7 @@ if str(RAIZ) not in sys.path:
 from pipelines.marts import resumen_modelos as RM  # noqa: E402
 from pipelines.marts import resumen_tareas as RT  # noqa: E402
 from pipelines.marts import vista_historica as VH  # noqa: E402
+from pipelines.marts import quantum_tasas as QTM  # noqa: E402
 from pipelines.marts import simulador_vacantes as SIM  # noqa: E402
 from pipelines.marts import vista_proyeccion as VPR  # noqa: E402
 
@@ -105,6 +106,9 @@ def main(argv=None) -> int:
             simulador = cargar_beneficios(args.artefactos, "simulador_vacantes.json")
             if simulador is not None:                   # optional: «DAI Simulador», vacancy steps (migration 041)
                 cuentas.update(SIM.escribir(conn, simulador))
+            quantum = cargar_beneficios(args.artefactos, "quantum_tasas.json")
+            if quantum is not None:                     # optional: «DAI Quantum», versioned rates (migration 042, INSERT-only)
+                cuentas.update({"quantum_tasas": 0} if QTM.existe(conn, quantum) else QTM.escribir(conn, quantum))
     except Exception as exc:  # no secrets in these messages
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1

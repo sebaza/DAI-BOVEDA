@@ -1,0 +1,90 @@
+"""Rows of ``neural_mart.quantum_tasas`` (migration 042) from ``artefactos/quantum_tasas.json`` (aggregates only, INSERT-only versions)."""
+from __future__ import annotations
+
+import hashlib
+import json
+from typing import Any, Dict, Iterable, List, Mapping, Tuple
+
+import numpy as np
+
+UCN = "Toda la UCN"
+CLAVE_META = "meta"
+CLAVE_BACKTEST = "backtest"
+CLAVES_DE_PERSONA = frozenset({"persona_key", "episodio_id", "rut", "nombre_persona"})
+
+
+def _por_defecto(v: Any) -> Any:
+    if isinstance(v, np.integer):
+        return int(v)
+    if isinstance(v, np.floating):
+        return float(v)
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    raise TypeError(f"{type(v).__name__} is not JSON serializable")
+
+
+def a_json(v: Any, canonico: bool = False) -> str:
+    """JSON text of ``v`` (NaN refused). ``canonico`` gives the sorted, compact form the hash is computed on."""
+    if canonico:
+        return json.dumps(v, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"), default=_por_defecto)
+    return json.dumps(v, ensure_ascii=False, allow_nan=False, default=_por_defecto)
+
+
+def huella(programas: Any) -> str:
+    """sha256 of the canonical JSON of ``programas`` (key order and whitespace do not matter)."""
+    return hashlib.sha256(a_json(programas, canonico=True).encode("utf-8")).hexdigest()
+
+
+def claves_de_persona(valor: Any) -> List[str]:
+    """Names of the person-level keys found anywhere in ``valor`` (empty when the document is aggregates only)."""
+    halladas: List[str] = []
+    if isinstance(valor, Mapping):
+        for k, v in valor.items():
+            if str(k) in CLAVES_DE_PERSONA:
+                halladas.append(str(k))
+            halladas += claves_de_persona(v)
+    elif isinstance(valor, (list, tuple)):
+        for v in valor:
+            halladas += claves_de_persona(v)
+    return halladas
+
+
+def filas(doc: Mapping[str, Any]) -> List[Tuple[str, str, str, str]]:
+    """``(version_datos, cod_programa, facultad, contenido_json)``: ``meta`` and ``backtest`` first, then one row per program (sorted by code)."""
+    version = str(doc["meta"]["version_datos"])
+    out = [(version, CLAVE_META, UCN, a_json(doc["meta"])), (version, CLAVE_BACKTEST, UCN, a_json(doc["backtest"]))]
+    for p in sorted(doc.get("programas", []), key=lambda p: str(p["cod_programa"])):
+        out.append((version, str(p["cod_programa"]), str(p["facultad"]), a_json(p)))
+    return out
+
+
+def escribir(conn, doc: Mapping[str, Any], mart_schema: str = "neural_mart") -> Dict[str, int]:
+    """INSERT the rows of one version in ONE transaction. Never deletes or updates: an existing ``version_datos`` is refused (ValueError)."""
+    from ..migrate import ALLOWED_SCHEMAS
+
+    if mart_schema not in ALLOWED_SCHEMAS:
+        raise ValueError(f"schema {mart_schema!r} is not one of {ALLOWED_SCHEMAS}")
+    prohibidas = sorted(set(claves_de_persona(doc)))
+    if prohibidas:
+        raise ValueError(f"the document holds person-level keys: {', '.join(prohibidas)}")
+    rows = filas(doc)
+    version = rows[0][0]
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT 1 FROM {mart_schema}.quantum_tasas WHERE version_datos = %s LIMIT 1", (version,))
+            if cur.fetchone() is not None:
+                raise ValueError(f"version_datos {version!r} already exists in {mart_schema}.quantum_tasas")
+            cur.executemany(
+                f"INSERT INTO {mart_schema}.quantum_tasas (version_datos, cod_programa, facultad, contenido) VALUES (%s, %s, %s, %s::jsonb)", rows)
+    return {"quantum_tasas": len(rows)}
+
+
+def existe(conn, doc: Mapping[str, Any], mart_schema: str = "neural_mart") -> bool:
+    """Whether the ``version_datos`` of ``doc`` is already in the table (the exporter skips it instead of failing)."""
+    from ..migrate import ALLOWED_SCHEMAS
+
+    if mart_schema not in ALLOWED_SCHEMAS:
+        raise ValueError(f"schema {mart_schema!r} is not one of {ALLOWED_SCHEMAS}")
+    with conn.cursor() as cur:
+        cur.execute(f"SELECT 1 FROM {mart_schema}.quantum_tasas WHERE version_datos = %s LIMIT 1", (str(doc["meta"]["version_datos"]),))
+        return cur.fetchone() is not None
