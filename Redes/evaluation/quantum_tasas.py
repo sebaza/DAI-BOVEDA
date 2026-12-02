@@ -121,8 +121,9 @@ def tasas(expo: pd.DataFrame, expo_causa: pd.DataFrame, m: int = M_CONTRACCION, 
     ``alfa[j] = counts[j] + m * p_facultad(j)``. The total exit (``eliminacion + dejo_ucn``) counts come from ``expo``; their split is the
     program's elimination share in ``expo_causa`` shrunk toward its faculty's share with the same ``m`` (the faculty prior uses the faculty
     share). The last slot (``j_max``) pools every later slot of the program. ``n_riesgo`` is the raw number at risk of each slot. A program
-    with fewer than ``min_riesgo`` at risk in slot 1 has ``fuente == "facultad"``: its ``j_max`` is the faculty's and the prior dominates its
-    few own counts. A faculty without enough people at risk borrows the university-wide profile."""
+    with fewer than ``min_riesgo`` at risk in slot 1 has ``fuente == "facultad"``: its ``alfa`` is exactly its faculty's posterior (faculty
+    ``j_max``, counts, prior and cause split; own counts are not blended in). ``n_riesgo``'s last entry is the raw at-risk count of that
+    slot, not the tail row's pooled exposure. A faculty without enough people at risk borrows the university-wide profile."""
     if expo.empty:
         return {}
     por_prog, por_fac = _conteos(expo, "cod_programa"), _conteos(expo, "facultad")
@@ -140,8 +141,9 @@ def tasas(expo: pd.DataFrame, expo_causa: pd.DataFrame, m: int = M_CONTRACCION, 
         e_f, n_f = part_fac.get(fac, (0.0, 0.0))
         s_fac = e_f / n_f if n_f else s_global
         e_p, n_p = part_prog.get(prog, (0.0, 0.0))
-        s_prog = (e_p + m * s_fac) / (n_p + m)
-        cuentas = _con_cola(c, jm)
+        # own program: its counts and its own split; faculty fallback: exactly the faculty's posterior (no own counts blended in)
+        s_prog = (e_p + m * s_fac) / (n_p + m) if jm_propio > 0 else s_fac
+        cuentas = _con_cola(c if jm_propio > 0 else base, jm)
         salida = cuentas[:, _I_ELIM] + cuentas[:, _I_DEJO]
         cuentas[:, _I_ELIM], cuentas[:, _I_DEJO] = salida * s_prog, salida * (1 - s_prog)
         prior = _prior(base, s_fac, jm_fac)[np.minimum(np.arange(jm), jm_fac - 1)]

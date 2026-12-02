@@ -106,7 +106,11 @@ def test_program_with_few_at_risk_uses_faculty_rates():
     t = tasas(expo, expo)["P2"]
     a = np.array(t["alfa"])
     assert t["fuente"] == "facultad" and t["j_max"] == 3 and t["n_riesgo"][0] == 12
-    assert (a[0, 2] + a[0, 3]) / a[0].sum() > 0.1          # raw own rate is 0 %: the faculty prior (~20 %) lifts it
+    # exactly the faculty-only posterior: faculty counts (PA + P2) + m * faculty proportions, no own counts blended in; all exits are dejo_ucn
+    fac = [(512, 100), (400, 80), (300, 60)]
+    esperado = np.array([[0, 0, 0, x, n - x] for n, x in fac], dtype=float)
+    esperado += 30 * esperado / esperado.sum(1, keepdims=True)
+    assert a.shape == (3, 5) and np.allclose(a, esperado)
 
 
 def test_cause_split_uses_its_own_window():
