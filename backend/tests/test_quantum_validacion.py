@@ -58,7 +58,7 @@ def origen_generado(origen: str, progs: list[dict]) -> dict:
 
 
 def serie_hist(cods, anios, matricula=1200.0) -> dict:
-    return {c: [{"anio": a, "matricula_activa": matricula, "ingresos": 400, "egresos": 100, "cambio_programa": 20, "eliminacion": 40, "dejo_ucn": 30}
+    return {c: [{"anio": a, "matricula_activa": matricula, "ingresos": 400, "egresos": 100 + 10 * (a - 2016), "cambio_programa": 20, "eliminacion": 40, "dejo_ucn": 30}
                 for a in anios] for c in cods}
 
 
@@ -105,15 +105,55 @@ def test_backtest_reports_baselines_and_gate():
         assert set(ucn[s]["motor"]) == {"wape", "mae", "sesgo", "cobertura_90"}
         assert set(ucn[s]["base_persistencia"]) == {"wape", "mae", "sesgo", "cobertura_90"}
         assert set(ucn[s]["base_tendencia"]) == {"wape", "mae", "sesgo", "cobertura_90"}
-    assert ucn["matricula_activa"]["persistencia"] == [3600.0] * 4  # origin-year value held flat (3 programs x 1200)
+    assert ucn["matricula_activa"]["persistencia"] == [3000.0] * 4  # the origin's censored stock (not the hindsight 3600 of the history)
     assert ucn["matricula_activa"]["anios"] == [2023, 2024, 2025, 2026]
-    assert ucn["egresos"]["persistencia"] == [300.0] * 4  # the origin-year flow
-    assert ucn["matricula_activa"]["tendencia"] == pytest.approx([3600.0] * 4)  # flat history -> flat line
+    assert ucn["egresos"]["anios"] == [2023, 2024, 2025] and len(ucn["egresos"]["p50"]) == 3  # 2026 is a partial year: no flow metrics
+    assert ucn["salidas"]["anios"] == [2023, 2024, 2025]
+    assert ucn["egresos"]["persistencia"] == [450.0] * 3  # observed flow of year(O) - 1 = 2021: 3 programs x 150
+    pend, base = np.polyfit([2020, 2021, 2022], [3600.0, 3600.0, 3000.0], 1)  # 2020-21 history + the origin stock as the year(O) point
+    assert ucn["matricula_activa"]["tendencia"] == pytest.approx([base + pend * a for a in (2023, 2024, 2025, 2026)])
+    assert ucn["egresos"]["tendencia"] == pytest.approx([510.0, 540.0, 570.0])  # line on 2019-2021 (390, 420, 450)
     assert "facultad:Ingenieria" in por_origen["202210"]["ambitos"] and "facultad:Ciencias" in por_origen["202210"]["ambitos"]
     assert {"programa:A", "programa:B", "programa:C"} <= set(por_origen["202210"]["ambitos"])
     assert set(r["gate"]) == {"origen", "gana", "series"} and r["gate"]["origen"] == "202210"
     assert set(r["escala_relativa"]["ucn"]) == {1, 2, 3, 4, 5, 6}
     assert r["escala_relativa"]["ucn"][1] >= 0.0 and set(r["cobertura_ucn"]) == {1, 2, 3, 4, 5, 6}
+
+
+def test_flow_metrics_exclude_partial_2026():
+    paquete = hacer_paquete(("202210",))
+    base = V.backtest(paquete, realizaciones=20)["origenes"][0]["ambitos"]["ucn"]
+    for filas in paquete.backtest["origenes"][0]["observado"].values():
+        for r in filas:
+            if r["anio"] == 2026:
+                r["egresos"] += 5000
+                r["salidas"] += 5000
+    nuevo = V.backtest(paquete, realizaciones=20)["origenes"][0]["ambitos"]["ucn"]
+    for s in ("egresos", "salidas"):
+        assert nuevo[s]["motor"] == base[s]["motor"] and nuevo[s]["base_persistencia"] == base[s]["base_persistencia"]
+    assert base["matricula_activa"]["anios"][-1] == 2026
+
+
+def test_gate_horizons_use_flows_to_2025_and_stock_to_2026():
+    r = V.backtest(hacer_paquete(("202210",)), realizaciones=20)
+    m = r["origenes"][0]["ambitos"]["ucn"]
+    obs_m, p50_m, pers_m = (np.array(m["matricula_activa"][k]) for k in ("observado", "p50", "persistencia"))
+    obs_e, p50_e, pers_e = (np.array(m["egresos"][k]) for k in ("observado", "p50", "persistencia"))
+    wape = lambda p, o: np.abs(p - o).sum() / np.abs(o).sum()
+    assert r["gate"]["series"]["matricula_activa"]["wape_motor"] == pytest.approx(wape(p50_m[1:], obs_m[1:]))  # 2024-2026
+    assert r["gate"]["series"]["egresos"]["wape_persistencia"] == pytest.approx(wape(pers_e[1:], obs_e[1:]))  # 2024-2025 only
+    assert len(obs_e[1:]) == 2 and len(obs_m[1:]) == 3
+
+
+def test_missing_observed_year_is_skipped_and_flagged():
+    paquete = hacer_paquete(("202210",))
+    for filas in paquete.backtest["origenes"][0]["observado"].values():
+        filas[:] = [r for r in filas if r["anio"] != 2025]
+    ucn = V.backtest(paquete, realizaciones=20)["origenes"][0]["ambitos"]["ucn"]
+    assert ucn["matricula_activa"]["incompleto"] is True and ucn["egresos"]["incompleto"] is True
+    assert ucn["matricula_activa"]["observado"][2] is None  # 2025 is missing, not 0
+    assert ucn["matricula_activa"]["motor"]["sesgo"] is not None and abs(ucn["matricula_activa"]["motor"]["sesgo"]) < 200  # (a 0-filled year would give thousands) computed on 2023, 2024, 2026
+    assert V.backtest(hacer_paquete(("202210",)), realizaciones=10)["origenes"][0]["ambitos"]["ucn"]["egresos"]["incompleto"] is False
 
 
 def test_program_scope_needs_30_active_every_year():
@@ -142,7 +182,8 @@ def test_backtest_is_reproducible_and_cached_per_version():
     paquete = hacer_paquete(("202210",))
     V.cargar_backtest.cache_clear()
     assert V.backtest(paquete, realizaciones=15) == V.backtest(paquete, realizaciones=15)
-    assert V.cargar_backtest(paquete, 15) is V.cargar_backtest(paquete, 15)
+    assert V.cargar_backtest("q1", paquete, 15) is V.cargar_backtest("q1", paquete, 15)
+    assert V.cargar_backtest("q2", paquete, 15) is not V.cargar_backtest("q1", paquete, 15)  # keyed by the version argument
 
 
 # ------------------------------------------------------------------------------------------------------ widening
