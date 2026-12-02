@@ -45,3 +45,11 @@ export function reducirEjecucion(e: Ejecucion, ev: EventoEjecucion): Ejecucion {
   if (esCancelacion(ev.error)) return e;
   return { ...e, fase: "error", resultado: null, fallo: falloDe(ev.error, true), alcance: ev.alcance };
 }
+
+/** Error de la carga de datos de un alcance, atado a la clave de ese alcance. */
+export interface FalloBase { clave: string; fallo: Fallo }
+
+/** El error de base visible para el alcance actual: ninguno si el alcance está incompleto, si ya tiene su base o si el error es de otro alcance. */
+export function falloBaseVisible(f: FalloBase | null, claveAlcance: string, alcanceCompleto: boolean, baseCargada: boolean): Fallo | null {
+  return f !== null && alcanceCompleto && !baseCargada && f.clave === claveAlcance ? f.fallo : null;
+}

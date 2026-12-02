@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import { NeuralError } from "../neural";
 import type { ResultadoEjecucion } from "../quantum";
 import { ErrorValidacion } from "../quantumApi";
-import { ejecucionInicial, falloDe, reducirEjecucion } from "../quantumEjecucion";
+import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion } from "../quantumEjecucion";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 
 const res = (version: string) => ({ version_datos: version }) as unknown as ResultadoEjecucion;
@@ -75,5 +75,27 @@ describe("reducirEjecucion", () => {
     assert.equal(e.fase, "error");
     assert.equal(e.resultado, null);
     assert.equal(e.fallo?.titulo, QUANTUM_TEXTOS.pagina.auditoriaTitulo);
+  });
+});
+
+describe("falloBaseVisible", () => {
+  const fallo = { mensaje: "x", status: 500, campo: null, titulo: null };
+  const deA = { clave: "sede|A", fallo };
+  it("shows the error only for the scope it belongs to", () => {
+    assert.equal(falloBaseVisible(deA, "sede|A", true, false), fallo);
+  });
+  it("hides an error of scope A after switching to B, even if B has its base", () => {
+    assert.equal(falloBaseVisible(deA, "ucn|", true, true), null);
+    assert.equal(falloBaseVisible(deA, "sede|B", true, false), null);
+  });
+  it("shows it again (retryable) on returning to A while A still has no base, not once A has it", () => {
+    assert.equal(falloBaseVisible(deA, "sede|A", true, false), fallo);
+    assert.equal(falloBaseVisible(deA, "sede|A", true, true), null);
+  });
+  it("shows no error for an incomplete scope", () => {
+    assert.equal(falloBaseVisible({ clave: "sede|", fallo }, "sede|", false, false), null);
+  });
+  it("shows nothing without an error", () => {
+    assert.equal(falloBaseVisible(null, "ucn|", true, false), null);
   });
 });

@@ -12,7 +12,7 @@ import {
   alcanceDe, aniosProyectados, codigosDelAlcance, construirEscenario, desdeEscenario, estadosIniciales, huellaCalculo, huellaCompleta,
   palancasDelError, pasosComunes, valorNumerico, type EstadoPalanca,
 } from "../lib/quantumPalancas";
-import { ejecucionInicial, falloDe, reducirEjecucion, type Fallo } from "../lib/quantumEjecucion";
+import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fallo, type FalloBase } from "../lib/quantumEjecucion";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { anioVigente, repartirAvisos } from "../lib/quantumVista";
 import { Aviso, ErrorCarga, Esqueleto } from "./NeuralUI";
@@ -65,7 +65,7 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
   const [ocupado, setOcupado] = useState(false);
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null);
   const [falloPagina, setFalloPagina] = useState<Fallo | null>(null);
-  const [falloBase, setFalloBase] = useState<Fallo | null>(null);
+  const [falloBase, setFalloBase] = useState<FalloBase | null>(null);
   const [falloLista, setFalloLista] = useState<Fallo | null>(null);
   const [reintentoBase, setReintentoBase] = useState(0);
   const [reintentoLista, setReintentoLista] = useState(0);
@@ -102,7 +102,7 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
     const ctrl = new AbortController();
     setFalloBase(null);
     quantumApi.base(alcance.tipo, alcance.valor, ctrl.signal).then((datos) => setBase({ clave: claveAlcance, datos })).catch((e: unknown) => {
-      if (!esCancelacion(e) && !ctrl.signal.aborted) setFalloBase(falloDe(e));
+      if (!esCancelacion(e) && !ctrl.signal.aborted) setFalloBase({ clave: claveAlcance, fallo: falloDe(e) });
     });
     return () => ctrl.abort();
   }, [alcance, claveAlcance, baseVigente, alcanceCompleto, reintentoBase]);
@@ -123,6 +123,7 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [huellaCalculo(escenario), usaGuardado, guardado?.id, reintento]);
 
+  const falloBaseActual = falloBaseVisible(falloBase, claveAlcance, alcanceCompleto, baseVigente !== null);
   const resultado = alcanceCompleto && ejec.alcance === claveAlcance ? ejec.resultado : null;
   const anio = resultado ? anioVigente(resultado.anios, anioLinea) : null;
   const cargando = ejec.fase === "cargando";
@@ -218,7 +219,7 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
             ejec.fallo.status === 422
               ? <Aviso tono="tierra" titulo={TX.pagina.sinResultado}>{TX.pagina.corrijaPalancas}</Aviso>
               : <ErrorCarga mensaje={ejec.fallo.mensaje} status={ejec.fallo.status} titulo={ejec.fallo.titulo ?? undefined} onReintentar={() => setReintento((n) => n + 1)} />
-          ) : falloBase ? <ErrorCarga mensaje={falloBase.mensaje} status={falloBase.status} onReintentar={() => setReintentoBase((n) => n + 1)} />
+          ) : falloBaseActual ? <ErrorCarga mensaje={falloBaseActual.mensaje} status={falloBaseActual.status} onReintentar={() => setReintentoBase((n) => n + 1)} />
           : resultado && baseVigente ? <QuantumResultados base={baseVigente} r={resultado} cargando={cargando} /> : <Esqueleto filas={8} alto="h-10" />}
         </div>
       </div>
