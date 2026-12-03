@@ -38,6 +38,9 @@ SUPUESTOS = [
     "Los ingresos de cada año repiten los de la última cohorte observada, salvo que una palanca los modifique.",
 ]
 SUPUESTO_VACANTES = "La curva de matrícula esperada por tramo de vacantes (D131) se supone estable después de 2027."
+SUPUESTO_SOLO_MONTE_CARLO = ("El rango de titulados, ingresos y traslados entrantes es solo el de la simulación (Monte Carlo): esas series no se "
+                             "validaron con años pasados. Los rangos de matrícula, egresos y salidas se comparan con años pasados y se "
+                             "ensanchan cuando la simulación resultó demasiado estrecha.")
 SUPUESTO_EFECTO = ("El efecto de las palancas de retención, salida posterior y egreso oportuno es un supuesto del escenario: "
                    "no se midió una intervención equivalente.")
 
@@ -68,7 +71,7 @@ def _bandas(m: np.ndarray) -> List[Banda]:
 
 
 def _ensanchadas(m: np.ndarray, escala: Mapping[int, float], cobertura: Mapping[int, float]) -> Tuple[List[Banda], bool]:
-    """Bands of the stock widened where the UCN backtest coverage is below 80 % (projected years only); returns them and whether any was widened."""
+    """Bands of one series widened where its UCN backtest coverage is below 80 % (projected years only); returns them and whether any was widened."""
     bandas = _bandas(m)
     if len(bandas) < 2 or not escala or not cobertura:
         return bandas, False
@@ -89,10 +92,25 @@ def _ambito(alcance: Alcance) -> str:
     return validacion.UCN
 
 
-def _escala_y_cobertura(bt: Mapping[str, Any], alcance: Alcance) -> Tuple[Dict[int, float], Dict[int, float]]:
-    escalas = bt.get("escala_relativa") or {}
-    escala = escalas.get(_ambito(alcance)) or escalas.get(validacion.UCN) or {}
-    return ({int(h): float(v) for h, v in escala.items()}, {int(h): float(v) for h, v in (bt.get("cobertura_ucn") or {}).items()})
+# Backtest series whose error widens each served series (exits share the ``salidas`` measure); the other series are Monte Carlo only.
+FUENTE_BACKTEST = {"matricula_activa": "matricula_activa", "egresos": "egresos", "cambio_programa": "salidas", "eliminacion": "salidas",
+                   "dejo_ucn": "salidas"}
+Medidas = Dict[str, Tuple[Dict[int, float], Dict[int, float]]]
+
+
+def _medidas(bt: Mapping[str, Any], alcance: Alcance) -> Medidas:
+    """``{served series: (relative scale by horizon, UCN coverage by horizon)}`` for the view scope (its own scale when the backtest measured it,
+    else the UCN one). A backtest without per-series measures only widens the stock."""
+    escalas = bt.get("escala_relativa_series") or {"matricula_activa": bt.get("escala_relativa") or {}}
+    coberturas = bt.get("cobertura_ucn_series") or {"matricula_activa": bt.get("cobertura_ucn") or {}}
+    salida: Medidas = {}
+    for serie, fuente in FUENTE_BACKTEST.items():
+        por_ambito = escalas.get(fuente) or {}
+        escala = por_ambito.get(_ambito(alcance)) or por_ambito.get(validacion.UCN) or {}
+        cobertura = coberturas.get(fuente) or {}
+        if escala and cobertura:
+            salida[serie] = ({int(h): float(v) for h, v in escala.items()}, {int(h): float(v) for h, v in cobertura.items()})
+    return salida
 
 
 # ------------------------------------------------------------------------------------------------------ run
@@ -104,17 +122,22 @@ def _titulacion_medible(proy, motor, idx: np.ndarray) -> bool:
     return media >= UMBRAL_TITULACION
 
 
-def _serie(agg: Mapping[str, np.ndarray], medible: bool, escala, cobertura) -> Tuple[Serie, bool]:
+def _serie(agg: Mapping[str, np.ndarray], medible: bool, medidas: Medidas) -> Tuple[Serie, Dict[str, str]]:
+    """Bands of every series and, per series, ``ensanchado_backtest`` (widened with its own backtest error), ``monte_carlo`` (validated by the
+    backtest, no widening needed) or ``solo_monte_carlo`` (not validated with past years)."""
     campos: Dict[str, Any] = {}
-    ensanchada = False
+    rangos: Dict[str, str] = {}
     for nombre in SERIES:
         if nombre == "titulados" and not medible:
             campos[nombre] = None
-        elif nombre == "matricula_activa":
-            campos[nombre], ensanchada = _ensanchadas(agg[nombre], escala, cobertura)
+            rangos[nombre] = "solo_monte_carlo"
+        elif nombre in medidas:
+            campos[nombre], ensanchada = _ensanchadas(agg[nombre], *medidas[nombre])
+            rangos[nombre] = "ensanchado_backtest" if ensanchada else "monte_carlo"
         else:
             campos[nombre] = _bandas(agg[nombre])
-    return Serie(**campos), ensanchada
+            rangos[nombre] = "solo_monte_carlo"
+    return Serie(**campos), rangos
 
 
 def _diferencia(b: Mapping[str, np.ndarray], e: Mapping[str, np.ndarray], medible: bool) -> Serie:
@@ -159,11 +182,12 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
     idx = _indices(esc.alcance_vista, motor, "alcance_vista")
     agg_b, agg_e = agregar(proy_b, idx), agregar(proy_e, idx)
     bt = validacion.cargar_backtest(usada, paquete)
-    escala, cobertura = _escala_y_cobertura(bt, esc.alcance_vista)
+    medidas = _medidas(bt, esc.alcance_vista)
     medible = _titulacion_medible(proy_b, motor, idx)
-    base, ens_b = _serie(agg_b, medible, escala, cobertura)
-    escenario, ens_e = _serie(agg_e, medible, escala, cobertura)
-    rango = "ensanchado_backtest" if ens_b or ens_e else "monte_carlo"
+    base, rangos_b = _serie(agg_b, medible, medidas)
+    escenario, rangos_e = _serie(agg_e, medible, medidas)
+    rangos = {n: "ensanchado_backtest" if "ensanchado_backtest" in (rangos_b[n], rangos_e[n]) else rangos_b[n] for n in SERIES}
+    rango = "ensanchado_backtest" if "ensanchado_backtest" in rangos.values() else "monte_carlo"
 
     anios = list(proy_b.anios)
     b0, e0 = agg_b["matricula_activa"][0], agg_e["matricula_activa"][0]
@@ -175,10 +199,10 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
         avisos.append("titulacion_no_medible")
     if rango == "ensanchado_backtest":
         avisos.append("ensanchado_backtest")
-    if any(b.extrapolado for serie in (base, escenario) for b in serie.matricula_activa):
+    if any(b.extrapolado for serie in (base, escenario) for n in SERIES for b in (getattr(serie, n) or [])):
         avisos.append("extrapolado")
     avisos += [a for a in avisos_palancas if a not in avisos]
-    supuestos = list(SUPUESTOS)
+    supuestos = list(SUPUESTOS) + [SUPUESTO_SOLO_MONTE_CARLO]
     if any(p.tipo == "vacantes" for p in esc.palancas):
         supuestos.append(SUPUESTO_VACANTES)
     if any(p.tipo in _EFECTO for p in esc.palancas):
@@ -188,7 +212,7 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
         version_datos=usada, version_vigente=usada == vigente, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
         horizonte_anios=esc.horizonte_anios, anios=anios, base=base, escenario=escenario, diferencia=_diferencia(agg_b, agg_e, medible),
         diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios), cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios),
-        rango=rango, titulacion_medible=medible, avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
+        rango=rango, rangos=rangos, titulacion_medible=medible, avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
     escenarios.get_repository().auditar(usuario.email, huella(esc, usada), usada, escenario_id)  # fail closed: raises before anything is returned
     return resultado
 
@@ -247,13 +271,14 @@ def exportar_csv(g: EscenarioGuardado, r: ResultadoEjecucion, hoy: Optional[date
                   f"semilla: {r.semilla}", f"realizaciones: {r.realizaciones}", f"fecha_ejecucion: {(hoy or date.today()).isoformat()}"):
         salida.write(f"# {linea}\n")
     w = csv.writer(salida, lineterminator="\n")
-    w.writerow(["anio", "indicador", "base_esperado", "base_p5", "base_p95", "escenario_esperado", "escenario_p5", "escenario_p95", "diferencia"])
+    w.writerow(["anio", "indicador", "base_esperado", "base_p5", "base_p95", "escenario_esperado", "escenario_p5", "escenario_p95", "diferencia",
+                "rango"])
     for n in SERIES:
         b, e, d = getattr(r.base, n), getattr(r.escenario, n), getattr(r.diferencia, n)
         if b is None:
             continue
         for i, anio in enumerate(r.anios):
-            w.writerow([anio, n, b[i].esperado, b[i].p5, b[i].p95, e[i].esperado, e[i].p5, e[i].p95, d[i].esperado])
+            w.writerow([anio, n, b[i].esperado, b[i].p5, b[i].p95, e[i].esperado, e[i].p5, e[i].p95, d[i].esperado, r.rangos.get(n, "")])
     return salida.getvalue()
 
 

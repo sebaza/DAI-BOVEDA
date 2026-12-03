@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { ResultadoEjecucion, Validacion } from "../lib/quantum";
 import { textoAviso } from "../lib/quantum";
 import { quantumApi } from "../lib/quantumApi";
+import { rangosPorSerie } from "../lib/quantumVista";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { Aviso, CARD, Carga, FILA, TD, TH, TablaScroll, Titulo, pct, useCarga } from "./NeuralUI";
 
@@ -38,6 +39,10 @@ function Escenario({ r }: { r: ResultadoEjecucion }) {
         {TX.versiones.replace("{datos}", r.version_datos).replace("{motor}", r.version_motor).replace("{semilla}", String(r.semilla)).replace("{realizaciones}", String(r.realizaciones))}
       </p>
       {r.version_vigente ? null : <Aviso tono="tierra">{TX.versionAnterior}</Aviso>}
+      <Titulo>{QUANTUM_TEXTOS.rangos.titulo}</Titulo>
+      <ul className="space-y-1 text-sm leading-6 text-[var(--portal-muted)]">
+        {rangosPorSerie(r).map((f) => <li key={f.serie}><span className="font-semibold text-[var(--portal-fg)]">{f.nombre}:</span> {f.texto}</li>)}
+      </ul>
       <Titulo>{TX.supuestos}</Titulo>
       <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]">{r.supuestos.map((s) => <li key={s}>{s}</li>)}</ul>
     </div>

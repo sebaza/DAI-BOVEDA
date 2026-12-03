@@ -72,6 +72,8 @@ class ResultadoEjecucion(BaseModel):
     flujos: list[Flujo]
     cohortes: list[FilaCohorte]
     rango: Literal["monte_carlo", "ensanchado_backtest"]
+    # Per series: widened with its own backtest error, validated Monte Carlo band, or Monte Carlo only (not validated with past years).
+    rangos: dict[str, Literal["monte_carlo", "ensanchado_backtest", "solo_monte_carlo"]]
     titulacion_medible: bool
     avisos: list[str]
     supuestos: list[str]

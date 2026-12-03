@@ -1,5 +1,5 @@
 // Lógica pura de la vista de DAI Quantum: línea de tiempo, reparto de avisos y filas de las tablas de datos. Sin React ni DOM.
-import type { PuntoHistorico, ResultadoEjecucion } from "./quantum";
+import type { PuntoHistorico, ResultadoEjecucion, Serie } from "./quantum";
 import { formatoCifra, formatoDiferencia } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
@@ -37,6 +37,17 @@ export function repartirAvisos(r: Pick<ResultadoEjecucion, "avisos" | "aviso_val
   const generales = r.avisos.filter((a) => !a.startsWith("saturada:") && a !== "titulacion_no_medible");
   if (r.aviso_validacion && !generales.includes("aviso_validacion")) generales.push("aviso_validacion");
   return { saturadas, titulacionNoMedible: r.avisos.includes("titulacion_no_medible"), generales };
+}
+
+// ---- Rango de cada indicador ----
+const ORDEN_SERIES: readonly (keyof Serie)[] = ["matricula_activa", "ingresos", "traslados_entrantes", "egresos", "titulados", "cambio_programa", "eliminacion", "dejo_ucn"];
+
+/** Qué significa el rango de cada indicador servido (en orden fijo); omite los que el resultado no describe. */
+export function rangosPorSerie(r: Pick<ResultadoEjecucion, "rangos">): { serie: keyof Serie; nombre: string; texto: string }[] {
+  return ORDEN_SERIES.flatMap((serie) => {
+    const rango = r.rangos[serie];
+    return rango ? [{ serie, nombre: QUANTUM_TEXTOS.series[serie], texto: QUANTUM_TEXTOS.rangos[rango] }] : [];
+  });
 }
 
 // ---- Tabla de datos del gráfico de matrícula ----

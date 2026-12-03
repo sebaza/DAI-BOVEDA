@@ -1,9 +1,25 @@
 // Textos de DAI Quantum (proyección de matrícula por escenarios). Español neutro y profesional, en oración, coma decimal.
 export const QUANTUM_TEXTOS = {
+  series: {
+    matricula_activa: "Matrícula activa",
+    ingresos: "Ingresos",
+    traslados_entrantes: "Traslados entrantes",
+    egresos: "Egresos",
+    titulados: "Titulados",
+    cambio_programa: "Cambio de programa",
+    eliminacion: "Eliminación",
+    dejo_ucn: "Dejó la UCN",
+  },
+  rangos: {
+    titulo: "Rango de cada indicador",
+    ensanchado_backtest: "Rango ensanchado con el error observado al proyectar años pasados.",
+    monte_carlo: "Rango de la simulación; al proyectar años pasados cubrió lo observado.",
+    solo_monte_carlo: "Solo el rango de la simulación (Monte Carlo): este indicador no se validó con años pasados.",
+  },
   avisos: {
     supuesto_efecto: "El simulador no sabe qué acción logra este cambio: es un supuesto.",
     matricula_no_oficial: "Matrícula según las definiciones de DAI Neural; no es la cifra oficial (SIES).",
-    ensanchado_backtest: "El rango se ensanchó con el error observado al proyectar años ya conocidos, porque la simulación sola resultó demasiado estrecha.",
+    ensanchado_backtest: "El rango de algunos indicadores se ensanchó con el error observado al proyectar años ya conocidos, porque la simulación sola resultó demasiado estrecha (detalle en «Metodología y validación»).",
     titulacion_no_medible: "La titulación no se puede medir para este alcance: no se muestra la cifra de titulados.",
     extrapolado: "Parte de la proyección llega más lejos que los horizontes validados con datos pasados; esa parte es menos segura.",
     aviso_validacion: "Al proyectar años pasados, el modelo no superó a una referencia simple o su rango no cubrió lo observado. Use estas cifras como orientación.",

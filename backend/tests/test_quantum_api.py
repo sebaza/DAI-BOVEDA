@@ -65,9 +65,13 @@ def hacer_paquete(ingresos=400.0, prop_titulo=0.9) -> Paquete:
         serie_completa={})
 
 
-def backtest_falso(cobertura=0.9, medidos=(1, 2, 3, 4, 5), gana=True) -> dict:
+def backtest_falso(cobertura=0.9, medidos=(1, 2, 3, 4, 5), gana=True, cobertura_flujos=0.9) -> dict:
     escala = {"ucn": {h: 0.05 * h for h in medidos}}
+    flujos = {"ucn": {h: 0.2 for h in medidos}}
     return {"origenes": [], "escala_relativa": escala, "cobertura_ucn": {h: cobertura for h in medidos},
+            "escala_relativa_series": {"matricula_activa": escala, "egresos": flujos, "salidas": flujos},
+            "cobertura_ucn_series": {"matricula_activa": {h: cobertura for h in medidos}, "egresos": {h: cobertura_flujos for h in medidos},
+                                     "salidas": {h: cobertura_flujos for h in medidos}},
             "cobertura_ucn_ensanchada": {h: 0.9 for h in medidos}, "gana_a_persistencia": gana,
             "gate": {"origen": "202210", "gana": gana, "series": {"matricula_activa": {"wape_motor": 0.02, "wape_persistencia": 0.03}}}}
 
@@ -271,6 +275,28 @@ def test_widened_range_and_extrapolation_are_flagged(api, estado):
     assert ejecutar(api, esc()).json()["rango"] == "monte_carlo"
 
 
+def test_each_series_is_widened_with_its_own_backtest_error(api, estado):
+    """Flows are widened with their own backtest scale (exits: the ``salidas`` scale on each exit series); ``rangos`` says, per series, whether
+    the band was widened, is a validated Monte Carlo band or is Monte Carlo only (not validated: entrants, incoming transfers, titles)."""
+    estado["backtest"] = backtest_falso(cobertura=0.9, cobertura_flujos=0.5)
+    ancho = lambda b: b["p95"] - b["p5"]
+    j = ejecutar(api, esc()).json()
+    estado["backtest"] = backtest_falso(cobertura=0.9, cobertura_flujos=0.9)
+    sin = ejecutar(api, esc(semilla=7, nombre="otra")).json()
+    assert j["rangos"] == {"matricula_activa": "monte_carlo", "egresos": "ensanchado_backtest", "cambio_programa": "ensanchado_backtest",
+                           "eliminacion": "ensanchado_backtest", "dejo_ucn": "ensanchado_backtest", "ingresos": "solo_monte_carlo",
+                           "traslados_entrantes": "solo_monte_carlo", "titulados": "solo_monte_carlo"}
+    assert j["rango"] == "ensanchado_backtest" and "ensanchado_backtest" in j["avisos"]
+    for s in ("egresos", "cambio_programa", "eliminacion", "dejo_ucn"):
+        b, s0 = j["base"][s][1], sin["base"][s][1]
+        assert ancho(b) == pytest.approx(ancho(s0) + 2 * 1.96 * 0.2 * b["esperado"], rel=1e-6) or b["p5"] == 0.0, s
+        assert b["esperado"] == s0["esperado"]
+    for s in ("matricula_activa", "ingresos", "traslados_entrantes", "titulados"):
+        assert j["base"][s] == sin["base"][s], s
+    assert sin["rangos"]["egresos"] == "monte_carlo" and sin["rango"] == "monte_carlo"
+    assert any("titulados" in x.lower() and "monte carlo" in x.lower() for x in j["supuestos"])
+
+
 def test_effect_levers_carry_their_assumption_notice(api):
     j = ejecutar(api, esc([palanca("retencion_primer_anio", 3.0, "pp")])).json()
     assert "supuesto_efecto" in j["avisos"] and any("supuesto" in s.lower() for s in j["supuestos"])
@@ -361,7 +387,8 @@ def test_csv_export_has_header_with_versions_and_seed(api):
     assert "semilla: 7" in texto and "fecha_ejecucion:" in texto
     filas = list(csv.DictReader(io.StringIO("\n".join(x for x in lineas if not x.startswith("#")))))
     assert list(filas[0]) == ["anio", "indicador", "base_esperado", "base_p5", "base_p95", "escenario_esperado", "escenario_p5",
-                              "escenario_p95", "diferencia"]
+                              "escenario_p95", "diferencia", "rango"]
+    assert {f["rango"] for f in filas if f["indicador"] == "titulados"} == {"solo_monte_carlo"}
     assert {f["indicador"] for f in filas} >= {"matricula_activa", "ingresos", "egresos"} and {int(f["anio"]) for f in filas} == set(range(2026, 2032))
     assert api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "xml"}, headers=_h(LECTOR)).status_code == 422
 

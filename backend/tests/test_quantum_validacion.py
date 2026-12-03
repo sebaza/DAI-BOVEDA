@@ -120,6 +120,26 @@ def test_backtest_reports_baselines_and_gate():
     assert r["escala_relativa"]["ucn"][1] >= 0.0 and set(r["cobertura_ucn"]) == {1, 2, 3, 4, 5, 6}
 
 
+def test_flow_series_have_their_own_scale_and_coverage():
+    """``egresos`` and ``salidas`` get their own relative error scale (by scope and horizon) and UCN coverage, like the stock; the stock keeps
+    its legacy keys."""
+    r = V.backtest(hacer_paquete(), realizaciones=30)
+    assert r["escala_relativa_series"]["matricula_activa"] == r["escala_relativa"]
+    assert r["cobertura_ucn_series"]["matricula_activa"] == r["cobertura_ucn"]
+    for s in ("egresos", "salidas"):
+        assert set(r["escala_relativa_series"][s]["ucn"]) == {1, 2, 3, 4, 5}  # flows: full calendar years only
+        assert set(r["cobertura_ucn_series"][s]) == {1, 2, 3, 4, 5}
+        assert "facultad:Ingenieria" in r["escala_relativa_series"][s]
+        errores, dentro = [], []
+        for o in r["origenes"]:
+            m = o["ambitos"]["ucn"][s]
+            if m["observado"][0] is not None:
+                errores.append((m["observado"][0] - m["p50"][0]) / m["observado"][0])
+                dentro.append(m["p5"][0] <= m["observado"][0] <= m["p95"][0])
+        assert r["escala_relativa_series"][s]["ucn"][1] == pytest.approx(float(np.sqrt(np.mean(np.square(errores)))))
+        assert r["cobertura_ucn_series"][s][1] == pytest.approx(float(np.mean(dentro)))
+
+
 def test_flow_metrics_exclude_partial_2026():
     paquete = hacer_paquete(("202210",))
     base = V.backtest(paquete, realizaciones=20)["origenes"][0]["ambitos"]["ucn"]

@@ -19,6 +19,7 @@ export interface Escenario {
 }
 
 // ---- Resultado (espejo de schemas.py) ----
+export type RangoSerie = "monte_carlo" | "ensanchado_backtest" | "solo_monte_carlo";
 export interface Banda { esperado: number; p5: number; p50: number; p95: number; extrapolado: boolean }
 export interface Serie {
   matricula_activa: Banda[];
@@ -60,6 +61,8 @@ export interface ResultadoEjecucion {
   flujos: Flujo[];
   cohortes: FilaCohorte[];
   rango: "monte_carlo" | "ensanchado_backtest";
+  /** Por indicador: ensanchado con su error de validación, rango de simulación validado, o solo simulación (sin validar). */
+  rangos: Partial<Record<keyof Serie, RangoSerie>>;
   titulacion_medible: boolean;
   avisos: string[];
   supuestos: string[];

@@ -8,7 +8,9 @@ programs that the origin could model (own rates) take part, on both sides. Serie
 
 Gate (controller ruling): the source is left-truncated before 2015, which biases the flat and trend baselines of early origins, so
 ``gana_a_persistencia`` is evaluated only for origin ``202210`` at UCN, horizons >= 2, on ``matricula_activa`` and ``egresos``; earlier origins
-are reported with ``poblacion_truncada = True``. ``escala_relativa`` and the coverage used for widening refer to ``matricula_activa``.
+are reported with ``poblacion_truncada = True``. ``escala_relativa`` / ``cobertura_ucn`` refer to ``matricula_activa``;
+``escala_relativa_series`` / ``cobertura_ucn_series`` hold the same measures for each of ``SERIES`` (the service widens each projected series
+with its own: ``salidas`` for each exit series).
 Flows (``egresos``, ``salidas``) are compared only on full calendar years (year(O)+1 .. 2025; 2026 holds one semester) and their baselines use
 only what is known at the origin; the stock baselines use the origin's censored stock. A missing observed year is skipped (``incompleto``).
 """
@@ -177,22 +179,10 @@ def backtest(paquete: Paquete, realizaciones: int = 300, semilla: int = 20261202
     """Backtest of every origin of ``paquete.backtest``: ``{"origenes": [...], "escala_relativa", "cobertura_ucn",
     "cobertura_ucn_ensanchada", "gana_a_persistencia", "gate"}`` (see the module doc). Only the stored origin inputs feed the engine."""
     origenes = [r for r in (_origen(paquete, o, realizaciones, semilla) for o in (paquete.backtest or {}).get("origenes", [])) if r is not None]
-
-    errores: Dict[str, Dict[int, List[float]]] = {}
-    dentro: Dict[int, List[bool]] = {}
-    for r in origenes:
-        for nombre, series in r["ambitos"].items():
-            m = series["matricula_activa"]
-            for i, (obs, p50) in enumerate(zip(m["observado"], m["p50"])):
-                h = r["horizontes"][i]
-                if obs is None:
-                    continue
-                if obs > 0:
-                    errores.setdefault(nombre, {}).setdefault(h, []).append((obs - p50) / obs)
-                if nombre == UCN:
-                    dentro.setdefault(h, []).append(bool(m["p5"][i] <= obs <= m["p95"][i]))
-    escala = {n: {h: float(np.sqrt(np.mean(np.square(v)))) for h, v in sorted(por_h.items())} for n, por_h in errores.items()}
-    cobertura = {h: float(np.mean(v)) for h, v in sorted(dentro.items())}
+    escalas, coberturas = {}, {}
+    for s in SERIES:
+        escalas[s], coberturas[s] = _escala_y_cobertura(origenes, s)
+    escala, cobertura = escalas["matricula_activa"], coberturas["matricula_activa"]
 
     ensanchada: Dict[int, List[bool]] = {}
     for r in origenes:
@@ -207,7 +197,28 @@ def backtest(paquete: Paquete, realizaciones: int = 300, semilla: int = 20261202
 
     gate = _gate(origenes)
     return {"origenes": origenes, "escala_relativa": escala, "cobertura_ucn": cobertura, "cobertura_ucn_ensanchada": cobertura_ens,
-            "gana_a_persistencia": gate["gana"], "gate": gate}
+            "escala_relativa_series": escalas, "cobertura_ucn_series": coberturas, "gana_a_persistencia": gate["gana"], "gate": gate}
+
+
+def _escala_y_cobertura(origenes: Sequence[Mapping[str, Any]], serie: str):
+    """Relative error scale ``{ambito: {h: RMS of (obs - p50) / obs}}`` and UCN coverage ``{h: share of obs inside [p5, p95]}`` of ``serie``."""
+    errores: Dict[str, Dict[int, List[float]]] = {}
+    dentro: Dict[int, List[bool]] = {}
+    for r in origenes:
+        for nombre, series in r["ambitos"].items():
+            m = series.get(serie)
+            if m is None:
+                continue
+            for i, (obs, p50) in enumerate(zip(m["observado"], m["p50"])):
+                h = r["horizontes"][i]
+                if obs is None:
+                    continue
+                if obs > 0:
+                    errores.setdefault(nombre, {}).setdefault(h, []).append((obs - p50) / obs)
+                if nombre == UCN:
+                    dentro.setdefault(h, []).append(bool(m["p5"][i] <= obs <= m["p95"][i]))
+    escala = {n: {h: float(np.sqrt(np.mean(np.square(v)))) for h, v in sorted(por_h.items())} for n, por_h in errores.items()}
+    return escala, {h: float(np.mean(v)) for h, v in sorted(dentro.items())}
 
 
 def _gate(origenes: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:

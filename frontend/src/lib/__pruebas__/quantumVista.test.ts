@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Banda, PuntoHistorico, ResultadoEjecucion, Serie } from "../quantum";
-import { anioVigente, filasTablaMatricula, intervaloMs, moverAnio, rangoFirmado, repartirAvisos } from "../quantumVista";
+import { QUANTUM_TEXTOS } from "../quantumTextos";
+import { anioVigente, filasTablaMatricula, intervaloMs, moverAnio, rangoFirmado, rangosPorSerie, repartirAvisos } from "../quantumVista";
 
 describe("línea de tiempo", () => {
   const anios = [2026, 2027, 2028, 2029];
@@ -55,5 +56,23 @@ describe("tabla de matrícula", () => {
   it("formats a signed range", () => {
     assert.equal(rangoFirmado(250, 580), "[+250 … +580]");
     assert.equal(rangoFirmado(-20, 30), "[−20 … +30]");
+  });
+});
+
+describe("rango de cada indicador", () => {
+  it("describes every served series in a fixed order, with titles labeled as Monte Carlo only", () => {
+    const filas = rangosPorSerie({
+      rangos: { matricula_activa: "monte_carlo", egresos: "ensanchado_backtest", cambio_programa: "ensanchado_backtest", eliminacion: "ensanchado_backtest",
+        dejo_ucn: "ensanchado_backtest", ingresos: "solo_monte_carlo", traslados_entrantes: "solo_monte_carlo", titulados: "solo_monte_carlo" },
+    });
+    assert.deepEqual(filas.map((f) => f.serie), ["matricula_activa", "ingresos", "traslados_entrantes", "egresos", "titulados", "cambio_programa", "eliminacion", "dejo_ucn"]);
+    const por = Object.fromEntries(filas.map((f) => [f.serie, f]));
+    assert.equal(por.titulados.texto, QUANTUM_TEXTOS.rangos.solo_monte_carlo);
+    assert.equal(por.egresos.texto, QUANTUM_TEXTOS.rangos.ensanchado_backtest);
+    assert.equal(por.matricula_activa.texto, QUANTUM_TEXTOS.rangos.monte_carlo);
+    assert.equal(por.titulados.nombre, QUANTUM_TEXTOS.series.titulados);
+  });
+  it("skips series the result does not describe", () => {
+    assert.deepEqual(rangosPorSerie({ rangos: { matricula_activa: "monte_carlo" } }).map((f) => f.serie), ["matricula_activa"]);
   });
 });
