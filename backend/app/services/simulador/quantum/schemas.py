@@ -67,7 +67,7 @@ class ResultadoEjecucion(BaseModel):
     realizaciones: int
     horizonte_anios: int
     anios: list[int]
-    # Projected semesters of each year (``anios`` order): the cut year has only AAAA20, the last projected year only AAAA10 (half-year flows).
+    # Projected semesters of each year (``anios`` order): the cut year has only AAAA20 (half-year flows); every projected year has AAAA10 and AAAA20.
     periodos_por_anio: list[list[str]]
     base: Serie
     escenario: Serie

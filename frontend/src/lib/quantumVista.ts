@@ -72,12 +72,18 @@ export function filasTablaMatricula(historico: readonly PuntoHistorico[], r: Res
   });
 }
 
-/** «2026 (solo 2.º semestre)» cuando los flujos del año cubren un solo semestre proyectado (el año de corte y el último del horizonte). */
+/** «2026 (solo 2.º semestre)» cuando los flujos del año cubren un solo semestre proyectado: solo el año de corte (los años proyectados suman sus dos semestres). */
 export function etiquetaAnio(anio: number, periodos: readonly string[] | undefined): string {
   if (!periodos || periodos.length !== 1) return String(anio);
   const F = QUANTUM_TEXTOS.flujos;
   const semestre = F.semestres[periodos[0].endsWith("10") ? "10" : "20"];
   return F.anioParcial.replace("{anio}", String(anio)).replace("{semestre}", semestre);
+}
+
+/** «Acumulado 2027–2036»: del primer año proyectado al último, todos con sus dos semestres (el año de corte no se acumula). */
+export function textoAcumulado(anios: readonly number[]): string {
+  const ultimo = anios[anios.length - 1];
+  return QUANTUM_TEXTOS.resultados.acumulado.replace("{desde}", String(anios[1] ?? anios[0])).replace("{hasta}", String(ultimo));
 }
 
 /**

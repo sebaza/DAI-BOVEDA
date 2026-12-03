@@ -314,3 +314,23 @@ def test_load_builds_package_and_caches_by_version():
     assert list(p.ingresos_base) == [400.0] and p.interrupcion == {"A": 0.05} and p.backtest == {"origenes": []}
     n = conn.consultas
     assert cargar(ConexionFalsa(), "q1") is p and conn.consultas == n  # cached: a different connection is not queried
+
+
+def test_backtest_projects_each_origin_up_to_the_last_observed_semester(monkeypatch):
+    """The backtest keeps 2 * h_max semesters (origin AAAA20 .. 202610): 202610 is the last observed semester, so 2026 holds one semester
+    there and its flows are never compared (only full years up to 2025); the production horizon (2H + 1 semesters) does not apply."""
+    periodos = {}
+    original = V.proyectar
+
+    def espia(datos, ajustes, semestres, *args, **kwargs):
+        proy = original(datos, ajustes, semestres, *args, **kwargs)
+        periodos[str(datos.corte)] = proy.periodos
+        return proy
+
+    monkeypatch.setattr(V, "proyectar", espia)
+    r = V.backtest(hacer_paquete(("202110", "202210")), realizaciones=5)
+    assert periodos["202110"][0] == "202120" and periodos["202110"][-1] == "202610" and len(periodos["202110"]) == 10
+    assert periodos["202210"][-1] == "202610" and len(periodos["202210"]) == 8
+    for o in r["origenes"]:
+        ucn = o["ambitos"][V.UCN]
+        assert ucn["egresos"]["anios"][-1] == 2025 and ucn["matricula_activa"]["anios"][-1] == 2026

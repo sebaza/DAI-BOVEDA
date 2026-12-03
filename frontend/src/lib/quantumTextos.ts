@@ -134,7 +134,6 @@ export const QUANTUM_TEXTOS = {
     sinDato: "—",
     anioParcial: "{anio} (solo {semestre})",
     semestres: { "10": "1.er semestre", "20": "2.º semestre" },
-    acumuladoParcial: "{anio}: solo su primer semestre proyectado.",
   },
   tiempo: {
     etiqueta: "Línea de tiempo",

@@ -1,7 +1,8 @@
 """Scenario schema and levers of DAI Quantum: validation and translation of a user scenario into the engine's ``Ajustes``.
 
-Calendar: the cut is ``AAAA10`` (year ``y0``); a horizon of ``H`` years gives ``S = 2H`` semesters ordered ``y0 20, (y0+1) 10, (y0+1) 20, ...`` and
-``A = H + 1`` years. Semester ``s`` belongs to year ``y0 + (s + 1) // 2``; the semester ``y0 20`` belongs to the cut year and no lever touches it.
+Calendar: the cut is ``AAAA10`` (year ``y0``); a horizon of ``H`` years gives ``S = 2H + 1`` semesters (``semestres_del_horizonte``) ordered
+``y0 20, (y0+1) 10, (y0+1) 20, ..., (y0+H) 10, (y0+H) 20`` and ``A = H + 1`` years: every projected year holds both of its semesters.
+Semester ``s`` belongs to year ``y0 + (s + 1) // 2``; the semester ``y0 20`` belongs to the cut year and no lever touches it.
 Projected years are ``y0 + 1 ... y0 + H``. ``ingresos[a]`` is the cohort entering in year ``y0 + a`` (``ingresos[0]`` is unused by the engine).
 
 Timing of a lever in a projected year ``y``: ``inmediata`` is in full from ``y0 + 1`` on; ``desde`` is in full from year ``desde``; ``gradual`` is
@@ -20,7 +21,7 @@ from typing import Dict, List, Literal, Sequence, Tuple
 import numpy as np
 from pydantic import BaseModel, Field
 
-from .motor import Ajustes, DatosMotor
+from .motor import Ajustes, DatosMotor, semestres_del_horizonte
 
 TipoPalanca = Literal["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"]
 
@@ -311,7 +312,7 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
         raise ValueError(f"ingresos_base must be a non-negative array of shape ({p_total},)")
     validar(esc, datos, vacantes, base)
     anios = _anios_proyectados(datos, esc)
-    y0, semestres = anios[0] - 1, 2 * esc.horizonte_anios
+    y0, semestres = anios[0] - 1, semestres_del_horizonte(esc.horizonte_anios)
     anio_semestre = np.array([y0 + (s + 1) // 2 for s in range(semestres)])
     ingresos = np.tile(base, (len(anios) + 1, 1))
     cambio = np.zeros_like(ingresos)

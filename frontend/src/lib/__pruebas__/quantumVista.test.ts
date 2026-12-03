@@ -6,7 +6,7 @@ import type { Banda, EscenarioGuardado, PuntoHistorico, ResultadoEjecucion, Seri
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 import {
   anioVigente, avisoVersionGuardado, etiquetaAnio, filasTablaMatricula, intervaloMs, moverAnio, puedeModificar, rangoFirmado, rangosPorSerie, repartirAvisos,
-  textoInterrupcion,
+  textoAcumulado, textoInterrupcion,
 } from "../quantumVista";
 
 describe("línea de tiempo", () => {
@@ -78,11 +78,16 @@ describe("escenarios guardados", () => {
 });
 
 describe("años parciales", () => {
-  it("labels a year whose flows cover only one projected semester", () => {
+  it("labels only the cut year, whose flows cover one projected semester; the last projected year is a full year", () => {
     assert.equal(etiquetaAnio(2026, ["202620"]), "2026 (solo 2.º semestre)");
-    assert.equal(etiquetaAnio(2036, ["203610"]), "2036 (solo 1.er semestre)");
+    assert.equal(etiquetaAnio(2036, ["203610", "203620"]), "2036");
     assert.equal(etiquetaAnio(2027, ["202710", "202720"]), "2027");
     assert.equal(etiquetaAnio(2027, undefined), "2027");
+  });
+  it("the cumulative label spans the full projected years with no half-year note", () => {
+    assert.equal(textoAcumulado([2026, 2027, 2028, 2036]), "Acumulado 2027–2036");
+    assert.equal(textoAcumulado([2026, 2027]), "Acumulado 2027–2027");
+    assert.equal("acumuladoParcial" in QUANTUM_TEXTOS.flujos, false);
   });
 });
 

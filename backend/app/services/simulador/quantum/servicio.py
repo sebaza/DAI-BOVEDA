@@ -23,7 +23,7 @@ from app.services.simulador import repository as lectura
 from app.services.simulador.quantum import datos, escenarios, validacion
 from app.services.simulador.quantum.datos import CacheVersiones
 from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado, huella, huella_d131
-from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, sortear_tasas
+from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, semestres_del_horizonte, sortear_tasas
 from app.services.simulador.quantum.palancas import (
     _EFECTO, _UNIDADES, RANGOS, Alcance, ErrorPalanca, Escenario, _indices, _tramo, limite_absoluto, resolver, validar)
 from app.services.simulador.quantum.schemas import (
@@ -42,7 +42,7 @@ SUPUESTOS = [
     "La matrícula activa de cada año corresponde al primer semestre (AAAA10) y sigue las definiciones de DAI Neural; no es la cifra oficial.",
     "Los ingresos de cada año repiten los de la última cohorte observada, salvo que una palanca los modifique.",
     "Los egresos anteriores al corte no se convierten en titulados, así que la titulación de los primeros años proyectados queda subestimada.",
-    "El año de corte solo tiene su segundo semestre proyectado y el último año del horizonte solo su primer semestre: sus flujos son de medio año.",
+    "El año de corte solo tiene su segundo semestre proyectado: sus flujos son de medio año. Los demás años suman sus dos semestres.",
 ]
 SUPUESTO_VACANTES = "La curva de matrícula esperada por tramo de vacantes (D131) se supone estable después de 2027."
 SUPUESTO_SOLO_MONTE_CARLO = ("El rango de titulados, ingresos y traslados entrantes es solo el de la simulación (Monte Carlo): esas series no se "
@@ -187,13 +187,14 @@ def _diferencia(b: Mapping[str, np.ndarray], e: Mapping[str, np.ndarray], medibl
 def _flujos(agg: Mapping[str, np.ndarray], stock_sem: np.ndarray, anios: Sequence[int]) -> List[Flujo]:
     """Expected flows of the projected years (Sankey). ``stock_sem`` is the expected stock of the scope carried into each semester (``S + 1``
     entries, the last one after the last semester). Year ``a`` covers semesters ``2a - 1`` (AAAA10) and ``2a`` (AAAA20; the last projected year
-    may end at its AAAA10): ``previo`` is the stock carried into AAAA10 before the new cohort enters and ``siguen`` the stock after the year's
-    last projected semester, so ``previo + entries - exits = siguen`` and ``siguen`` of a year is ``previo`` of the next."""
+    too, so ``stock_sem`` has ``2 * len(anios)`` entries): ``previo`` is the stock carried into AAAA10 before the new cohort enters and
+    ``siguen`` the stock after AAAA20, so ``previo + entries - exits = siguen`` and ``siguen`` of a year is ``previo`` of the next."""
     esperado = {n: agg[n][0] for n in FLUJOS}
-    ultimo = len(stock_sem) - 1
+    if len(stock_sem) != 2 * len(anios):
+        raise ValueError(f"stock_sem must have {2 * len(anios)} entries (every projected year with both semesters), got {len(stock_sem)}")
     salida = []
     for a in range(1, len(anios)):
-        salida.append(Flujo(anio=anios[a], previo=float(max(stock_sem[2 * a - 1], 0.0)), siguen=float(max(stock_sem[min(2 * a + 1, ultimo)], 0.0)),
+        salida.append(Flujo(anio=anios[a], previo=float(max(stock_sem[2 * a - 1], 0.0)), siguen=float(max(stock_sem[2 * a + 1], 0.0)),
                             **{n: float(esperado[n][a]) for n in FLUJOS}))
     return salida
 
@@ -251,7 +252,7 @@ def _firma(ajustes: Ajustes) -> str:
 
 def _proyeccion(paquete: datos.Paquete, version: str, ajustes: Ajustes, esc: Escenario, cancelada: Callable[[], bool]):
     """Engine run of ``ajustes`` (cached); misses run under the process-wide lock and reuse the seed's parameter draws."""
-    semestres, r, semilla = 2 * esc.horizonte_anios, esc.realizaciones, esc.semilla
+    semestres, r, semilla = semestres_del_horizonte(esc.horizonte_anios), esc.realizaciones, esc.semilla
     clave = (version, VERSION_MOTOR, semestres, r, semilla, _firma(ajustes))
     proy = _en_cache(_PROYECCIONES, clave, paquete.motor)
     if proy is not None:
@@ -433,7 +434,7 @@ def exportar_csv(g: EscenarioGuardado, r: ResultadoEjecucion, hoy: Optional[date
         if b is None:
             continue
         for i, anio in enumerate(r.anios):
-            # the stock is measured at AAAA10; a flow covers the projected semesters of its year (half a year for the cut and the last year)
+            # the stock is measured at AAAA10; a flow covers the projected semesters of its year (half a year only for the cut year)
             periodos = f"{anio}10" if n == "matricula_activa" else "+".join(r.periodos_por_anio[i])
             w.writerow([anio, n, b[i].esperado, b[i].p5, b[i].p95, e[i].esperado, e[i].p5, e[i].p95, d[i].esperado, r.rangos.get(n, ""), periodos])
     return salida.getvalue()

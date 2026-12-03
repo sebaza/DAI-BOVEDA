@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { formatoCifra, formatoDiferencia, textoAviso, type BaseQuantum, type MedidaCohorte, type ResultadoEjecucion } from "../lib/quantum";
 import { opcionCohortes, opcionMatricula, opcionSankey, NODOS_SANKEY } from "../lib/quantumGraficos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { etiquetaAnio, filasTablaMatricula, rangoFirmado, repartirAvisos, textoInterrupcion } from "../lib/quantumVista";
+import { etiquetaAnio, filasTablaMatricula, rangoFirmado, repartirAvisos, textoAcumulado, textoInterrupcion } from "../lib/quantumVista";
 import { PALETA } from "../lib/paleta";
 import { EChartsChart } from "./EChartsChart";
 import { Aviso, CARD, MarcoGrafico, Metrica, Segmentado, Titulo, type DatosGrafico } from "./NeuralUI";
@@ -25,8 +25,7 @@ export function QuantumResultados({ base, r, cargando }: { base: BaseQuantum; r:
   const avisos = repartirAvisos(r);
   const ultimo = r.anios.length - 1;
   const dif = r.diferencia.matricula_activa[ultimo];
-  const parcial = r.periodos_por_anio[ultimo]?.length === 1 ? ` · ${TF.acumuladoParcial.replace("{anio}", String(r.anios[ultimo]))}` : "";
-  const acumulado = TX.acumulado.replace("{desde}", String(r.anios[1] ?? r.anios[0])).replace("{hasta}", String(r.anios[ultimo])) + parcial;
+  const acumulado = textoAcumulado(r.anios);
   const cifra = (n: number | undefined) => (n === undefined ? "—" : formatoDiferencia(n, null));
   return (
     <div className="min-w-0 space-y-5" aria-busy={cargando}>

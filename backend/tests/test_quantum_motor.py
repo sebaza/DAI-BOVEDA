@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from app.services.simulador.quantum import motor
-from app.services.simulador.quantum.motor import EVENTOS, Ajustes, DatosMotor, agregar, proyectar
+from app.services.simulador.quantum.motor import EVENTOS, Ajustes, DatosMotor, agregar, proyectar, semestres_del_horizonte
 
 SERIES = ("matricula_activa", "ingresos", "traslados_entrantes", "egresos", "titulados", "cambio_programa", "eliminacion", "dejo_ucn")
 COHORTES = ("cohortes_activos", "cohortes_egresos", "cohortes_titulados")
@@ -64,7 +64,39 @@ def sistema_aleatorio(semilla=7, p=4, j=5, semestres=6):
 
 def test_events_order_and_version():
     assert EVENTOS == ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
-    assert motor.VERSION_MOTOR == "1.1.0"
+    assert motor.VERSION_MOTOR == "1.2.0"
+
+
+@pytest.mark.parametrize("horizonte", [1, 3, 5, 10, 15])
+def test_every_projected_year_holds_both_semesters(horizonte):
+    """A horizon of H years runs 2H + 1 semesters from 202620: the cut year keeps only 202620 and every projected year 2027 .. 2026 + H holds
+    its AAAA10 and its AAAA20 (spec: a year's flows add up its two semesters)."""
+    semestres = semestres_del_horizonte(horizonte)
+    assert semestres == 2 * horizonte + 1
+    datos = hacer_datos([[50, 30]], np.array([0.1, 0.05, 0.05, 0.05, 0.75]) * 500)
+    proy = proyectar(datos, hacer_ajustes(datos, semestres), semestres=semestres, realizaciones=0, semilla=1)
+    assert proy.anios == list(range(2026, 2027 + horizonte))
+    assert proy.periodos[0] == "202620" and proy.periodos[-2:] == [f"{2026 + horizonte}10", f"{2026 + horizonte}20"]
+    por_anio = {}
+    for periodo in proy.periodos:
+        por_anio.setdefault(int(periodo[:4]), []).append(periodo)
+    assert por_anio[2026] == ["202620"] and all(por_anio[a] == [f"{a}10", f"{a}20"] for a in proy.anios[1:])
+
+
+def test_one_more_semester_keeps_the_annual_stock_and_completes_the_last_year():
+    """Running the AAAA20 of the last year changes nothing before it (same draws, every realization): the annual stock (survivors of each
+    AAAA10 step) and the flows of earlier years stay bitwise; the last year's flows gain exactly that semester's events."""
+    datos, ajustes = sistema_aleatorio(semestres=7)
+    corto = Ajustes(ingresos=ajustes.ingresos, mult=ajustes.mult[:6])
+    a = proyectar(datos, corto, semestres=6, realizaciones=40, semilla=9, semestral=True)
+    b = proyectar(datos, ajustes, semestres=7, realizaciones=40, semilla=9, semestral=True)
+    assert a.anios == b.anios and b.periodos[-1] == "202920"
+    assert np.array_equal(a.matricula_activa, b.matricula_activa)
+    for nombre in ("egresos", "cambio_programa", "eliminacion", "dejo_ucn", "traslados_entrantes", "ingresos"):
+        x, y = getattr(a, nombre), getattr(b, nombre)
+        assert np.array_equal(x[:, :-1], y[:, :-1]), nombre
+        assert np.allclose(y[:, -1], x[:, -1] + b.semestral[nombre][:, -1]), nombre
+    assert np.all(b.egresos[0, -1] > a.egresos[0, -1])
 
 
 def por_arista(proy, n_programas):
@@ -466,13 +498,14 @@ def sistema_ucn(semilla=0, p=80, j=20, semestres=30):
 
 @pytest.mark.skipif(os.environ.get("QUANTUM_SKIP_PERF") == "1", reason="performance test disabled with QUANTUM_SKIP_PERF=1")
 def test_ucn_500_realizations_under_two_seconds():
-    datos, ajustes = sistema_ucn()
+    """One engine run, stricter than the spec case: 80 programs and 15 years (31 semesters), 500 realizations."""
+    datos, ajustes = sistema_ucn(semestres=semestres_del_horizonte(15))
     corto = hacer_ajustes(datos, 2, ingresos=ajustes.ingresos[:2])
     proyectar(datos, corto, semestres=2, realizaciones=40, semilla=1)  # warm-up (thread pool, caches)
     inicio = time.perf_counter()
-    proy = proyectar(datos, ajustes, semestres=30, realizaciones=500, semilla=1)
+    proy = proyectar(datos, ajustes, semestres=31, realizaciones=500, semilla=1)
     duracion = time.perf_counter() - inicio
-    print(f"\nUCN 80 programs x 20 slots x 30 semesters x 500 realizations: {duracion:.3f} s")
+    print(f"\nUCN 80 programs x 20 slots x 31 semesters x 500 realizations: {duracion:.3f} s")
     assert proy.matricula_activa.shape == (501, 16, 80)
     assert duracion < 2.0
 

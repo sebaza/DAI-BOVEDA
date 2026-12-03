@@ -17,7 +17,7 @@ from app.services.simulador import repository as sim_repo
 from app.services.simulador.quantum import datos, escenarios, servicio, validacion
 from app.services.simulador.quantum.datos import Paquete
 from app.services.simulador.quantum.escenarios import EscenariosEnMemoria
-from app.services.simulador.quantum.motor import Ajustes, DatosMotor, agregar, proyectar, sortear_tasas
+from app.services.simulador.quantum.motor import Ajustes, DatosMotor, agregar, proyectar, semestres_del_horizonte, sortear_tasas
 from app.services.simulador.quantum.palancas import Escenario, resolver
 
 USUARIO = AuthUser(email="lector@ucn.cl", name="Lector", auth_mode="google")
@@ -108,7 +108,7 @@ def test_served_numbers_equal_two_independent_engine_runs(entorno):
     aj_e, _ = resolver(e, motor, {}, estado["paquete"].ingresos_base)
     aj_b, _ = resolver(e.model_copy(update={"palancas": []}), motor, {}, estado["paquete"].ingresos_base)
     idx = range(len(motor.programas))
-    b, s = agregar(proyectar(motor, aj_b, 10, 60, 3), idx), agregar(proyectar(motor, aj_e, 10, 60, 3), idx)
+    b, s = agregar(proyectar(motor, aj_b, 11, 60, 3), idx), agregar(proyectar(motor, aj_e, 11, 60, 3), idx)
     for nombre in SERIES:
         for servida, ref in ((r.base, b), (r.escenario, s)):
             bandas = getattr(servida, nombre)
@@ -116,6 +116,45 @@ def test_served_numbers_equal_two_independent_engine_runs(entorno):
             p5, p50, p95 = np.percentile(ref[nombre][1:], [5, 50, 95], axis=0)
             assert [x.p5 for x in bandas] == p5.tolist() and [x.p50 for x in bandas] == p50.tolist() and [x.p95 for x in bandas] == p95.tolist()
         assert [x.esperado for x in getattr(r.diferencia, nombre)] == (s[nombre][0] - b[nombre][0]).tolist(), nombre
+
+
+def test_the_only_projected_year_adds_up_its_two_semesters(entorno):
+    """H = 1: 2027 holds 202710 and 202720, so each served flow of 2027 is the sum of the events of both semesters; the annual stock (survivors
+    of each AAAA10 step) is bitwise the one of the former two-semester run, in the expectation and in every band."""
+    estado, _ = entorno
+    e = esc(horizonte=1, realizaciones=30, semilla=5, valor=None)
+    r = servicio.ejecutar(e, None, USUARIO, object())
+    motor = estado["paquete"].motor
+    aj, _ = resolver(e, motor, {}, estado["paquete"].ingresos_base)
+    assert aj.mult.shape[0] == semestres_del_horizonte(1) == 3
+    proy = proyectar(motor, aj, 3, 30, 5, semestral="esperanza")
+    assert proy.periodos == ["202620", "202710", "202720"] and r.periodos_por_anio == [["202620"], ["202710", "202720"]]
+    for nombre in ("ingresos", "egresos", "eliminacion", "dejo_ucn"):  # UCN scope: transfers are internal and net to zero
+        por_semestre = proy.semestral[nombre][0].sum(-1)
+        assert getattr(r.base, nombre)[1].esperado == pytest.approx(por_semestre[1] + por_semestre[2]), nombre
+        assert getattr(r.base, nombre)[0].esperado == pytest.approx(por_semestre[0]), nombre
+    viejo = agregar(proyectar(motor, Ajustes(ingresos=aj.ingresos, mult=aj.mult[:2]), 2, 30, 5), range(len(motor.programas)))
+    p5, p50, p95 = np.percentile(viejo["matricula_activa"][1:], [5, 50, 95], axis=0)
+    assert [b.esperado for b in r.base.matricula_activa] == viejo["matricula_activa"][0].tolist()
+    assert [(b.p5, b.p50, b.p95) for b in r.base.matricula_activa] == list(zip(p5.tolist(), p50.tolist(), p95.tolist()))
+
+
+def test_cumulative_flows_add_up_every_semester_of_the_projected_years(entorno):
+    """H = 10: every projected year lists its two semesters, so the served 2027 .. 2036 totals are the sum of the 20 semesters 202710 .. 203620
+    (only the cut year 2026 keeps one semester)."""
+    estado, _ = entorno
+    e = esc(horizonte=10, realizaciones=20, semilla=2, valor=3.0)
+    r = servicio.ejecutar(e, None, USUARIO, object())
+    assert r.periodos_por_anio[0] == ["202620"]
+    assert all(p == [f"{a}10", f"{a}20"] for a, p in zip(r.anios[1:], r.periodos_por_anio[1:]))
+    motor, base = estado["paquete"].motor, estado["paquete"].ingresos_base
+    aj_e, _ = resolver(e, motor, {}, base)
+    aj_b, _ = resolver(e.model_copy(update={"palancas": []}), motor, {}, base)
+    sem_b = proyectar(motor, aj_b, 21, 0, 2, semestral="esperanza").semestral
+    sem_e = proyectar(motor, aj_e, 21, 0, 2, semestral="esperanza").semestral
+    assert sum(b.esperado for b in r.base.egresos[1:]) == pytest.approx(sem_b["egresos"][0, 1:].sum())
+    for nombre in ("egresos", "eliminacion", "dejo_ucn"):  # flows that the UCN scope does not net (transfers are internal)
+        assert r.acumulado[nombre] == pytest.approx((sem_e[nombre][0, 1:] - sem_b[nombre][0, 1:]).sum()), nombre
 
 
 def test_repeated_run_is_served_from_cache_and_audited_every_time(entorno, monkeypatch):
@@ -173,19 +212,22 @@ def test_cancelled_run_is_neither_computed_nor_audited(entorno, monkeypatch):
 
 @pytest.mark.skipif(os.environ.get("QUANTUM_SKIP_PERF") == "1", reason="performance test disabled with QUANTUM_SKIP_PERF=1")
 def test_ucn_run_through_the_service_under_two_seconds(entorno):
-    """Spec §6.1 measured on the request path (base + scenario, aggregation, bands, audit), UCN-sized package, 15 years, 500 realizations."""
+    """Spec §6.1 on the request path (base + scenario, aggregation, bands, audit): the spec case, a UCN-like package of 61 programs (the
+    programs of the current data version), 10 years (21 semesters) and 500 realizations."""
+    estado, _ = entorno
+    estado["paquete"] = paquete_ucn(p=61)
     servicio.ejecutar(esc(horizonte=1, realizaciones=20, semilla=99), None, USUARIO, object())  # warm-up (thread pool)
     frio = float("inf")
     for _ in range(3):  # best of three cold runs: the machine running the suite adds noise
         servicio.limpiar_caches()
         inicio = time.perf_counter()
-        servicio.ejecutar(esc(horizonte=15, realizaciones=500, semilla=1), None, USUARIO, object())
+        servicio.ejecutar(esc(horizonte=10, realizaciones=500, semilla=1), None, USUARIO, object())
         frio = min(frio, time.perf_counter() - inicio)
     inicio = time.perf_counter()
-    servicio.ejecutar(esc(horizonte=15, realizaciones=500, semilla=1, valor=4.0), None, USUARIO, object())
+    servicio.ejecutar(esc(horizonte=10, realizaciones=500, semilla=1, valor=4.0), None, USUARIO, object())
     edicion = time.perf_counter() - inicio
     inicio = time.perf_counter()
-    servicio.ejecutar(esc(horizonte=15, realizaciones=500, semilla=1, valor=4.0), None, USUARIO, object())
+    servicio.ejecutar(esc(horizonte=10, realizaciones=500, semilla=1, valor=4.0), None, USUARIO, object())
     repetida = time.perf_counter() - inicio
-    print(f"\nservicio.ejecutar UCN 80 programs, H=15, R=500: cold {frio:.3f} s, lever edit {edicion:.3f} s, repeated {repetida:.3f} s")
+    print(f"\nservicio.ejecutar UCN-like 61 programs, H=10, R=500: cold {frio:.3f} s, lever edit {edicion:.3f} s, repeated {repetida:.3f} s")
     assert frio < 2.0 and edicion < 2.0 and repetida < 0.2

@@ -1,6 +1,6 @@
 """DAI Quantum levers (``services/simulador/quantum/palancas.py``): scenario schema, validation and the translation of levers into engine
-``Ajustes``. Calendar under test: cut 202610; horizon H gives S = 2H semesters (202620, 202710, 202720, ...) and A = H + 1 years (2026 ... 2026 + H);
-``ingresos[a]`` enters before the (2026 + a)10 step and ``mult[s]`` is the semester ``s``."""
+``Ajustes``. Calendar under test: cut 202610; horizon H gives S = 2H + 1 semesters (202620, 202710, 202720, ..., (2026 + H)20) and A = H + 1
+years (2026 ... 2026 + H); ``ingresos[a]`` enters before the (2026 + a)10 step and ``mult[s]`` is the semester ``s``."""
 from __future__ import annotations
 
 import numpy as np
@@ -71,7 +71,7 @@ def test_group_lever_applies_same_value_to_each_program():
     assert np.allclose(ajustes.ingresos[1:, 0], 110.0) and np.allclose(ajustes.ingresos[1:, 1], 55.0)
     assert np.allclose(ajustes.ingresos[:, 2], 80.0)
     assert np.allclose(ajustes.ingresos[0], BASE)
-    assert ajustes.mult.shape == (10, P, J, 5) and np.all(ajustes.mult == 1.0)
+    assert ajustes.mult.shape == (11, P, J, 5) and np.all(ajustes.mult == 1.0)
     assert avisos == []
 
 
@@ -208,7 +208,7 @@ def test_gradual_ramp_is_linear_between_years():
     esc = escenario([palanca("salida_posterior", 30.0, "porcentaje", aplicacion=Aplicacion(modo="gradual", desde=2028, hasta=2029))])
     ajustes, _ = resolver(esc, datos, {}, BASE)
     factor = ajustes.mult[:, 0, 4, 2]
-    assert np.allclose(factor, [1, 1, 1, 1.15, 1.15, 1.30, 1.30, 1.30, 1.30, 1.30])
+    assert np.allclose(factor, [1, 1, 1, 1.15, 1.15, 1.30, 1.30, 1.30, 1.30, 1.30, 1.30])
 
 
 def test_desde_mode_starts_in_the_given_year():
@@ -216,6 +216,18 @@ def test_desde_mode_starts_in_the_given_year():
     esc = escenario([palanca("matricula_nueva", 10.0, "porcentaje", aplicacion=Aplicacion(modo="desde", desde=2029))])
     ajustes, _ = resolver(esc, datos, {}, BASE)
     assert np.allclose(ajustes.ingresos[1:, 0], [100, 100, 110, 110, 110])
+
+
+@pytest.mark.parametrize("horizonte", [1, 3, 5, 10, 15])
+def test_rate_lever_in_the_last_year_covers_both_of_its_semesters(horizonte):
+    """``mult`` has one row per projected semester, 2H + 1 (202620 .. (2026 + H)20); a rate lever from the last year moves exactly its two
+    semesters and never the cut semester."""
+    ultimo = 2026 + horizonte
+    esc = escenario([palanca("salida_posterior", 20.0, "porcentaje", aplicacion=Aplicacion(modo="desde", desde=ultimo))], horizonte=horizonte)
+    ajustes, _ = resolver(esc, hacer_datos(), {}, BASE)
+    assert ajustes.mult.shape == (2 * horizonte + 1, P, J, 5) and ajustes.ingresos.shape == (horizonte + 1, P)
+    factor = ajustes.mult[:, 0, 4, 2]
+    assert np.allclose(factor[-2:], 1.20) and np.allclose(factor[:-2], 1.0)
 
 
 def test_group_absolute_intake_is_bounded_per_program_by_half_its_base():
@@ -324,7 +336,7 @@ def test_resolved_adjustments_run_in_the_engine():
     esc = escenario([palanca("retencion_primer_anio", 3.0, "pp"), palanca("matricula_nueva", 10.0, "porcentaje")], horizonte=3)
     ajustes, _ = resolver(esc, datos, {}, BASE)
     assert isinstance(ajustes, Ajustes)
-    proy = proyectar(datos, ajustes, 6, 5, 1)
+    proy = proyectar(datos, ajustes, 7, 5, 1)
     assert proy.matricula_activa.shape == (6, 4, P)
 
 

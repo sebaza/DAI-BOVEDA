@@ -1,7 +1,8 @@
 """Cohort-component enrollment engine of DAI Quantum: pure numpy, no I/O, no SQL.
 
 State: ``stock[p, j - 1]`` is the number of people of program ``p`` at risk in slot ``j`` at the start of the semester after the cut. The cut
-must be an ``AAAA10`` period, so the first projected semester is ``AAAA20``. One step is one semester:
+must be an ``AAAA10`` period, so the first projected semester is ``AAAA20``. A horizon of ``H`` years runs ``semestres_del_horizonte(H) = 2H + 1``
+semesters (``AAAA20`` of the cut year, then both semesters of each projected year), so only the cut year is partial. One step is one semester:
 
 1. in an ``AAAA10`` semester the new cohort ``ingresos[a]`` enters slot 1 (``ingresos[0]`` is never used: that cohort is already in the stock);
 2. the people of each slot split into the five ``EVENTOS`` with that slot's probabilities, after the lever multipliers;
@@ -33,7 +34,7 @@ from typing import Callable, Dict, List, Literal, Optional, Sequence, Tuple, Uni
 
 import numpy as np
 
-VERSION_MOTOR = "1.1.0"
+VERSION_MOTOR = "1.2.0"
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 _EGRESO, _CAMBIO, _ELIMINACION, _DEJO, _SIGUE = range(5)
 _FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
@@ -41,6 +42,12 @@ _SERIES = ("matricula_activa", "ingresos", "traslados_entrantes", "egresos", "ti
 _COHORTES = ("cohortes_activos", "cohortes_egresos", "cohortes_titulados")
 _BLOQUE = 16  # realizations per block; part of the random stream layout, so changing it changes the draws of a seed
 _BLOQUE_PARAMETROS = 64  # realizations per batch of parameter draws (bounds the peak memory; the stream is consumed in the same order)
+
+
+def semestres_del_horizonte(horizonte_anios: int) -> int:
+    """Semesters projected for a horizon of ``horizonte_anios`` years after an ``AAAA10`` cut: the cut year's ``AAAA20`` and the ``AAAA10`` and
+    ``AAAA20`` of each projected year, so every projected year adds up its two semesters (the cut year has only one)."""
+    return 2 * int(horizonte_anios) + 1
 
 
 def _hilos() -> int:

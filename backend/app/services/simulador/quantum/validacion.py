@@ -127,6 +127,8 @@ def _origen(paquete: Paquete, o: Mapping[str, Any], realizaciones: int, semilla:
         por_anio = {int(a): float(v) for a, v in (reales.get(c) or {}).items()}
         for h in range(1, h_max + 1):
             ingresos[h, i] = por_anio.get(anio0 + h, 0.0)
+    # 2 * h_max semesters (origin AAAA20 .. 202610): 202610 is the last observed semester, so the backtest does not use the production
+    # horizon (``semestres_del_horizonte``, which adds the AAAA20 of the last year); 2026 flows are never compared.
     proy = proyectar(datos, Ajustes(ingresos=ingresos, mult=np.ones((2 * h_max, n_prog, j, 5))), 2 * h_max, realizaciones, semilla)
 
     obs_idx = _indexar(o.get("observado") or {})

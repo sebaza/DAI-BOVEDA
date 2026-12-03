@@ -196,23 +196,27 @@ def test_run_returns_base_scenario_and_difference(api):
 
 
 def test_sankey_flows_balance_and_follow_the_engine_semester_stock(api, estado):
-    """``previo`` = stock carried into AAAA10 (before the new cohort), ``siguen`` = stock after AAAA20 (after the last projected semester for
-    the final year): entries and exits of the year balance exactly and ``siguen`` of a year is ``previo`` of the next."""
+    """``previo`` = stock carried into AAAA10 (before the new cohort), ``siguen`` = stock after AAAA20 (the last year too: it is a full year,
+    so its ``siguen`` is the stock after the last projected semester): entries and exits of the year balance exactly and ``siguen`` of a year
+    is ``previo`` of the next."""
     j = ejecutar(api, esc([palanca(valor=20.0)], vista={"tipo": "facultad", "valores": ["Ingenieria"]}, horizonte=5)).json()
     p = estado["paquetes"]["v1"]
     n, slots = p.motor.stock.shape
-    semestres = 10
+    semestres = 11
     ingresos = np.tile(p.ingresos_base * 1.2, (6, 1))
     proy = proyectar(p.motor, Ajustes(ingresos=ingresos, mult=np.ones((semestres, n, slots, 5))), semestres, 0, 7, semestral=True)
     stock = proy.semestral["stock"][0][:, [0, 1]].sum(-1)  # programs A and B (Ingenieria)
+    egresos = proy.semestral["egresos"][0][:, [0, 1]].sum(-1)
     flujos = j["flujos"]
     assert len(flujos) == 5
     for k, f in enumerate(flujos, start=1):
         entra = f["ingresos"] + f["traslados_entrantes"]
         sale = f["egresos"] + f["cambio_programa"] + f["eliminacion"] + f["dejo_ucn"]
         assert f["previo"] == pytest.approx(stock[2 * k - 1])
-        assert f["siguen"] == pytest.approx(stock[min(2 * k + 1, semestres)])
+        assert f["siguen"] == pytest.approx(stock[2 * k + 1])
+        assert f["egresos"] == pytest.approx(egresos[2 * k - 1] + egresos[2 * k])  # AAAA10 + AAAA20
         assert f["previo"] + entra - sale == pytest.approx(f["siguen"])
+    assert flujos[-1]["siguen"] == pytest.approx(stock[-1])
     for antes, despues in zip(flujos, flujos[1:]):
         assert antes["siguen"] == pytest.approx(despues["previo"])
 
@@ -280,18 +284,20 @@ def test_seed_and_lever_count_are_bounded(api):
 
 
 def test_partial_years_are_labeled_with_their_semesters(api):
-    """The cut year holds only its AAAA20 semester and the last projected year only its AAAA10: ``periodos_por_anio`` says so, the CSV
-    carries it per row and the served assumptions explain titles before the cut."""
+    """Only the cut year is partial (its AAAA20 semester); every projected year, the last one included, holds both semesters:
+    ``periodos_por_anio`` says so, the CSV carries it per row and the served assumptions explain titles before the cut."""
     j = ejecutar(api, esc(horizonte=5)).json()
     assert j["periodos_por_anio"] == [["202620"], ["202710", "202720"], ["202810", "202820"], ["202910", "202920"], ["203010", "203020"],
-                                      ["203110"]]
+                                      ["203110", "203120"]]
     assert any("egresos anteriores al corte" in x for x in j["supuestos"])
+    medio = [x for x in j["supuestos"] if "medio año" in x]
+    assert len(medio) == 1 and "año de corte" in medio[0] and "último año" not in medio[0]
     g = guardar(api, esc()).json()
     texto = api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "csv"}, headers=_h(LECTOR)).text
     filas = list(csv.DictReader(io.StringIO(chr(10).join(x for x in texto.splitlines() if not x.startswith("#")))))
     periodo = {(f["anio"], f["indicador"]): f["periodos"] for f in filas}
     assert periodo[("2026", "egresos")] == "202620" and periodo[("2027", "egresos")] == "202710+202720"
-    assert periodo[("2031", "egresos")] == "203110" and periodo[("2026", "matricula_activa")] == "202610"
+    assert periodo[("2031", "egresos")] == "203110+203120" and periodo[("2026", "matricula_activa")] == "202610"
     assert periodo[("2031", "matricula_activa")] == "203110"
 
 
