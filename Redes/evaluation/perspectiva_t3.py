@@ -13,6 +13,7 @@ from typing import Dict, Iterable, Mapping, Sequence
 
 import numpy as np
 
+from evaluation import recalibracion_t3 as RT
 from pipelines.snapshots import rules as R
 
 EPS = 1e-6                      # floor of the survival at the close: a student with no risk left cannot divide by zero
@@ -58,3 +59,11 @@ def por_anio(causas: Mapping[str, np.ndarray], periodos_admision: Sequence[str],
         fuera = (u > U) | (u <= u0)
         out[int(anio)] = {nombre: np.where(fuera, np.nan, v) for nombre, v in (("egresados", g), ("salidas", l), ("siguen", r))}
     return out
+
+
+def aplicar_ajuste(causas: Mapping[str, np.ndarray], a_egreso: float = 0.0, a_salida: float = 0.0) -> Dict[str, np.ndarray]:
+    """The curves after the level shift of the 2024 regulation (``ajuste_reglamento``): the per-semester hazards of the input curves are shifted
+    by variant V1 of ``recalibracion_t3`` (one logit shift per cause against survival) and the cumulative incidences are rebuilt from them, so
+    ``F1 + F2 + S = 1`` still holds. A cause that was not adopted keeps ``a = 0``."""
+    return RT.recalibrar_cifs({c: np.asarray(causas[c], dtype="float64") for c in ("F1", "F2", "S")},
+                              {"variante": "V1", "a": np.array([[a_egreso], [a_salida]], dtype="float64"), "b": np.ones(2)})

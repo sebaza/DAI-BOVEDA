@@ -22,16 +22,21 @@ def construir(intentos, cortes=CORTES_2_4, pop=POP, malla=MALLA):
 # ---------------------------------------------------------------------------------------------
 # the distance is the one of the projection, with the thresholds as arguments
 # ---------------------------------------------------------------------------------------------
-def test_distance_equals_the_projection_distance_under_the_new_regulation_on_a_grid():
+def test_distance_equals_the_projection_distance_of_letters_a_and_b_on_a_grid():
+    """The frozen feature keeps letters a and b only. The projection adds letter c (D130), so it is never larger and equals the feature wherever
+    letter c is not strictly the nearest."""
     from evaluation import vista_proyeccion as VP
 
-    filas = [dict(episodio_id=i, reg_rep2_total=a, reg_rep3_cursos=b, pend_1ra=c, pend_2da=d)
+    filas = [dict(episodio_id=i, reg_rep2_total=a, reg_rep3_cursos=b, pend_1ra=c, pend_2da=d, pend_3ra=0)
              for i, (a, b, c, d) in enumerate(itertools.product(range(0, 8), range(0, 4), range(0, 5), range(0, 4)))]
     c = pd.DataFrame(filas)
-    esperado = VP.distancia_umbral(c)["distancia"].to_numpy()
+    proyeccion = VP.distancia_umbral(c)
     obtenido = FU.distancia_al_umbral(c["reg_rep2_total"], c["reg_rep3_cursos"], c["pend_1ra"], c["pend_2da"],
                                       np.full(len(c), RV.UMBRAL_2DA_NUEVO), np.full(len(c), RV.UMBRAL_3RA_NUEVO))
-    np.testing.assert_array_equal(obtenido, esperado)
+    esperado = proyeccion["distancia"].to_numpy()
+    sin_c = (proyeccion["letra_cercana"] != "c").to_numpy()
+    np.testing.assert_array_equal(obtenido[sin_c], esperado[sin_c])
+    assert (obtenido[~sin_c] > esperado[~sin_c]).all() and (obtenido >= esperado).all()
 
 
 def test_a_missing_threshold_leaves_only_the_other_part_of_the_distance():

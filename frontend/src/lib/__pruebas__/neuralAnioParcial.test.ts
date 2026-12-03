@@ -2,14 +2,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { anioParcialDe, etiquetaAnio, rangoAnios, registroEliminacionIncompleto, tasaDelAnio } from "../neuralAnioParcial";
+import { anioParcialDe, cambioReglamentoEliminacion, etiquetaAnio, rangoAnios, tasaDelAnio } from "../neuralAnioParcial";
 
-describe("registroEliminacionIncompleto", () => {
-  it("flags the years whose academic eliminations are under-recorded (from the 2nd semester of 2024, P75)", () => {
-    assert.equal(registroEliminacionIncompleto(2023), false);
-    assert.equal(registroEliminacionIncompleto(2024), true);
-    assert.equal(registroEliminacionIncompleto(2025), true);
-    assert.equal(registroEliminacionIncompleto(2026), true);
+describe("cambioReglamentoEliminacion", () => {
+  it("marks 2024 as the transition to the 2024 regulation and 2025 on as the new regime; earlier years have no notice (D130)", () => {
+    assert.equal(cambioReglamentoEliminacion(2023), null);
+    assert.equal(cambioReglamentoEliminacion(2016), null);
+    assert.equal(cambioReglamentoEliminacion(2024), "transicion");
+    assert.equal(cambioReglamentoEliminacion(2025), "nuevo");
+    assert.equal(cambioReglamentoEliminacion(2026), "nuevo");
   });
 });
 

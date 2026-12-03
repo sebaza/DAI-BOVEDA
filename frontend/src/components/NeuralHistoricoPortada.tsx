@@ -6,13 +6,15 @@
 import type { ReactNode, RefObject } from "react";
 
 import type { HistCuadre, HistCuadreCohorte, HistEmbudo, HistTrayectoria, HistoricoVista } from "../lib/neural";
-import { etiquetaAnio, registroEliminacionIncompleto } from "../lib/neuralAnioParcial";
+import { etiquetaAnio } from "../lib/neuralAnioParcial";
+import { textoCambioReglamento } from "../lib/neuralReglamento";
 import { opcionRetencionCohortes, opcionTasaEliminacion } from "../lib/neuralGraficosHistorico";
 import { GENERACIONES_PANDEMIA, explicacionBrecha, partesEmbudo, pctDe, resumenAnio, retencionDesdeGeneraciones, retencionPorTramo, ultimaConAmbas, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
 import { HISTORICO_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
 import { PALETA } from "../lib/paleta";
 import { COLORES_EMBUDO, COLOR_NEURAL } from "../lib/paletaHistorico";
 import { EChartsChart } from "./EChartsChart";
+import { RellenoAnimado } from "./RellenoAnimado";
 import { MarcoGrafico, POCOS_CASOS, PocosCasos, entero, pct, useAncho, type DatosGrafico } from "./NeuralUI";
 
 const P = TX.secciones.portada;
@@ -119,7 +121,7 @@ function BarrasAlcance({ conModelo, alAzar, alcanzados, eventos }: { conModelo: 
           <div key={f.clave} title={`${f.etiqueta}: ${pct(f.v, 0)}`} className="grid grid-cols-[5.5rem_minmax(0,1fr)_3rem] items-center gap-2 text-sm">
             <span className="text-[var(--portal-muted)]">{f.etiqueta}</span>
             <span className="h-4 rounded-sm bg-[var(--boveda-linea)]">
-              <span className="block h-full rounded-sm" style={{ width: `${Math.max(0, Math.min(1, f.v)) * 100}%`, minWidth: 2, background: f.color }} />
+              <RellenoAnimado ancho={Math.max(0, Math.min(1, f.v)) * 100} className="block h-full rounded-sm" style={{ minWidth: 2, background: f.color }} />
             </span>
             <span className="text-right font-semibold tabular-nums text-[var(--portal-fg)]">{pct(f.v, 0)}</span>
           </div>
@@ -292,7 +294,7 @@ export function PortadaHistorico({ d, esUcn, onIr }: { d: HistoricoVista; esUcn:
             <>
               <p>{anio.matriculados == null ? llenar(P.eliminados.notaSinMatricula, { anio: String(anio.anio), eliminados: entero(anio.eliminados) }) : llenar(P.eliminados.nota, { anio: String(anio.anio), eliminados: entero(anio.eliminados), matriculados: entero(anio.matriculados) })}</p>
               {anio.pocos_casos ? <p><PocosCasos /></p> : null}
-              {registroEliminacionIncompleto(anio.anio) ? <p>{P.registro}</p> : null}
+              {textoCambioReglamento(anio.anio) ? <p>{textoCambioReglamento(anio.anio)}</p> : null}
             </>
           )}
         >

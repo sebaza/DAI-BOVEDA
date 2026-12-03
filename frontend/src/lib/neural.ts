@@ -35,7 +35,7 @@ export function esCancelacion(e: unknown): boolean {
   return e instanceof DOMException && e.name === "AbortError";
 }
 
-function authHeaders(): Headers {
+export function authHeaders(): Headers {
   const headers = new Headers();
   if (typeof window !== "undefined") {
     const token = MODO_PAGES ? obtenerToken() : window.localStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
@@ -63,7 +63,7 @@ function aceptacionRequerida(detail: unknown): AceptacionRequerida | null {
   return new AceptacionRequerida(typeof d.version === "string" ? d.version : "");
 }
 
-async function errorDeRespuesta(res: Response): Promise<NeuralError> {
+export async function errorDeRespuesta(res: Response): Promise<NeuralError> {
   const detail = await leerDetalle(res);
   const detalle = detalleFijo(detail);
   // Modo Pages: un 401 es token vencido o revocado; se borra y reaparece la pantalla del PIN.
@@ -91,7 +91,7 @@ async function errorDeRespuesta(res: Response): Promise<NeuralError> {
   }
 }
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, { headers: authHeaders(), cache: "no-store", signal, credentials: MODO_PAGES ? "omit" : undefined });
   if (!res.ok) throw await errorDeRespuesta(res);
   return res.json() as Promise<T>;
@@ -587,7 +587,11 @@ export interface HistoricoVista {
 }
 
 // ---- «Proyecciones» (espejo de ProyeccionVista en schemas.py): proyección de los estudiantes actuales, siempre como rango ----
-export interface ProyRango { esperados: number; lo: number; hi: number }
+/** Lo esperado con su rango. `lo` y `hi` son `null` cuando ninguna generación pasada respalda un rango («sin rango validado»); `generaciones` son las generaciones
+ *  pasadas de las que sale su error; `rango_extrapolado`: el plazo supera el seguimiento de la historia y se usó la mayor escala observada de esa cifra. */
+export interface ProyRango { esperados: number; lo: number | null; hi: number | null; generaciones?: number | null; rango_extrapolado?: boolean }
+/** Cómo se arman los rangos: método, alcance de cada escala y escalas usadas con las generaciones de las que salen (agregados). */
+export interface ProyErrorHistorico { version?: number | null; metodo?: string | null; alcance?: Record<string, string>; cohortes?: Record<string, unknown>; escalas?: Record<string, unknown> | null }
 export interface ProyHito extends ProyRango { desde: string; hasta: string }
 export interface ProyCohorte extends ProyRango {
   cohorte: number | string; k: number | null; modelo: ModeloVisible | null; corte: string | null; horizonte: string | null;
@@ -621,10 +625,18 @@ export interface ProyUmbral extends ConModelo {
   nota_p58: boolean;
   /** Estudiantes vigentes que llevan más que la duración nominal más 2 años desde el ingreso (conteo descriptivo, no un modelo); `dispersion_sin_duracion` no se pudieron evaluar. Ausente en un documento antiguo. */
   dispersion?: number | null; dispersion_sin_duracion?: number | null;
+  /** Reglamento de 2024: estudiantes en alerta académica (Art. 45) en el último semestre cerrado (se superpone con las categorías) y la letra del Art. 46 más cercana de cada estudiante. Ausentes en un documento anterior. */
+  alerta_art45?: number | null; letra_cercana?: { a: number; b: number; c: number } | null;
+}
+/** Qué celdas de la proyección se desplazaron de nivel al reglamento de 2024 (solo agregados). */
+export interface ProyAjusteReglamento {
+  celdas_adoptadas: { tarea: string; k: number; causa: string | null }[]; celdas_evaluadas?: number | null; supuesto?: string | null;
 }
 export interface ProyeccionVista {
   disponible: boolean; filtro: string; filtros: string[]; programa?: ProgramaElegido | null; jerarquia?: FacultadFiltro[];
   modelos?: Record<string, ModeloVisible | ModeloVisible[] | null>; corte: string | null; sin_proyeccion: { n: number } | null;
+  error_historico?: ProyErrorHistorico | null;
+  ajuste_reglamento?: ProyAjusteReglamento | null;
   continuidad: ProyContinuidad | null; eliminacion: ProyEliminacion | null; egreso: ProyEgreso | null; umbral: ProyUmbral | null;
   aviso: string; notas: string[];
 }

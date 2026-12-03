@@ -35,7 +35,7 @@ def test_parsea_articulo_y_letras(texto, esperado):
 def test_letras_por_articulo():
     assert [RC.grupo_causal(c) for c in ("0A", "0B", "0C", "0D")] == ["avance", "tercera", "segunda", "no_inscribe"]
     assert [RC.grupo_causal(c) for c in ("2A", "2B", "2C", "2D")] == ["segunda", "tercera", "avance", "no_inscribe"]
-    assert [RC.grupo_causal(c) for c in ("5A", "5B", "5D", "5I")] == ["segunda", "tercera", "avance", "no_inscribe"]
+    assert [RC.grupo_causal(c) for c in ("5A", "5B", "5D", "5I")] == ["segunda", "tercera", "cuarta", "no_inscribe"]
 
 
 def test_combinadas_van_a_varias_salvo_que_todas_las_letras_academicas_sean_un_solo_grupo():
@@ -61,6 +61,18 @@ def test_los_grupos_academicos_y_administrativos_no_se_cruzan():
     assert RC.GRUPOS_CAUSAL["varias"] == "Varias causas académicas"
 
 
-def test_art46_c_queda_marcado_como_pendiente_de_confirmar():
-    assert RC.ART46_C_SIN_CONFIRMAR and {c for c in RC.CODIGOS_ART46_C} == {"5D", "5E", "5F"}
-    assert all(RC.es_academica(c) for c in RC.CODIGOS_ART46_C)
+def test_art46_c_is_fourth_opportunity():
+    assert RC.grupo_causal("5D") == "cuarta"
+    assert RC.GRUPOS_CAUSAL["cuarta"] == "4.ª oportunidad"
+    assert RC.es_academica("5D")
+    assert RC.grupo_causal("5E") == "varias" and RC.grupo_causal("5F") == "varias"
+    assert RC.grupo_causal("5I") == "no_inscribe" and not RC.es_academica("5I")
+    assert not hasattr(RC, "ART46_C_SIN_CONFIRMAR") and not hasattr(RC, "CODIGOS_ART46_C")
+
+
+def test_cuarta_is_first_in_group_order_and_academic():
+    assert list(RC.GRUPOS_CAUSAL)[0] == "cuarta" and RC.GRUPOS_ACADEMICOS[0] == "cuarta"
+
+
+def test_construir_tabla_reads_art46_c_as_fourth():
+    assert RC.construir_tabla({"5D": "Afecto Art. 46 C"})["5D"] == "cuarta"

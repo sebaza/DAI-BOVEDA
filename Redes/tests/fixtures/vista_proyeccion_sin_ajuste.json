@@ -1,0 +1,1393 @@
+{
+ "continuidad": {
+  "Ingeniería": {
+   "esperados": 47.5,
+   "generaciones": 3,
+   "hi": 54.0,
+   "lo": 41.0,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "1.er semestre",
+     "k": 1,
+     "modelo": "cb_ben_pit",
+     "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_acad",
+     "modelo_nombre": "Logística (ingreso + agregados)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 57,
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "esperados": 34.2,
+     "generaciones": 3,
+     "hi": 38.0,
+     "horizonte": "202710",
+     "k": 1,
+     "lo": 29.8,
+     "modelo": {
+      "corte": "1.er semestre",
+      "k": 1,
+      "modelo": "cb_ben_pit",
+      "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 38,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 13.3,
+     "generaciones": 3,
+     "hi": 17.4,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 9.2,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_acad",
+      "modelo_nombre": "Logística (ingreso + agregados)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 19,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  },
+  "P1": {
+   "esperados": 47.5,
+   "generaciones": 3,
+   "hi": 55.9,
+   "lo": 39.1,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "1.er semestre",
+     "k": 1,
+     "modelo": "cb_ben_pit",
+     "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_acad",
+     "modelo_nombre": "Logística (ingreso + agregados)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 57,
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "esperados": 34.2,
+     "generaciones": 3,
+     "hi": 38.0,
+     "horizonte": "202710",
+     "k": 1,
+     "lo": 28.5,
+     "modelo": {
+      "corte": "1.er semestre",
+      "k": 1,
+      "modelo": "cb_ben_pit",
+      "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 38,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 13.3,
+     "generaciones": 3,
+     "hi": 17.8,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 8.8,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_acad",
+      "modelo_nombre": "Logística (ingreso + agregados)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 19,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  },
+  "P2": {
+   "esperados": 2.5,
+   "generaciones": 3,
+   "hi": 3.0,
+   "lo": 1.2,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "1.er semestre",
+     "k": 1,
+     "modelo": "cb_ben_pit",
+     "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_acad",
+     "modelo_nombre": "Logística (ingreso + agregados)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 3,
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "esperados": 1.8,
+     "generaciones": 3,
+     "hi": 2.0,
+     "horizonte": "202710",
+     "k": 1,
+     "lo": 0.9,
+     "modelo": {
+      "corte": "1.er semestre",
+      "k": 1,
+      "modelo": "cb_ben_pit",
+      "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 2,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 0.7,
+     "generaciones": 3,
+     "hi": 1.0,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 0.0,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_acad",
+      "modelo_nombre": "Logística (ingreso + agregados)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 1,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  },
+  "Salud": {
+   "esperados": 2.5,
+   "generaciones": 3,
+   "hi": 3.0,
+   "lo": 1.3,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "1.er semestre",
+     "k": 1,
+     "modelo": "cb_ben_pit",
+     "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_acad",
+     "modelo_nombre": "Logística (ingreso + agregados)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 3,
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "esperados": 1.8,
+     "generaciones": 3,
+     "hi": 2.0,
+     "horizonte": "202710",
+     "k": 1,
+     "lo": 1.0,
+     "modelo": {
+      "corte": "1.er semestre",
+      "k": 1,
+      "modelo": "cb_ben_pit",
+      "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 2,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 0.7,
+     "generaciones": 3,
+     "hi": 1.0,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 0.0,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_acad",
+      "modelo_nombre": "Logística (ingreso + agregados)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 1,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  },
+  "Toda la UCN": {
+   "esperados": 50.0,
+   "generaciones": 3,
+   "hi": 56.7,
+   "lo": 43.3,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "1.er semestre",
+     "k": 1,
+     "modelo": "cb_ben_pit",
+     "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_acad",
+     "modelo_nombre": "Logística (ingreso + agregados)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T1",
+     "tarea_nombre": "Continuidad",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 60,
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "esperados": 36.0,
+     "generaciones": 3,
+     "hi": 40.0,
+     "horizonte": "202710",
+     "k": 1,
+     "lo": 31.5,
+     "modelo": {
+      "corte": "1.er semestre",
+      "k": 1,
+      "modelo": "cb_ben_pit",
+      "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 40,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 14.0,
+     "generaciones": 3,
+     "hi": 18.2,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 9.8,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_acad",
+      "modelo_nombre": "Logística (ingreso + agregados)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T1",
+      "tarea_nombre": "Continuidad",
+      "tipo": "proyeccion"
+     },
+     "n": 20,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  }
+ },
+ "corte": "202610",
+ "egreso": {
+  "Ingeniería": {
+   "horizonte_truncado": 0,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "ingreso",
+     "k": 0,
+     "modelo": "dt_lr_adm",
+     "modelo_nombre": "Logística persona-período (ingreso)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T3",
+     "tarea_nombre": "Tiempo hasta egreso",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 38,
+   "nominal": {
+    "desde": "203010",
+    "esperados": 0.0,
+    "generaciones": 3,
+    "hasta": "203010",
+    "hi": 2.4,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "nominal_mas_2": {
+    "desde": "203110",
+    "esperados": 1.9,
+    "generaciones": 3,
+    "hasta": "203110",
+    "hi": 5.5,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "horizonte": "202820",
+     "k": 0,
+     "modelo": {
+      "corte": "ingreso",
+      "k": 0,
+      "modelo": "dt_lr_adm",
+      "modelo_nombre": "Logística persona-período (ingreso)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T3",
+      "tarea_nombre": "Tiempo hasta egreso",
+      "tipo": "proyeccion"
+     },
+     "n": 38,
+     "nominal": {
+      "desde": "203010",
+      "esperados": 0.0,
+      "generaciones": 3,
+      "hasta": "203010",
+      "hi": 2.4,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     },
+     "nominal_mas_2": {
+      "desde": "203110",
+      "esperados": 1.9,
+      "generaciones": 3,
+      "hasta": "203110",
+      "hi": 5.5,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     }
+    }
+   ],
+   "regla": "Egresados esperados, entre los estudiantes vigentes al cierre de 2026-1, hasta el final de la duración nominal del programa y hasta dos semestres después (incidencia acumulada del modelo T3 conservado de cada cohorte, condicionada a seguir en la carrera al cierre de 2026-1). Cada cifra indica el período calendario al que corresponde; la suma de todas las cohortes mezcla períodos distintos. El avance año a año de cada cohorte y el horizonte 2027 salen de las mismas curvas.",
+   "ya_pasado_nominal": 0,
+   "ya_pasado_nominal_mas_2": 0
+  },
+  "P1": {
+   "horizonte_truncado": 0,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "ingreso",
+     "k": 0,
+     "modelo": "dt_lr_adm",
+     "modelo_nombre": "Logística persona-período (ingreso)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T3",
+     "tarea_nombre": "Tiempo hasta egreso",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 38,
+   "nominal": {
+    "desde": "203010",
+    "esperados": 0.0,
+    "generaciones": 3,
+    "hasta": "203010",
+    "hi": 4.4,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "nominal_mas_2": {
+    "desde": "203110",
+    "esperados": 1.9,
+    "generaciones": 3,
+    "hasta": "203110",
+    "hi": 7.0,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "horizonte": "202820",
+     "k": 0,
+     "modelo": {
+      "corte": "ingreso",
+      "k": 0,
+      "modelo": "dt_lr_adm",
+      "modelo_nombre": "Logística persona-período (ingreso)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T3",
+      "tarea_nombre": "Tiempo hasta egreso",
+      "tipo": "proyeccion"
+     },
+     "n": 38,
+     "nominal": {
+      "desde": "203010",
+      "esperados": 0.0,
+      "generaciones": 3,
+      "hasta": "203010",
+      "hi": 4.4,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     },
+     "nominal_mas_2": {
+      "desde": "203110",
+      "esperados": 1.9,
+      "generaciones": 3,
+      "hasta": "203110",
+      "hi": 7.0,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     }
+    }
+   ],
+   "regla": "Egresados esperados, entre los estudiantes vigentes al cierre de 2026-1, hasta el final de la duración nominal del programa y hasta dos semestres después (incidencia acumulada del modelo T3 conservado de cada cohorte, condicionada a seguir en la carrera al cierre de 2026-1). Cada cifra indica el período calendario al que corresponde; la suma de todas las cohortes mezcla períodos distintos. El avance año a año de cada cohorte y el horizonte 2027 salen de las mismas curvas.",
+   "ya_pasado_nominal": 0,
+   "ya_pasado_nominal_mas_2": 0
+  },
+  "P2": {
+   "horizonte_truncado": 0,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "ingreso",
+     "k": 0,
+     "modelo": "dt_lr_adm",
+     "modelo_nombre": "Logística persona-período (ingreso)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T3",
+     "tarea_nombre": "Tiempo hasta egreso",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 2,
+   "nominal": {
+    "desde": "203010",
+    "esperados": 0.0,
+    "generaciones": 3,
+    "hasta": "203010",
+    "hi": 0.2,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "nominal_mas_2": {
+    "desde": "203110",
+    "esperados": 0.1,
+    "generaciones": 3,
+    "hasta": "203110",
+    "hi": 0.7,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "horizonte": "202820",
+     "k": 0,
+     "modelo": {
+      "corte": "ingreso",
+      "k": 0,
+      "modelo": "dt_lr_adm",
+      "modelo_nombre": "Logística persona-período (ingreso)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T3",
+      "tarea_nombre": "Tiempo hasta egreso",
+      "tipo": "proyeccion"
+     },
+     "n": 2,
+     "nominal": {
+      "desde": "203010",
+      "esperados": 0.0,
+      "generaciones": 3,
+      "hasta": "203010",
+      "hi": 0.2,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     },
+     "nominal_mas_2": {
+      "desde": "203110",
+      "esperados": 0.1,
+      "generaciones": 3,
+      "hasta": "203110",
+      "hi": 0.7,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     }
+    }
+   ],
+   "regla": "Egresados esperados, entre los estudiantes vigentes al cierre de 2026-1, hasta el final de la duración nominal del programa y hasta dos semestres después (incidencia acumulada del modelo T3 conservado de cada cohorte, condicionada a seguir en la carrera al cierre de 2026-1). Cada cifra indica el período calendario al que corresponde; la suma de todas las cohortes mezcla períodos distintos. El avance año a año de cada cohorte y el horizonte 2027 salen de las mismas curvas.",
+   "ya_pasado_nominal": 0,
+   "ya_pasado_nominal_mas_2": 0
+  },
+  "Salud": {
+   "horizonte_truncado": 0,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "ingreso",
+     "k": 0,
+     "modelo": "dt_lr_adm",
+     "modelo_nombre": "Logística persona-período (ingreso)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T3",
+     "tarea_nombre": "Tiempo hasta egreso",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 2,
+   "nominal": {
+    "desde": "203010",
+    "esperados": 0.0,
+    "generaciones": 3,
+    "hasta": "203010",
+    "hi": 0.1,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "nominal_mas_2": {
+    "desde": "203110",
+    "esperados": 0.1,
+    "generaciones": 3,
+    "hasta": "203110",
+    "hi": 0.7,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "horizonte": "202820",
+     "k": 0,
+     "modelo": {
+      "corte": "ingreso",
+      "k": 0,
+      "modelo": "dt_lr_adm",
+      "modelo_nombre": "Logística persona-período (ingreso)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T3",
+      "tarea_nombre": "Tiempo hasta egreso",
+      "tipo": "proyeccion"
+     },
+     "n": 2,
+     "nominal": {
+      "desde": "203010",
+      "esperados": 0.0,
+      "generaciones": 3,
+      "hasta": "203010",
+      "hi": 0.1,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     },
+     "nominal_mas_2": {
+      "desde": "203110",
+      "esperados": 0.1,
+      "generaciones": 3,
+      "hasta": "203110",
+      "hi": 0.7,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     }
+    }
+   ],
+   "regla": "Egresados esperados, entre los estudiantes vigentes al cierre de 2026-1, hasta el final de la duración nominal del programa y hasta dos semestres después (incidencia acumulada del modelo T3 conservado de cada cohorte, condicionada a seguir en la carrera al cierre de 2026-1). Cada cifra indica el período calendario al que corresponde; la suma de todas las cohortes mezcla períodos distintos. El avance año a año de cada cohorte y el horizonte 2027 salen de las mismas curvas.",
+   "ya_pasado_nominal": 0,
+   "ya_pasado_nominal_mas_2": 0
+  },
+  "Toda la UCN": {
+   "horizonte_truncado": 0,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "ingreso",
+     "k": 0,
+     "modelo": "dt_lr_adm",
+     "modelo_nombre": "Logística persona-período (ingreso)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+     "tarea": "T3",
+     "tarea_nombre": "Tiempo hasta egreso",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 40,
+   "nominal": {
+    "desde": "203010",
+    "esperados": 0.0,
+    "generaciones": 3,
+    "hasta": "203010",
+    "hi": 2.5,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "nominal_mas_2": {
+    "desde": "203110",
+    "esperados": 2.0,
+    "generaciones": 3,
+    "hasta": "203110",
+    "hi": 5.7,
+    "lo": 0.0,
+    "rango_extrapolado": false
+   },
+   "por_cohorte": [
+    {
+     "cohorte": 2026,
+     "corte": "202610",
+     "horizonte": "202820",
+     "k": 0,
+     "modelo": {
+      "corte": "ingreso",
+      "k": 0,
+      "modelo": "dt_lr_adm",
+      "modelo_nombre": "Logística persona-período (ingreso)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+      "tarea": "T3",
+      "tarea_nombre": "Tiempo hasta egreso",
+      "tipo": "proyeccion"
+     },
+     "n": 40,
+     "nominal": {
+      "desde": "203010",
+      "esperados": 0.0,
+      "generaciones": 3,
+      "hasta": "203010",
+      "hi": 2.5,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     },
+     "nominal_mas_2": {
+      "desde": "203110",
+      "esperados": 2.0,
+      "generaciones": 3,
+      "hasta": "203110",
+      "hi": 5.7,
+      "lo": 0.0,
+      "rango_extrapolado": false
+     }
+    }
+   ],
+   "regla": "Egresados esperados, entre los estudiantes vigentes al cierre de 2026-1, hasta el final de la duración nominal del programa y hasta dos semestres después (incidencia acumulada del modelo T3 conservado de cada cohorte, condicionada a seguir en la carrera al cierre de 2026-1). Cada cifra indica el período calendario al que corresponde; la suma de todas las cohortes mezcla períodos distintos. El avance año a año de cada cohorte y el horizonte 2027 salen de las mismas curvas.",
+   "ya_pasado_nominal": 0,
+   "ya_pasado_nominal_mas_2": 0
+  }
+ },
+ "eliminacion": {
+  "Ingeniería": {
+   "esperados": 7.6,
+   "generaciones": 3,
+   "hi": 13.5,
+   "lo": 1.7,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "4.º semestre",
+     "k": 4,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 52,
+   "observados_hasta_hoy": 4,
+   "orientativo": true,
+   "periodo_observado": "202610",
+   "por_cohorte": [
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 2.8,
+     "generaciones": 3,
+     "hi": 6.4,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 0.0,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 28,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2024,
+     "corte": "202520",
+     "esperados": 4.8,
+     "generaciones": 3,
+     "hi": 8.9,
+     "horizonte": "202620",
+     "k": 4,
+     "lo": 0.7,
+     "modelo": {
+      "corte": "4.º semestre",
+      "k": 4,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 24,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  },
+  "P1": {
+   "esperados": 7.6,
+   "generaciones": 3,
+   "hi": 15.3,
+   "lo": 0.0,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "4.º semestre",
+     "k": 4,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 52,
+   "observados_hasta_hoy": 4,
+   "orientativo": true,
+   "periodo_observado": "202610",
+   "por_cohorte": [
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 2.8,
+     "generaciones": 3,
+     "hi": 7.3,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 0.0,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 28,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2024,
+     "corte": "202520",
+     "esperados": 4.8,
+     "generaciones": 3,
+     "hi": 9.5,
+     "horizonte": "202620",
+     "k": 4,
+     "lo": 0.1,
+     "modelo": {
+      "corte": "4.º semestre",
+      "k": 4,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 24,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  },
+  "P2": {
+   "esperados": 0.4,
+   "generaciones": 3,
+   "hi": 1.6,
+   "lo": 0.0,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "4.º semestre",
+     "k": 4,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 3,
+   "observados_hasta_hoy": 1,
+   "orientativo": true,
+   "periodo_observado": "202610",
+   "por_cohorte": [
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 0.2,
+     "generaciones": 3,
+     "hi": 1.1,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 0.0,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 2,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2024,
+     "corte": "202520",
+     "esperados": 0.2,
+     "generaciones": 3,
+     "hi": 1.0,
+     "horizonte": "202620",
+     "k": 4,
+     "lo": 0.0,
+     "modelo": {
+      "corte": "4.º semestre",
+      "k": 4,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 1,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  },
+  "Salud": {
+   "esperados": 0.4,
+   "generaciones": 3,
+   "hi": 1.6,
+   "lo": 0.0,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "4.º semestre",
+     "k": 4,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 3,
+   "observados_hasta_hoy": 1,
+   "orientativo": true,
+   "periodo_observado": "202610",
+   "por_cohorte": [
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 0.2,
+     "generaciones": 3,
+     "hi": 1.0,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 0.0,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 2,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2024,
+     "corte": "202520",
+     "esperados": 0.2,
+     "generaciones": 3,
+     "hi": 1.0,
+     "horizonte": "202620",
+     "k": 4,
+     "lo": 0.0,
+     "modelo": {
+      "corte": "4.º semestre",
+      "k": 4,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 1,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  },
+  "Toda la UCN": {
+   "esperados": 8.0,
+   "generaciones": 3,
+   "hi": 14.2,
+   "lo": 1.8,
+   "modelo": null,
+   "modelos": [
+    {
+     "corte": "2.º semestre",
+     "k": 2,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    },
+    {
+     "corte": "4.º semestre",
+     "k": 4,
+     "modelo": "lr_umb",
+     "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+     "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+     "tarea": "T5",
+     "tarea_nombre": "Eliminación",
+     "tipo": "proyeccion"
+    }
+   ],
+   "n": 55,
+   "observados_hasta_hoy": 5,
+   "orientativo": true,
+   "periodo_observado": "202610",
+   "por_cohorte": [
+    {
+     "cohorte": 2025,
+     "corte": "202520",
+     "esperados": 3.0,
+     "generaciones": 3,
+     "hi": 6.7,
+     "horizonte": "202620",
+     "k": 2,
+     "lo": 0.0,
+     "modelo": {
+      "corte": "2.º semestre",
+      "k": 2,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 30,
+     "rango_extrapolado": false
+    },
+    {
+     "cohorte": 2024,
+     "corte": "202520",
+     "esperados": 5.0,
+     "generaciones": 3,
+     "hi": 9.2,
+     "horizonte": "202620",
+     "k": 4,
+     "lo": 0.8,
+     "modelo": {
+      "corte": "4.º semestre",
+      "k": 4,
+      "modelo": "lr_umb",
+      "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+      "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+      "tarea": "T5",
+      "tarea_nombre": "Eliminación",
+      "tipo": "proyeccion"
+     },
+     "n": 25,
+     "rango_extrapolado": false
+    }
+   ],
+   "rango_extrapolado": false
+  }
+ },
+ "error_historico": {
+  "alcance": {
+   "programa": "sqrt(r^2 + r_g^2) (suma la variación entre programas)",
+   "universidad_y_facultad": "r (error entre generaciones)"
+  },
+  "cohortes": {
+   "t1": [
+    2024,
+    2025,
+    2020,
+    2021,
+    2022,
+    2023
+   ],
+   "t3": [
+    2018,
+    2019,
+    2020
+   ],
+   "t5": {
+    "2": [
+     2021,
+     2022
+    ],
+    "4": [
+     2020,
+     2021
+    ]
+   }
+  },
+  "escalas": {
+   "fijas": [],
+   "t3": [],
+   "unidad": "puntos"
+  },
+  "metodo": "error_historico",
+  "unidad": "puntos de los estudiantes (error observado menos esperado, dividido por n)",
+  "version": 1
+ },
+ "filtros": [
+  "Toda la UCN",
+  "Ingeniería",
+  "Salud"
+ ],
+ "modelos": {
+  "continuidad": [
+   {
+    "corte": "1.er semestre",
+    "k": 1,
+    "modelo": "cb_ben_pit",
+    "modelo_nombre": "CatBoost oficial (+ beneficios al corte)",
+    "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+    "tarea": "T1",
+    "tarea_nombre": "Continuidad",
+    "tipo": "proyeccion"
+   },
+   {
+    "corte": "2.º semestre",
+    "k": 2,
+    "modelo": "lr_acad",
+    "modelo_nombre": "Logística (ingreso + agregados)",
+    "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+    "tarea": "T1",
+    "tarea_nombre": "Continuidad",
+    "tipo": "proyeccion"
+   }
+  ],
+  "egreso": [
+   {
+    "corte": "ingreso",
+    "k": 0,
+    "modelo": "dt_lr_adm",
+    "modelo_nombre": "Logística persona-período (ingreso)",
+    "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2026",
+    "tarea": "T3",
+    "tarea_nombre": "Tiempo hasta egreso",
+    "tipo": "proyeccion"
+   }
+  ],
+  "eliminacion": [
+   {
+    "corte": "2.º semestre",
+    "k": 2,
+    "modelo": "lr_umb",
+    "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+    "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2025",
+    "tarea": "T5",
+    "tarea_nombre": "Eliminación",
+    "tipo": "proyeccion"
+   },
+   {
+    "corte": "4.º semestre",
+    "k": 4,
+    "modelo": "lr_umb",
+    "modelo_nombre": "Logística (ingreso + agregados + cercanía a la regla)",
+    "particion": "Estudiantes vigentes al cierre de 202610, cohorte 2024",
+    "tarea": "T5",
+    "tarea_nombre": "Eliminación",
+    "tipo": "proyeccion"
+   }
+  ],
+  "umbral": null
+ },
+ "poblaciones": [
+  {
+   "bloque": "continuidad",
+   "cohorte": 2026,
+   "k": 1,
+   "modelo": "cb_ben_pit",
+   "tarea": "t1"
+  },
+  {
+   "bloque": "continuidad",
+   "cohorte": 2025,
+   "k": 2,
+   "modelo": "nn_gru",
+   "tarea": "t3"
+  },
+  {
+   "bloque": "continuidad",
+   "cohorte": 2024,
+   "k": 4,
+   "modelo": "nn_gru",
+   "tarea": "t3"
+  },
+  {
+   "bloque": "eliminacion",
+   "cohorte": 2025,
+   "k": 2,
+   "modelo": "lr_umb",
+   "tarea": "t5"
+  },
+  {
+   "bloque": "eliminacion",
+   "cohorte": 2024,
+   "k": 4,
+   "modelo": "lr_umb",
+   "tarea": "t5"
+  },
+  {
+   "bloque": "egreso",
+   "cohorte": 2026,
+   "k": 0,
+   "modelo": "dt_lr_adm",
+   "tarea": "t3"
+  },
+  {
+   "bloque": "egreso",
+   "cohorte": 2025,
+   "k": 2,
+   "modelo": "nn_gru",
+   "tarea": "t3"
+  },
+  {
+   "bloque": "egreso",
+   "cohorte": 2024,
+   "k": 4,
+   "modelo": "nn_gru",
+   "tarea": "t3"
+  }
+ ],
+ "programas": [
+  {
+   "codigo": "P1",
+   "facultad": "Ingeniería",
+   "nombre": "Uno"
+  },
+  {
+   "codigo": "P2",
+   "facultad": "Salud",
+   "nombre": "Dos"
+  }
+ ],
+ "sin_proyeccion": {
+  "n": 58
+ },
+ "umbral": {
+  "Ingeniería": {
+   "a_1": 22,
+   "a_2": 12,
+   "alerta_art45": 46,
+   "en_umbral": 12,
+   "lejos": 12,
+   "letra_cercana": {
+    "a": 23,
+    "b": 23,
+    "c": 12
+   },
+   "modelo": null,
+   "n": 58,
+   "nota_p58": true
+  },
+  "P1": {
+   "a_1": 22,
+   "a_2": 12,
+   "alerta_art45": 46,
+   "en_umbral": 12,
+   "lejos": 12,
+   "letra_cercana": {
+    "a": 23,
+    "b": 23,
+    "c": 12
+   },
+   "modelo": null,
+   "n": 58,
+   "nota_p58": true
+  },
+  "Toda la UCN": {
+   "a_1": 22,
+   "a_2": 12,
+   "alerta_art45": 46,
+   "en_umbral": 12,
+   "lejos": 12,
+   "letra_cercana": {
+    "a": 23,
+    "b": 23,
+    "c": 12
+   },
+   "modelo": null,
+   "n": 58,
+   "nota_p58": true
+  }
+ },
+ "version": 1
+}

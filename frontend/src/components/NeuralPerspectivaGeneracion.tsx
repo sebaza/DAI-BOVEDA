@@ -12,7 +12,8 @@ import { EChartsChart } from "./EChartsChart";
 import { NeuralModeloEtiqueta, PoblacionContext, textoPoblacion } from "./NeuralModeloEtiqueta";
 import { CARD, LeyendaPocosCasos, MarcoGrafico, PocosCasos, Titulo, entero, useAncho, type DatosGrafico, type EstadoCarga } from "./NeuralUI";
 
-const celda = (c: CifraAnio) => `${entero(Math.round(c.esperados))} (${llenar(TX.rango, { lo: entero(Math.round(c.lo)), hi: entero(Math.round(c.hi)) })})`;
+const celda = (c: CifraAnio) =>
+  `${entero(Math.round(c.esperados))} (${c.lo == null || c.hi == null ? TX.sinRango : llenar(TX.rango, { lo: entero(Math.round(c.lo)), hi: entero(Math.round(c.hi)) })})`;
 
 /** Una línea apagada en lugar del bloque (sin proyección, sin estudiantes actuales o sin modelo para esa generación). */
 function Apagado({ children }: { children: ReactNode }) {

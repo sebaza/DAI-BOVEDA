@@ -992,3 +992,18 @@ Brier / ECE / precisión al 10 % de `lr_umb`: k = 2 validación 0,018 / 0,008 / 
 **Ajuste de hiperparámetros** (`ajuste_hiperparametros --tarea t5`, `ajuste_t5_d126_k{k}_{modelo}.json`): `lr_umb` se conserva con C = 0,01 en ambos cortes; `lr_agg` y las GRU de k = 2 se conservan; las GRU de k = 4 cambian de configuración en el ajuste (ΔAP de validación +0,004 y +0,009) pero no son el modelo conservado; `cb_umb` ajustado llega a AP de validación 0,463 (k = 2, se conserva) y 0,785 (k = 4), sin superar a `lr_umb` (0,447 y 0,786). El ajuste de `cb_agg` no se corrió (no es candidato a modelo conservado).
 
 **Alcance y límites.** (1) La mejora viene de que las variables describen casi la propia regla: el modelo identifica a quien está cerca de ella, no anticipa otros motivos. (2) La calibración **empeora en prueba**, sobre todo en k = 4 (Brier 0,087 contra 0,038 y ECE 0,153 contra 0,072): la tasa base de entrenamiento (10,2 %) es mucho mayor que la de prueba (2,9 %) y `lr_umb` sin calibrar sobreestima; el ranking sí mejora (AP sobre tasa 7,7 contra 5,0). La calibración de D120 no se rehízo. (3) Las filas del reglamento nuevo (desde 202520) casi no existen en entrenamiento y la partición posterior no tiene positivos. (4) P58 (201920 y 202010) deja los conteos como cotas inferiores. (5) La selección y el modelo conservado son los de T5 (`y5`); la eliminación efectiva (T5E) no se reselecciona en esta entrega. Las secciones 3 a 14 describen la etiqueta o el modelo anterior de T5; el modelo conservado de T5 es el de esta sección.
+
+## Anexo D130 (02-12-2026): reglamento de pregrado 2024, T4 y T5 (la letra c cuenta en el umbral)
+
+Regla fijada antes de mirar (D130): se estima un desplazamiento del logit con lo decidido en 2025-2 (202520) y se comprueba con lo decidido en 2026-1 (202610); se adopta solo si el Brier de la comprobación baja, el IC 95 % del bootstrap pareado por persona (1.000 remuestreos, semilla 7) de la diferencia queda entero bajo 0 y hay al menos 20 eventos en la comprobación. 2024-2 y 2025-1 son transición y no entran en ningún ajuste. «Decidido» es el semestre en que cierra la ventana de la etiqueta de la fila.
+
+| Celda | n est. | eventos est. | n comprob. | eventos comprob. | Brier antes → después | IC 95 % de la diferencia | E/O antes → después | Adoptado | Motivo |
+|---|---|---|---|---|---|---|---|---|---|
+| T5 k=2 (lr_umb) | 2508 | 0 | 47 | 0 | 0,02346 → 0,00000 | [-0,05093; -0,00474] | — → — | no | pocos_eventos |
+| T5 k=4 (lr_umb) | 2137 | 21 | 72 | 0 | 0,14235 → 0,02089 | [-0,17611; -0,06876] | — → — | no | pocos_eventos |
+| T4 k=2 (sin_modelo_conservado) | 0 | 0 | 0 | 0 | — → — | — | — → — | no | sin_periodo_comprobacion |
+| T4 k=4 (sin_modelo_conservado) | 0 | 0 | 0 | 0 | — → — | — | — → — | no | sin_periodo_comprobacion |
+
+Lectura: T5 `k = 2` no tuvo eliminaciones académicas en la estimación y T5 `k = 4` tuvo 21; la comprobación tiene 47 y 72 estudiantes y ningún evento (ventana de dos semestres que cierra en 202610), así que ninguna celda llega a 20 eventos. T4 no tiene modelo conservado: sus predicciones guardadas llegan hasta la cohorte 2023 y puntuar 2025-2026 exigiría reentrenar; se informa «sin período de comprobación».
+
+Supuesto: El mismo ajuste se aplica a todos los horizontes; se estimó con uno o dos semestres del reglamento nuevo. Resultado: 1 de 13 celdas adoptadas en total (`artefactos/ajuste_reglamento_2024.json`). Ningún modelo se reentrenó y las 156 predicciones guardadas conservan su hash.

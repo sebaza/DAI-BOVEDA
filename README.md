@@ -207,6 +207,25 @@ paso 3 (falla cerrado a propósito).
 > un servidor comprometido: quien ejecute código en él puede usar la credencial de proceso y leer el
 > texto. Para ir más lejos habría que sacar la Curación a un proceso aparte con su propia credencial.
 
+## DAI Simulador (Quantum)
+
+Módulo `simulador` (`/simulador`): la pestaña «Escenarios» (DAI Quantum, fase 1) proyecta la matrícula de pregrado por escenarios y «Vacantes» (D131) mide el efecto de cambiar vacantes. Método y validación: [`Redes/docs/16_quantum_core.md`](Redes/docs/16_quantum_core.md); decisión D132 en `Redes/docs/00_plan.md`. Quantum necesita el backend y **no** está en el modo Pages.
+
+- **Dependencia nueva:** `numpy` (ya fijado en `backend/requirements.txt`; reinstala el entorno del backend).
+- **Construir el documento de tasas** (desde `Redes/`, con el entorno de Redes; las credenciales de desarrollo se pasan solo en línea, nunca en un archivo versionado):
+
+  ```bat
+  cd Redes
+  set DEV_HOST=<host>& set DEV_PORT=<puerto>& set DEV_DB=<base>& set DEV_USER=<usuario>& set DEV_PASSWORD=<clave>
+  .venv-ml\Scripts\python.exe -m evaluation.quantum_documento
+  ```
+
+  Escribe `Redes/artefactos/quantum_tasas.json` (agregados, sin claves de persona; está fuera de git) con una versión `qAAAAMMDDHHMM`.
+- **Cargarlo al mart, solo con INSERT:** la tabla es `neural_mart.quantum_tasas` (migración `Redes/sql/core/042_quantum_tasas.sql`, que se aplica con `python -m pipelines.migrate`). Las funciones `existe` y `escribir` de `Redes/pipelines/marts/quantum_tasas.py` solo insertan: una versión nueva se agrega en una transacción, una versión existente se rechaza y nada se borra ni se actualiza (así el backend conserva las versiones con que se guardaron los escenarios). `Redes/tools/exportar_resumen_modelos.py` también carga el JSON, pero además **reescribe otras tablas del mart** (resumen, tareas, vistas y simulador); si solo quieres la tabla de Quantum, llama directamente a esas dos funciones.
+- **Aplicar la migración 010** (`backend/sql/010_simulador_escenarios.sql`: `boveda.simulador_escenario` y `boveda.simulador_ejecucion`; idempotente; requiere 001): **solo con autorización del dueño de la base**, con `psql -f`. Da a `boveda_app` SELECT, INSERT y UPDATE sobre los escenarios e INSERT sobre la auditoría. **Nunca agregues ni restaures un DELETE** en esos permisos: los escenarios se archivan y la auditoría no se edita. Sin la migración, guardar y ejecutar escenarios falla cerrado.
+- **Caché y reproducibilidad:** cada proceso del backend guarda en memoria las corridas del motor (por sus entradas), los sorteos de parámetros y los resultados (por la huella); cada entrega se audita igual. Una corrida en caché ocupa ~30 MB (UCN, 10 años, 500 realizaciones) a ~95 MB (15 años, 1.000) y se guardan a lo más tres, así que reserva unos 400 MB por proceso. Como `exportar_resumen_modelos.py` reescribe el mart de D131 sin versiones, los escenarios guardados con la palanca de vacantes conservan en `parametros` una copia de los tramos que usan.
+- **Variables del backend:** `NEURAL_DATABASE_URL` (lectura de `neural_*`, incluido `quantum_tasas`) y `BOVEDA_DATABASE_URL` (escenarios y auditoría). `QUANTUM_HILOS` fija los hilos del Monte Carlo (entero positivo; por defecto `min(8, núcleos)`) y no cambia el resultado. En las pruebas, `QUANTUM_SKIP_PERF=1` omite la prueba de rendimiento.
+
 ## Variables de entorno
 
 Detalle comentado en [`backend/.env.example`](backend/.env.example) y [`frontend/.env.example`](frontend/.env.example).
@@ -220,6 +239,7 @@ Detalle comentado en [`backend/.env.example`](backend/.env.example) y [`frontend
 | `BOVEDA_DATABASE_URL` | URL de SQLAlchemy de la base con el esquema `boveda` (`postgresql+psycopg://usuario:clave@host:5432/base`). Obligatoria fuera de dev; vacía = nadie entra |
 | `PERCEPCION_DATABASE_URL` | Base de Percepción (SQLite o `postgresql+psycopg://…?options=-csearch_path%3Dpercepcion`, ver «Datos en PostgreSQL»). Vacío → `OPERATIONAL_DATABASE_URL` → `backend/percepcion.db` |
 | `PERCEPCION_PROCESO_DATABASE_URL` | Opcional. URL del rol `boveda_proceso` (único con acceso al texto crudo; solo Curación, captions del resumen y scripts). Vacío → se usa `PERCEPCION_DATABASE_URL`. Ver «Privilegios» |
+| `QUANTUM_HILOS` | Hilos del Monte Carlo de DAI Quantum (opcional; por defecto `min(8, núcleos)`). Ver «DAI Simulador (Quantum)» |
 | `TASKS_TRIGGER_TOKEN` | Secreto del disparador `POST /tasks/run/percepcion-resumen` (vacío = deshabilitado) |
 | `ANTHROPIC_API_KEY` | Resumen semanal por LLM (sin clave degrada solo) |
 | `BACKEND_CORS_ORIGINS` | Orígenes CORS (def. `localhost:3001`) |

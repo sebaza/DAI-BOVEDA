@@ -21,12 +21,16 @@ export function rangoAnios(rango: readonly number[] | null | undefined, anioParc
   return anioParcial != null && rango[1] === anioParcial ? `${base} (${anioParcial} ${TEXTO_ANIO_PARCIAL})` : base;
 }
 
-/** First calendar year whose academic eliminations are under-recorded: the `E` states drop from 2024-2 on while administrative closures keep their level (P75, pending DAI check in Banner). */
-export const ANIO_DESDE_REGISTRO_INCOMPLETO = 2024;
+/** The undergraduate regulation of 2024 (Decreto 64/2024) took effect in June 2024; 2024-2 and 2025-1 are the transition and the new elimination rules count from 2025-2. */
+export const ANIO_TRANSICION_REGLAMENTO = 2024;
+export const ANIO_REGLAMENTO_NUEVO = 2025;
 
-/** True when a year's academic-elimination count is known to be incomplete, so the page must say so next to the figure. */
-export function registroEliminacionIncompleto(anio: number): boolean {
-  return anio >= ANIO_DESDE_REGISTRO_INCOMPLETO;
+export type CambioReglamento = "transicion" | "nuevo";
+
+/** Which notice a year's academic-elimination figure needs next to it: 2024 is the transition (almost none were recorded while the change was applied), 2025 on follows the new rules; earlier years have none. */
+export function cambioReglamentoEliminacion(anio: number): CambioReglamento | null {
+  if (anio >= ANIO_REGLAMENTO_NUEVO) return "nuevo";
+  return anio === ANIO_TRANSICION_REGLAMENTO ? "transicion" : null;
 }
 
 /** La tasa que se puede dibujar de un año: nunca la de un año parcial. */

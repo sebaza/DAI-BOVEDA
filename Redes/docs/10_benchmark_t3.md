@@ -1404,3 +1404,258 @@ Decisión D114: **sin cambio (se conserva nn_gru)**.
 ### 12.5 Reproducción
 
 `python -m pipelines.migrate` (031; solo crea tablas laterales), `python -m pipelines.snapshots.variables_nuevas`, `python -m evaluation.ablacion_variables --tarea t3` (escribe `artefactos/ablacion_variables_t3.json` y `artefactos/preds/abl_t3_*.npz`, ignorados por git; no toca las predicciones guardadas `t3_k*_*.npz`). Tablas: `python tools/informe_variables_nuevas.py t3`. Pruebas: `tests/unit/test_variables_nuevas.py`, `test_variables_nuevas_ddl.py` y `test_ablacion_variables.py`. Hash de las variables nuevas `02fac354897ddc13512322a73adb9b4462a8e0e19d994df03d54c75a76a62ea0`.
+
+
+## 13. Experimento: recalibración posterior de los modelos conservados (27-11-2026)
+
+**Estado: experimento. NO está adoptado.** No cambia ningún modelo conservado, archivo de predicciones, vista ni `neural_mart`; solo agrega `evaluation/recalibracion_t3.py` y su prueba. La decisión de adoptar algo es del usuario, con los números de abajo.
+
+**Pregunta.** La comprobación de calibración de D128 (cohortes 2018-19, `k` = 2) mostró, en horizontes largos, egreso sobrestimado hasta unos 6 puntos y salida subestimada 2 a 4 puntos. ¿Un ajuste posterior barato de los riesgos por semestre, ajustado solo con validación, lo corrige sin perder en test ni en posterior? Solo agregados; ningún dato por persona figura aquí.
+
+**Resultado en una línea.** **Ninguna variante es una mejora que valga adoptar.** La selección en validación elige **V1** (un desplazamiento por causa) en `k` = 0 y `k` = 2, y **V0** (no tocar) en `k` = 4. Confirmación: en `k` = 0, V1 mejora el IBS de egreso de test (−0,00143 [−0,00164; −0,00120], −3 %) pero pierde un poco en posterior (+0,00007 [+0,00004; +0,00009]), por lo que **no es «adoptable»** según la regla; en `k` = 2, V1 no cambia el IBS de egreso en test (−0,00003 [−0,00012; +0,00006]) y gana 1 % en posterior (−0,00010 [−0,00013; −0,00008]), es «adoptable» según la regla (que solo mira el egreso) **pero empeora el IBS de salida en ambas particiones** (+0,00069 y +0,00058, IC sobre cero). Además, **la cifra de «+6 puntos» de D128 era en buena parte un artefacto de la comparación** (§13.5): el semestre 20 no tiene seguimiento en 2018-19 y la curva observada se estancaba. Donde hay seguimiento, el sesgo de egreso **cambia de signo con el horizonte** (−2,9 puntos a 12 semestres, +2,3 a 14 y 16), es decir, es de forma en el tiempo y no un desfase de nivel que un desplazamiento constante pueda corregir.
+
+### 13.1 Método (preregistrado)
+
+- **Modelos.** Los conservados se reconstruyen con `modelos_conservados.cargar_o_ajustar` (`k` = 0 `dt_lr_adm`; `k` = 2 y 4 `nn_gru`) y reproducen sus predicciones guardadas: diferencia máxima 3,0e-08 en valid, test y posterior de los tres cortes. No se reajusta nada de los modelos.
+- **Riesgos.** Las curvas `F₁`, `F₂`, `S` entregan los riesgos por causa de cada semestre posterior al corte, `h_c(u) = (F_c(u) − F_c(u−1)) / S(u−1)` (exacto; en la GRU son los de la incidencia media de las 3 semillas, que es lo que el modelo conservado publica). Con delta nulo se reconstruyen las mismas curvas (diferencia < 1e-9, probado).
+- **Desplazamiento.** Sobre el log-odds multinomial de cada causa frente a sobrevivir: `log(h_c/h₀) → a_c[tramo] + b_c · log(h_c/h₀)` y las curvas se reconstruyen con `F_c(t) = Σ S(u−1) h_c(u)`, `S(u) = S(u−1)(1 − h₁ − h₂)`. Variantes (solo estas tres): **V1** un `a` por causa (2 parámetros); **V2** un `a` por causa y tramo (6): hasta el semestre de la duración nominal del programa, los 2 siguientes y después (el benchmark no define tramos, solo horizontes 10/12/14 y 8/10, por eso los tramos se anclan en la duración nominal de cada programa); **V3** `a` y pendiente `b` por causa (4).
+- **Ajuste.** Máxima verosimilitud sobre las filas persona-período de **validación** (un episodio aporta los semestres `1..u`, clase 0 hasta el último, cuya clase es su causa; la censura entra como en el entrenamiento). L-BFGS-B desde la identidad (la log-verosimilitud es cóncava en los parámetros), determinista; los desplazamientos se acotan en ±12 (pendientes ±6) solo para que un tramo sin eventos de una causa quede finito.
+- **Selección.** Validación cruzada dentro de validación, en ambos sentidos, con IBS (semestres `k+1..12`, episodios con seguimiento hasta 12) y bootstrap pareado de episodios (1.000 remuestreos, semilla 7, la del benchmark). Una variante le gana a V0 solo si el IC de ΔIBS de **egreso** (métrica titular) excluye el cero a su favor; también debe ganarle a la variante simple ya elegida, y los empates van a la más simple (orden por parámetros: V1, V3, V2). La salida se reporta siempre.
+- **Desviación del protocolo: las mitades son por programa, no por cohorte.** El brief pedía dividir «las cohortes de validación» en dos mitades; la validación de T3 tiene **una sola cohorte (2018)**, de modo que se dividió por programas completos (1.306 y 1.307 episodios en `k` = 0; reparto determinista de mayor a menor tamaño). Esto mide la transferencia entre programas, **no** entre cohortes; la deriva entre cohortes solo se ve en test y posterior.
+- **Confirmación.** Con los parámetros de validación completa, en test y posterior: ΔIBS de egreso y de salida, ΔBrier en los horizontes del benchmark, ΔC de Uno (la recalibración no es monótona entre individuos en general) y curva predicha frente a Aalen–Johansen. «Adoptable» = ninguna de las dos particiones muestra una pérdida significativa (IC sobre cero) del IBS de egreso.
+
+### 13.2 Selección dentro de validación (validación cruzada por mitades de programas)
+
+Cada variante se ajusta en una mitad de los programas de validación y se evalúa en la otra (y al revés); el IBS fuera de muestra (semestres `k+1..12`, 1.000 remuestreos pareados de episodios, semilla 7) se compara con V0. Diferencias `variante − V0` (negativo = mejor); entre corchetes, IC 95 %. «Gana» = el IC de ΔIBS de egreso excluye el cero a favor y, si ya hay una variante elegida, también le gana a ella.
+
+| k | Variante | Parámetros | IBS egreso fuera de muestra | ΔIBS egreso vs V0 | ΔIBS salida vs V0 | ¿Gana? |
+|---|---|---|---|---|---|---|
+| 0 | V0 (actual) | 0 | 0,0450 [0,0418; 0,0481] | - | - | - |
+| 0 | V1 | 2 | 0,0440 [0,0410; 0,0469] | -0,00100 [-0,00127; -0,00071] | -0,00018 [-0,00065; +0,00029] | **sí (elegida)** |
+| 0 | V3 | 4 | 0,0443 [0,0413; 0,0471] | -0,00072 [-0,00098; -0,00046] | -0,00001 [-0,00119; +0,00124] | gana a V0 pero no a la más simple |
+| 0 | V2 | 6 | 0,0438 [0,0409; 0,0467] | -0,00117 [-0,00163; -0,00074] | -0,00010 [-0,00057; +0,00038] | gana a V0 pero no a la más simple |
+| 2 | V0 (actual) | 0 | 0,0314 [0,0293; 0,0336] | - | - | - |
+| 2 | V1 | 2 | 0,0313 [0,0291; 0,0334] | -0,00018 [-0,00031; -0,00005] | +0,00002 [-0,00019; +0,00023] | **sí (elegida)** |
+| 2 | V3 | 4 | 0,0313 [0,0292; 0,0335] | -0,00009 [-0,00023; +0,00005] | +0,00006 [-0,00052; +0,00069] | no |
+| 2 | V2 | 6 | 0,0311 [0,0290; 0,0333] | -0,00034 [-0,00066; -0,00000] | -0,00009 [-0,00025; +0,00009] | gana a V0 pero no a la más simple |
+| 4 | V0 (actual) | 0 | 0,0451 [0,0415; 0,0489] | - | - | - |
+| 4 | V1 | 2 | 0,0450 [0,0413; 0,0488] | -0,00015 [-0,00039; +0,00008] | +0,00080 [+0,00015; +0,00147] | no |
+| 4 | V3 | 4 | 0,0454 [0,0419; 0,0489] | +0,00023 [-0,00021; +0,00066] | +0,00017 [-0,00098; +0,00132] | no |
+| 4 | V2 | 6 | 0,0453 [0,0416; 0,0490] | +0,00015 [-0,00054; +0,00077] | +0,00034 [-0,00012; +0,00082] | no |
+
+Comparaciones entre variantes (ΔIBS de egreso; deciden el empate):
+
+| k | V3 − V1 | V2 − V1 | V2 − V3 |
+|---|---|---|---|
+| 0 | +0,00028 [+0,00016; +0,00039] | -0,00017 [-0,00039; +0,00006] | -0,00045 [-0,00075; -0,00015] |
+| 2 | +0,00009 [-0,00004; +0,00021] | -0,00016 [-0,00040; +0,00007] | -0,00025 [-0,00058; +0,00005] |
+| 4 | +0,00038 [-0,00002; +0,00076] | +0,00030 [-0,00018; +0,00078] | -0,00008 [-0,00061; +0,00050] |
+
+Parámetros ajustados con **toda** la validación (cohorte 2018; `a` = desplazamiento del log-odds frente a sobrevivir, `b` = pendiente; V2: los tres tramos en orden):
+
+| k | V1: a(egreso) / a(salida) | V3: a, b (egreso) / a, b (salida) | V2: a(egreso) por tramo | V2: a(salida) por tramo |
+|---|---|---|---|---|
+| 0 | +0,235 / -0,066 | +0,153, 0,945 / -0,695, 0,752 | +0,086 / +0,649 / -0,133 | -0,072 / +0,231 / -0,325 |
+| 2 | +0,088 / -0,034 | +0,036, 0,940 / -0,313, 0,867 | +0,173 / +0,313 / -0,137 | -0,039 / +0,267 / -0,347 |
+| 4 | +0,122 / -0,052 | -0,068, 0,796 / -0,500, 0,802 | +0,621 / +0,216 / -0,153 | -0,075 / +0,299 / -0,299 |
+
+### 13.3 Confirmación en test y posterior
+
+Las cuatro variantes con los parámetros de validación, sobre las mismas particiones del benchmark (test: 1.000 remuestreos, horizontes 10/12/14, IBS hasta 12; posterior: 300 remuestreos, horizontes 8/10, IBS hasta 8). Diferencias pareadas contra V0. **Negrita** = la variante elegida en §13.2 (en `k` = 4 no hay elegida: V0). La última columna es ΔC de Uno a 12 semestres en test y a 10 en posterior.
+
+**k = 0** (`dt_lr_adm`; elegida: V1; «adoptable» según la regla de egreso: V1 no, V2 sí, V3 no).
+
+| Partición | Variante | IBS egreso (V0 → variante) | ΔIBS egreso | ΔIBS salida | ΔC de Uno |
+|---|---|---|---|---|---|
+| test (n = 4.738) | **V1** | 0,0454 → 0,0440 | -0,00143 [-0,00164; -0,00120] | -0,00074 [-0,00111; -0,00039] | +0,0001 [-0,0001; +0,0003] |
+| test (n = 4.738) | V2 | 0,0454 → 0,0432 | -0,00217 [-0,00254; -0,00179] | -0,00076 [-0,00113; -0,00041] | -0,0012 [-0,0037; +0,0010] |
+| test (n = 4.738) | V3 | 0,0454 → 0,0443 | -0,00105 [-0,00124; -0,00086] | -0,00119 [-0,00194; -0,00044] | +0,0007 [-0,0000; +0,0015] |
+| posterior (n = 15.771) | **V1** | 0,0096 → 0,0097 | +0,00007 [+0,00004; +0,00009] | -0,00372 [-0,00403; -0,00339] | -0,0000 [-0,0003; +0,0002] |
+| posterior (n = 15.771) | V2 | 0,0096 → 0,0096 | -0,00001 [-0,00002; +0,00001] | -0,00378 [-0,00409; -0,00344] | -0,0020 [-0,0054; +0,0017] |
+| posterior (n = 15.771) | V3 | 0,0096 → 0,0098 | +0,00016 [+0,00011; +0,00021] | -0,00941 [-0,01037; -0,00822] | -0,0014 [-0,0032; +0,0006] |
+
+**k = 2** (`nn_gru`; elegida: V1; «adoptable» según la regla de egreso: V1 sí, V2 sí, V3 sí).
+
+| Partición | Variante | IBS egreso (V0 → variante) | ΔIBS egreso | ΔIBS salida | ΔC de Uno |
+|---|---|---|---|---|---|
+| test (n = 4.343) | **V1** | 0,0422 → 0,0421 | -0,00003 [-0,00012; +0,00006] | +0,00069 [+0,00057; +0,00081] | +0,0003 [+0,0002; +0,0004] |
+| test (n = 4.343) | V2 | 0,0422 → 0,0423 | +0,00013 [-0,00010; +0,00039] | +0,00058 [+0,00047; +0,00069] | -0,0005 [-0,0013; +0,0002] |
+| test (n = 4.343) | V3 | 0,0422 → 0,0418 | -0,00036 [-0,00046; -0,00026] | -0,00091 [-0,00138; -0,00048] | +0,0009 [+0,0006; +0,0012] |
+| posterior (n = 11.873) | **V1** | 0,0123 → 0,0122 | -0,00010 [-0,00013; -0,00008] | +0,00058 [+0,00045; +0,00067] | -0,0004 [-0,0006; -0,0003] |
+| posterior (n = 11.873) | V2 | 0,0123 → 0,0121 | -0,00017 [-0,00022; -0,00012] | +0,00067 [+0,00053; +0,00078] | -0,0013 [-0,0016; -0,0010] |
+| posterior (n = 11.873) | V3 | 0,0123 → 0,0120 | -0,00028 [-0,00036; -0,00022] | +0,00067 [+0,00024; +0,00116] | -0,0001 [-0,0006; +0,0003] |
+
+**k = 4** (`nn_gru`; elegida: V0; «adoptable» según la regla de egreso: V1 no, V2 no, V3 sí).
+
+| Partición | Variante | IBS egreso (V0 → variante) | ΔIBS egreso | ΔIBS salida | ΔC de Uno |
+|---|---|---|---|---|---|
+| test (n = 3.711) | V1 | 0,0518 → 0,0521 | +0,00032 [+0,00017; +0,00048] | +0,00077 [+0,00062; +0,00093] | +0,0003 [+0,0002; +0,0005] |
+| test (n = 3.711) | V2 | 0,0518 → 0,0526 | +0,00085 [+0,00041; +0,00133] | +0,00076 [+0,00057; +0,00095] | -0,0011 [-0,0022; -0,0001] |
+| test (n = 3.711) | V3 | 0,0518 → 0,0512 | -0,00057 [-0,00087; -0,00026] | -0,00075 [-0,00151; -0,00003] | +0,0019 [+0,0010; +0,0028] |
+| posterior (n = 7.625) | V1 | 0,0222 → 0,0220 | -0,00017 [-0,00025; -0,00011] | +0,00007 [-0,00007; +0,00023] | -0,0004 [-0,0005; -0,0002] |
+| posterior (n = 7.625) | V2 | 0,0222 → 0,0215 | -0,00070 [-0,00110; -0,00035] | +0,00014 [-0,00006; +0,00038] | +0,0004 [-0,0002; +0,0010] |
+| posterior (n = 7.625) | V3 | 0,0222 → 0,0213 | -0,00091 [-0,00116; -0,00067] | +0,00091 [+0,00004; +0,00182] | -0,0035 [-0,0044; -0,0027] |
+
+ΔBrier de egreso en los horizontes del benchmark (variante − V0):
+
+| k | Partición | Horizonte | V1 | V2 | V3 |
+|---|---|---|---|---|---|
+| 0 | test | 10 | -0,00253 [-0,00303; -0,00209] | -0,00287 [-0,00351; -0,00229] | -0,00318 [-0,00380; -0,00262] |
+| 0 | test | 12 | -0,00876 [-0,01005; -0,00736] | -0,01346 [-0,01589; -0,01093] | -0,00634 [-0,00734; -0,00528] |
+| 0 | test | 14 | -0,00259 [-0,00428; -0,00086] | -0,00229 [-0,00377; -0,00077] | -0,00123 [-0,00260; +0,00029] |
+| 0 | posterior | 8 | -0,00016 [-0,00033; -0,00001] | -0,00013 [-0,00019; -0,00006] | -0,00012 [-0,00038; +0,00013] |
+| 0 | posterior | 10 | -0,00823 [-0,00925; -0,00724] | -0,00484 [-0,00572; -0,00404] | -0,01035 [-0,01156; -0,00906] |
+| 2 | test | 10 | -0,00077 [-0,00098; -0,00057] | -0,00150 [-0,00201; -0,00099] | -0,00138 [-0,00165; -0,00109] |
+| 2 | test | 12 | +0,00001 [-0,00036; +0,00042] | +0,00086 [-0,00024; +0,00209] | -0,00096 [-0,00135; -0,00061] |
+| 2 | test | 14 | +0,00099 [+0,00037; +0,00166] | +0,00109 [+0,00059; +0,00158] | -0,00123 [-0,00179; -0,00066] |
+| 2 | posterior | 8 | -0,00036 [-0,00045; -0,00028] | -0,00048 [-0,00065; -0,00034] | -0,00088 [-0,00107; -0,00070] |
+| 2 | posterior | 10 | -0,00125 [-0,00152; -0,00098] | -0,00221 [-0,00282; -0,00154] | -0,00292 [-0,00340; -0,00243] |
+| 4 | test | 10 | -0,00108 [-0,00139; -0,00077] | -0,00364 [-0,00501; -0,00221] | -0,00476 [-0,00580; -0,00379] |
+| 4 | test | 12 | +0,00155 [+0,00099; +0,00208] | +0,00368 [+0,00252; +0,00479] | +0,00014 [-0,00089; +0,00108] |
+| 4 | test | 14 | +0,00349 [+0,00267; +0,00427] | +0,00263 [+0,00146; +0,00382] | +0,00009 [-0,00088; +0,00116] |
+| 4 | posterior | 8 | -0,00048 [-0,00064; -0,00035] | -0,00200 [-0,00278; -0,00136] | -0,00247 [-0,00303; -0,00199] |
+| 4 | posterior | 10 | -0,00261 [-0,00308; -0,00210] | -0,01258 [-0,01481; -0,01021] | -0,01337 [-0,01513; -0,01153] |
+
+### 13.4 Incidencia acumulada predicha frente a Aalen–Johansen
+
+Entre los episodios con seguimiento hasta cada semestre (solo horizontes con al menos 200 episodios; el semestre 20 no tiene seguimiento en ninguna partición evaluada y el 16 solo en validación). Cada celda: egreso / salida.
+
+| k | Partición | Semestre | n | Aalen–Johansen | V0 | V1 | V2 | V3 |
+|---|---|---|---|---|---|---|---|---|
+| 0 | test | 8 | 4.738 | 2,3 % / 39,5 % | 1,8 % / 41,3 % | 2,3 % / 39,5 % | 2,0 % / 39,4 % | 2,8 % / 39,5 % |
+| 0 | test | 10 | 4.738 | 12,0 % / 42,8 % | 5,7 % / 44,7 % | 7,2 % / 42,7 % | 6,7 % / 42,8 % | 7,9 % / 43,4 % |
+| 0 | test | 12 | 4.738 | 35,0 % / 43,9 % | 24,8 % / 46,4 % | 29,1 % / 44,2 % | 32,6 % / 44,4 % | 28,6 % / 45,3 % |
+| 0 | test | 14 | 2.511 | 44,7 % / 45,0 % | 40,1 % / 46,4 % | 44,5 % / 44,1 % | 44,0 % / 44,2 % | 43,2 % / 45,6 % |
+| 0 | posterior | 8 | 4.394 | 3,4 % / 36,7 % | 2,5 % / 53,3 % | 3,2 % / 51,2 % | 2,7 % / 51,2 % | 3,9 % / 48,6 % |
+| 0 | posterior | 10 | 2.078 | 21,4 % / 40,7 % | 7,3 % / 55,6 % | 9,2 % / 53,4 % | 8,4 % / 53,5 % | 10,3 % / 51,7 % |
+| 2 | test | 8 | 4.343 | 2,5 % / 34,1 % | 1,0 % / 25,0 % | 1,1 % / 24,5 % | 1,2 % / 24,4 % | 1,4 % / 25,3 % |
+| 2 | test | 10 | 4.343 | 13,1 % / 37,6 % | 6,0 % / 27,9 % | 6,4 % / 27,4 % | 6,9 % / 27,4 % | 6,7 % / 28,6 % |
+| 2 | test | 12 | 4.343 | 38,2 % / 38,8 % | 37,3 % / 29,6 % | 38,5 % / 29,0 % | 40,5 % / 29,4 % | 37,6 % / 30,6 % |
+| 2 | test | 14 | 2.230 | 50,3 % / 38,1 % | 53,5 % / 33,0 % | 54,8 % / 32,3 % | 53,9 % / 32,5 % | 53,4 % / 34,0 % |
+| 2 | posterior | 8 | 4.084 | 3,6 % / 32,0 % | 0,7 % / 23,9 % | 0,8 % / 23,4 % | 0,8 % / 23,4 % | 0,9 % / 24,2 % |
+| 2 | posterior | 10 | 1.944 | 22,8 % / 36,7 % | 6,4 % / 22,4 % | 6,8 % / 22,0 % | 7,2 % / 22,0 % | 7,1 % / 23,4 % |
+| 4 | test | 8 | 3.711 | 2,9 % / 23,3 % | 1,2 % / 15,8 % | 1,3 % / 15,4 % | 1,9 % / 15,1 % | 2,3 % / 15,3 % |
+| 4 | test | 10 | 3.711 | 15,2 % / 27,4 % | 7,4 % / 18,4 % | 7,9 % / 17,9 % | 9,9 % / 17,8 % | 9,9 % / 18,4 % |
+| 4 | test | 12 | 3.711 | 44,6 % / 28,8 % | 46,5 % / 20,2 % | 47,8 % / 19,7 % | 49,0 % / 19,9 % | 46,9 % / 20,6 % |
+| 4 | test | 14 | 1.925 | 58,1 % / 28,8 % | 64,9 % / 21,6 % | 66,4 % / 20,9 % | 65,3 % / 21,1 % | 65,0 % / 22,1 % |
+| 4 | posterior | 8 | 3.264 | 4,4 % / 16,5 % | 1,1 % / 15,8 % | 1,2 % / 15,4 % | 1,8 % / 15,2 % | 2,2 % / 15,3 % |
+| 4 | posterior | 10 | 1.575 | 28,2 % / 23,2 % | 8,2 % / 20,3 % | 8,7 % / 19,8 % | 10,5 % / 19,6 % | 10,5 % / 20,2 % |
+
+### 13.5 La comprobación de D128 antes y después (`k` = 2, cohortes 2016-2022)
+
+Misma construcción que D128 (media predicha frente a incidencia observada con riesgos agrupados), ahora **solo mientras al menos 50 episodios siguen en riesgo**: más allá no se observa a nadie y la curva observada se queda plana. Cada celda: egreso / salida. Las variantes usan los parámetros de validación de `k` = 2.
+
+**Cohortes 2018-19 (n = 4.505; incluye la cohorte 2018, con la que se ajustó, y 2019)**
+
+| Semestre | En riesgo | Observado | V0 (actual) | V1 | V2 | V3 |
+|---|---|---|---|---|---|---|
+| 4 | 4.204 | 0,0 % / 15,7 % | 0,1 % / 14,4 % | 0,2 % / 14,1 % | 0,2 % / 14,0 % | 0,2 % / 13,6 % |
+| 6 | 3.641 | 0,4 % / 23,2 % | 0,4 % / 24,2 % | 0,4 % / 23,7 % | 0,5 % / 23,7 % | 0,6 % / 23,8 % |
+| 8 | 3.216 | 1,5 % / 32,1 % | 1,1 % / 30,0 % | 1,2 % / 29,4 % | 1,3 % / 29,4 % | 1,4 % / 30,0 % |
+| 10 | 2.721 | 9,1 % / 36,7 % | 6,3 % / 33,2 % | 6,6 % / 32,7 % | 7,1 % / 32,7 % | 6,9 % / 33,7 % |
+| 12 | 1.471 | 35,6 % / 38,4 % | 32,7 % / 35,2 % | 33,8 % / 34,6 % | 35,6 % / 34,9 % | 33,0 % / 35,9 % |
+| 14 | 847 | 48,2 % / 39,3 % | 50,5 % / 36,5 % | 51,8 % / 35,7 % | 51,0 % / 35,9 % | 50,4 % / 37,3 % |
+| 16 | 219 | 54,4 % / 40,0 % | 56,7 % / 37,1 % | 58,0 % / 36,3 % | 56,9 % / 36,4 % | 56,5 % / 38,0 % |
+| 20 | 0 | sin seguimiento | 61,3 % / 37,6 % | 62,4 % / 36,7 % | 61,8 % / 36,8 % | 60,8 % / 38,3 % |
+
+**Cohorte 2019 sola (n = 2.230; fuera de muestra)**
+
+| Semestre | En riesgo | Observado | V0 (actual) | V1 | V2 | V3 |
+|---|---|---|---|---|---|---|
+| 4 | 2.085 | 0,0 % / 12,5 % | 0,1 % / 11,4 % | 0,2 % / 11,2 % | 0,2 % / 11,2 % | 0,2 % / 11,0 % |
+| 6 | 1.870 | 0,4 % / 21,0 % | 0,4 % / 20,8 % | 0,5 % / 20,4 % | 0,5 % / 20,3 % | 0,6 % / 20,6 % |
+| 8 | 1.613 | 1,7 % / 31,2 % | 1,1 % / 26,5 % | 1,2 % / 26,0 % | 1,3 % / 25,9 % | 1,4 % / 26,7 % |
+| 10 | 1.379 | 9,8 % / 35,7 % | 5,6 % / 29,8 % | 5,9 % / 29,3 % | 6,3 % / 29,3 % | 6,2 % / 30,5 % |
+| 12 | 727 | 38,1 % / 36,9 % | 34,4 % / 31,8 % | 35,6 % / 31,2 % | 37,6 % / 31,5 % | 34,8 % / 32,7 % |
+| 14 | 425 | 50,3 % / 38,1 % | 53,5 % / 33,0 % | 54,8 % / 32,3 % | 53,9 % / 32,5 % | 53,4 % / 34,0 % |
+| 16 | 0 | sin seguimiento | 59,8 % / 33,7 % | 61,1 % / 32,9 % | 60,0 % / 33,0 % | 59,5 % / 34,7 % |
+| 20 | 0 | sin seguimiento | 64,6 % / 34,2 % | 65,7 % / 33,3 % | 65,1 % / 33,4 % | 63,9 % / 35,1 % |
+
+**Programa 8616 (n = 787; cohortes 2016-2022)**
+
+| Semestre | En riesgo | Observado | V0 (actual) | V1 | V2 | V3 |
+|---|---|---|---|---|---|---|
+| 4 | 754 | 0,0 % / 8,4 % | 0,0 % / 6,8 % | 0,0 % / 6,7 % | 0,1 % / 6,7 % | 0,1 % / 6,8 % |
+| 6 | 678 | 0,3 % / 17,4 % | 0,2 % / 14,2 % | 0,2 % / 13,8 % | 0,2 % / 13,8 % | 0,2 % / 14,4 % |
+| 8 | 624 | 2,0 % / 23,1 % | 0,5 % / 18,8 % | 0,5 % / 18,4 % | 0,6 % / 18,4 % | 0,6 % / 19,6 % |
+| 10 | 458 | 13,8 % / 27,3 % | 4,0 % / 22,1 % | 4,3 % / 21,6 % | 4,6 % / 21,5 % | 4,7 % / 23,3 % |
+| 12 | 224 | 46,8 % / 28,7 % | 43,2 % / 23,7 % | 44,8 % / 23,2 % | 48,1 % / 23,5 % | 43,5 % / 25,2 % |
+| 14 | 70 | 62,2 % / 28,9 % | 65,2 % / 24,6 % | 66,5 % / 24,0 % | 65,6 % / 24,1 % | 64,5 % / 26,2 % |
+| 16 | 18 | sin seguimiento | 71,2 % / 25,1 % | 72,3 % / 24,4 % | 71,3 % / 24,5 % | 70,1 % / 26,6 % |
+| 20 | 1 | sin seguimiento | 74,3 % / 25,4 % | 75,1 % / 24,6 % | 74,7 % / 24,8 % | 72,9 % / 26,9 % |
+
+### 13.6 Lectura y límites
+
+- **No es un desfase de nivel.** En `k` = 2 el egreso predicho queda por debajo del observado a 12 semestres (32,7 % frente a 35,6 % en 2018-19) y por encima a 14 y 16 (50,5 % frente a 48,2 %; 56,7 % frente a 54,4 %): el modelo concentra el egreso algo más tarde de lo observado. Un `a` constante sube todos los semestres (V1: 33,8 %, 51,8 %, 58,0 %) y corrige el 12 pero empeora el 14 y el 16. Solo V2, que da un desplazamiento distinto al tramo «nominal + 1 y + 2», cierra el semestre 12 (35,6 % exacto en 2018-19), pero no mejora fuera de muestra (`k` = 2, test: ΔBrier a 14 semestres +0,00109 [+0,00059; +0,00158]).
+- **Salida: el desplazamiento de 2018 no se sostiene.** En validación (2018) la salida está algo sobrestimada, así que V1 y V3 la bajan (a(salida) < 0); en las cohortes 2019-20 está **subestimada** (a 12 semestres en `k` = 2: 29,6 % predicho frente a 38,8 % de Aalen–Johansen en test; en la cohorte 2019 sola, 31,8 % frente a 36,9 %) y el ajuste la empeora: IBS de salida +0,00069 en test y +0,00058 en posterior en `k` = 2; +0,00077 en test con V1 en `k` = 4 (no elegida). Es la deriva entre cohortes del §7.3: un desplazamiento fijado en 2018 no transfiere a 2019 en adelante.
+- **El efecto sobre el IBS es pequeño.** El mejor resultado (`k` = 0, test) es −0,0014 sobre 0,0454; en `k` = 2 la mejora de egreso en posterior es −0,0001 sobre 0,0123. El IBS de posterior se calcula hasta el semestre 8, con casi nada de egreso observado: es un control de estabilidad, no una prueba de calibración a horizontes largos.
+- **C de Uno prácticamente intacto.** `k` = 0, V1: ΔC(12) en test +0,0001 [−0,0001; +0,0003]; `k` = 2, V1: +0,0003 [+0,0002; +0,0004] (IC sobre cero pero de tres diezmilésimas) y −0,0004 [−0,0006; −0,0003] a 10 en posterior. El orden entre individuos no cambia de forma apreciable con V1; V2 sí mueve el C a veces (`k` = 4, posterior, C(8) −0,023 [−0,031; −0,017]).
+- **Hipótesis que no se puede afirmar con este diseño.** V3 (no elegida por validación) mejora el egreso en test y posterior en `k` = 2 (ΔIBS −0,00036 [−0,00046; −0,00026] y −0,00028 [−0,00036; −0,00022]) y en `k` = 4 (−0,00057 [−0,00087; −0,00026] y −0,00091 [−0,00116; −0,00067]), pero empeora la salida en posterior en ambos cortes. En validación su ventaja no fue significativa (`k` = 2: −0,00009 [−0,00023; +0,00005]; `k` = 4: +0,00023 [−0,00021; +0,00066]); elegirla ahora mirando test y posterior sería la selección posterior que D114 prohíbe. Quedaría para repetir cuando validación tenga más de una cohorte.
+- **Límites.** Validación es una sola cohorte (2018) y se usó antes para parar el entrenamiento de las redes y elegir `C` de la logística: sus riesgos ya están algo ajustados a ella. Las cohortes 2018-19 de §13.5 incluyen 2018, con la que se ajustaron los desplazamientos; la fila de 2019 sola es la fuera de muestra. No se probó ninguna variante por programa ni por vía de ingreso.
+- **Qué significa para la proyección de D128.** Con estos datos, aplicar un desplazamiento global a las curvas de la perspectiva anual no corregiría su sesgo de forma consistente: mejoraría un horizonte y empeoraría otro, y empeoraría la salida en cohortes recientes. La salvedad de D128 (rango sin sesgo) sigue siendo la declaración honesta, ahora con la corrección de que el «+6» a 20 semestres no era observable.
+
+### 13.7 Reproducción
+
+`python -m evaluation.recalibracion_t3` (necesita la base local `DEV_*`; unos 2 minutos con GPU; reconstruye los modelos conservados con `cargar_o_ajustar`, verifica que reproducen valid, test y posterior, y escribe `artefactos/recalibracion_t3.json`, ignorado por git, solo con agregados). Pruebas: `tests/unit/test_recalibracion_t3.py` (delta nulo reproduce las curvas, curvas válidas y monótonas con desplazamientos extremos, recuperación de un desfase conocido, verosimilitud máxima contra casos calculados a mano, tramos, mitades, bootstrap pareado, regla de selección y de adopción). No toca `modelos_conservados.py`, `artefactos/preds/*` (156 archivos, hash idéntico antes y después), `vista_*`, el exportador ni `neural_mart`.
+
+## 14. Rangos de la proyección con el error histórico (30-11-2026, D129)
+
+**Qué cambia.** El rango de «Lo que viene» y de la perspectiva anual de D128 era la variación de Bernoulli de la suma de probabilidades: supone que las probabilidades son exactas y por eso dejaba fuera el error de calibración del modelo (la documentación afirmaba lo contrario). D129 lo reemplaza por un rango que suma ese error medido en generaciones pasadas, en puntos de los estudiantes (`evaluation/error_historico.py`; método y generaciones usadas en `00_plan.md`, D129). Ningún valor esperado ni predicción guardada cambia.
+
+**Revelación: dos versiones.** La primera versión medía el error como desplazamiento en escala logit. Sus rangos fueron inservibles donde casi nadie ha tenido todavía el resultado (egresados de 2027 en toda la UCN: 37 con rango 0–2922; egreso dentro de la duración nominal: 486 con rango 9–4459), por tres causas: el desplazamiento logit explota con esperados cercanos a cero, un grupo con celdas mezcladas usaba la más ancha y los plazos sin seguimiento tomaban la mayor escala observada. Se descartó. La versión vigente (en puntos, escala por celda, celdas sumadas linealmente, plazo no observado con la escala del plazo observado más cercano) se definió DESPUÉS de ver esos resultados: es un cambio posterior a los datos, no una prueba previa, y su cobertura no se puede leer como una confirmación independiente. Las cifras de la primera versión se muestran al lado.
+
+**Cobertura antes y después, dejando una generación fuera.** Para cada generación usable se estima la escala con las demás y se comprueba si el conteo observado cae dentro del rango. «Bernoulli» es el rango de D128 sobre las mismas poblaciones. «Programas» son los de 30 estudiantes o más. En T3, cada plazo cuenta como una prueba por generación (los plazos de una misma generación se solapan, así que no son independientes). El ancho es el del rango completo, mediana de `(hi − lo) / n` en puntos.
+
+| Población | Totales: Bernoulli (antes) | primera versión (logit) | versión en puntos | Programas (n ≥ 30): Bernoulli | primera versión | en puntos | Ancho mediano, total (puntos de n) | Ancho mediano, programa (puntos de n) | Ancho / esperado (total) |
+|---|---|---|---|---|---|---|---|---|---|
+| T1 continuidad, k = 1 (6 generaciones) | 3/6 | 6/6 | 6/6 | 174/191 | 186/191 | 188/191 | 5,7 | 11,1 | 0,06 |
+| T5 eliminación, k = 2 (2 generaciones; deja 1) | 1/2 | 2/2 | 2/2 | 48/55 | 55/55 | 55/55 | 17,8 | 43,0 | 3,64 |
+| T5 eliminación, k = 4 (2 generaciones; deja 1) | 0/2 | 2/2 | 2/2 | 38/46 | 46/46 | 46/46 | 38,0 | 82,7 | 3,05 |
+| T3 egreso, k = 0 (3 generaciones; deja 2) | 6/36 | 36/36 | 36/36 | 908/1140 | 1132/1140 | 1133/1140 | 5,1 | 32,4 | 3,62 |
+| T3 salida, k = 0 (3 generaciones; deja 2) | 4/36 | 35/36 | 35/36 | 866/1140 | 1140/1140 | 1140/1140 | 32,3 | 68,0 | 1,01 |
+| T3 siguen estudiando, k = 0 (3 generaciones; deja 2) | 11/36 | 34/36 | 34/36 | 817/1140 | 1136/1140 | 1137/1140 | 38,4 | 72,8 | 0,63 |
+| T3 egreso, k = 2 (3 generaciones; deja 2) | 12/30 | 29/30 | 28/30 | 638/830 | 797/830 | 812/830 | 8,5 | 27,7 | 3,55 |
+| T3 salida, k = 2 (3 generaciones; deja 2) | 10/30 | 25/30 | 30/30 | 514/830 | 823/830 | 825/830 | 62,8 | 70,5 | 2,21 |
+| T3 siguen estudiando, k = 2 (3 generaciones; deja 2) | 7/30 | 27/30 | 30/30 | 512/830 | 822/830 | 826/830 | 51,8 | 67,9 | 0,80 |
+| T3 egreso, k = 4 (3 generaciones; deja 2) | 5/24 | 24/24 | 22/24 | 445/599 | 585/599 | 591/599 | 11,6 | 56,0 | 2,90 |
+| T3 salida, k = 4 (3 generaciones; deja 2) | 3/24 | 24/24 | 24/24 | 388/599 | 592/599 | 590/599 | 43,8 | 58,2 | 2,85 |
+| T3 siguen estudiando, k = 4 (3 generaciones; deja 2) | 7/24 | 23/24 | 23/24 | 399/599 | 596/599 | 593/599 | 40,8 | 68,7 | 0,61 |
+
+**Rangos de toda la UCN en las tres versiones.**
+
+| Cifra (toda la UCN) | Bernoulli (antes) | Primera versión (logit) | Versión en puntos |
+|---|---|---|---|
+| Continuidad | 6758 (6724–6792) | 6758 (6471–6935) | 6758 (6530–6986) |
+| Eliminación (orientativa) | 387 (362–411) | 387 (232–666) | 387 (75–698) |
+| Egreso dentro de la duración nominal | 486 (451–522) | 486 (9–4459) | 486 (0–1978) |
+| Egreso hasta nominal + 2 semestres | 2541 (2481–2602) | 2541 (110–6223) | 2541 (1308–3775) |
+| 2027: egresados | 37 (25–49) | 37 (0–2922) | 37 (0–241) |
+| 2027: salidas | 1309 (1255–1364) | 1309 (492–2825) | 1309 (163–2456) |
+| 2027: siguen estudiando | 5860 (5805–5916) | 5860 (4146–6731) | 5860 (4549–7172) |
+
+Programa 8616 (versión en puntos): continuidad 401 (346–412), eliminación 16 (0–70), egreso nominal 24 (0–213), nominal + 2 193 (31–355), 2027 egresados 2 (0–53), salidas 35 (0–145), siguen 375 (242–412).
+
+**Lectura.**
+
+- La cobertura de los totales sube de 4/10, 1/24 y 2/8 a casi todo, pero no es un 95 % demostrado: con 2 a 6 generaciones la escala es aproximada, la versión vigente se fijó después de ver resultados y, al dejar una generación fuera en T5 (2 generaciones), queda 1, con `t` de 1 grado de libertad, de modo que ahí el rango es muy ancho (eliminación de la UCN: 387, 75–698).
+- Los semiancho de toda la UCN quedan entre 1,7 y 18 puntos de `n` (continuidad 3,2; eliminación 6,6; egreso nominal 13,7; nominal + 2, 17,1; 2027 salidas 15,9; siguen 18,2). Superan 25 puntos solo cifras de una generación con plazos lejanos (por ejemplo, «siguen» de la generación 2024 en 2028, 34,5) y los programas pequeños (el 8616 en egreso nominal y nominal + 2: 25,9 y 39,4).
+- Con menos de 2 generaciones y sin respaldo se publica «sin rango validado» en lugar de inventar un rango.
+
+**Cómo se reproduce.** `python -m evaluation.error_historico` (base local `DEV_*`; reconstruye los modelos conservados con `cargar_o_ajustar` y verifica que reproducen sus predicciones; escribe `artefactos/error_historico.json`, ignorado por git, solo con agregados). Pruebas: `tests/unit/test_error_historico.py`.
+
+## Anexo D130 (02-12-2026): reglamento de pregrado 2024 y T3
+
+Regla fijada antes de mirar (D130): se estima un desplazamiento del logit con lo decidido en 2025-2 (202520) y se comprueba con lo decidido en 2026-1 (202610); se adopta solo si el Brier de la comprobación baja, el IC 95 % del bootstrap pareado por persona (1.000 remuestreos, semilla 7) de la diferencia queda entero bajo 0 y hay al menos 20 eventos en la comprobación. 2024-2 y 2025-1 son transición y no entran en ningún ajuste. «Decidido» es el semestre en que cierra la ventana de la etiqueta de la fila.
+
+| Celda | n est. | eventos est. | n comprob. | eventos comprob. | Brier antes → después | IC 95 % de la diferencia | E/O antes → después | Adoptado | Motivo |
+|---|---|---|---|---|---|---|---|---|---|
+| T3 k=0 egreso (dt_lr_adm) | 11393 | 866 | 12815 | 188 | 0,02048 → 0,04911 | [0,02698; 0,03025] | 3,42 → 7,37 | no | no_mejora |
+| T3 k=0 salida (dt_lr_adm) | 11393 | 558 | 12815 | 593 | 0,04458 → 0,04362 | [-0,00125; -0,00068] | 1,38 → 0,84 | sí | adoptado |
+| T3 k=2 egreso (nn_gru) | 8608 | 864 | 9895 | 188 | 0,02882 → 0,06717 | [0,03585; 0,04087] | 2,99 → 5,83 | no | no_mejora |
+| T3 k=2 salida (nn_gru) | 8608 | 483 | 9895 | 436 | 0,03769 → 0,03798 | [-0,00008; 0,00068] | 0,81 → 1,05 | no | no_mejora |
+| T3 k=4 egreso (nn_gru) | 6088 | 857 | 7114 | 186 | 0,04011 → 0,09080 | [0,04764; 0,05383] | 3,04 → 5,85 | no | no_mejora |
+| T3 k=4 salida (nn_gru) | 6088 | 254 | 7114 | 217 | 0,03089 → 0,03216 | [0,00103; 0,00149] | 1,38 → 1,50 | no | no_mejora |
+
+Lectura: los egresos se concentran en el 2.º semestre, así que lo medido en 202520 no se traslada a 202610 (el modelo no conoce la estación) y el ajuste de egreso empeora la comprobación en los tres `k`. Solo la salida de `k = 0` pasa la regla; en ese caso se publica el desplazamiento re-estimado con los dos semestres, y el egreso de `k = 0` queda sin ajuste.
+
+Supuesto: El mismo ajuste se aplica a todos los horizontes; se estimó con uno o dos semestres del reglamento nuevo. Resultado: 1 de 13 celdas adoptadas en total (`artefactos/ajuste_reglamento_2024.json`). Ningún modelo se reentrenó y las 156 predicciones guardadas conservan su hash.

@@ -1,0 +1,262 @@
+"use client";
+
+// «Escenarios» (DAI Simulador, DAI Quantum): contenedor con el estado de la página y todas las llamadas a la API; los Quantum* solo dibujan.
+// Recalcula al mover una palanca con 400 ms de espera; solo la última petición puede actualizar la vista (las anteriores se cancelan) y un
+// error nunca deja a la vista cifras viejas como si fueran nuevas. Solo agregados: nunca una cifra ni una lista por persona.
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+
+import { esCancelacion } from "../lib/neural";
+import type { BaseQuantum, EscenarioGuardado, FormatoExportacion, TipoAlcance, TipoPalanca } from "../lib/quantum";
+import { descargarExportacion, ErrorValidacion, quantumApi } from "../lib/quantumApi";
+import {
+  alcanceDe, aniosProyectados, codigosDelAlcance, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo, huellaCompleta,
+  palancasDelError, pasosComunes, unidadInicial, valorNumerico, type EstadoPalanca,
+} from "../lib/quantumPalancas";
+import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fallo, type FalloBase } from "../lib/quantumEjecucion";
+import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
+import { anioVigente, avisoMotorGuardado, avisoVersionGuardado, puedeModificar, repartirAvisos } from "../lib/quantumVista";
+import { getStoredUser, type AuthUser } from "../lib/session";
+import { Aviso, ErrorCarga, Esqueleto } from "./NeuralUI";
+import { QuantumEscenarios } from "./QuantumEscenarios";
+import { QuantumLineaTiempo } from "./QuantumLineaTiempo";
+import { QuantumMetodologia } from "./QuantumMetodologia";
+import { QuantumPalancas } from "./QuantumPalancas";
+import { QuantumFlujos, QuantumResultados } from "./QuantumResultados";
+
+const TX = QUANTUM_TEXTOS;
+const ESPERA_MS = 400;
+type Alcance = { tipo: TipoAlcance; valor: string };
+export function SimuladorQuantum() {
+  const [intento, setIntento] = useState(0);
+  const [inicial, setInicial] = useState<{ fase: "cargando" } | { fase: "ok"; base: BaseQuantum } | { fase: "error"; fallo: Fallo }>({ fase: "cargando" });
+  useEffect(() => {
+    const ctrl = new AbortController();
+    setInicial({ fase: "cargando" });
+    quantumApi.base("ucn", "", ctrl.signal).then((base) => setInicial({ fase: "ok", base })).catch((e: unknown) => {
+      if (!esCancelacion(e) && !ctrl.signal.aborted) setInicial({ fase: "error", fallo: falloDe(e) });
+    });
+    return () => ctrl.abort();
+  }, [intento]);
+  return (
+    <div className="space-y-5">
+      <header className="max-w-3xl">
+        <h2 className="portal-title text-2xl font-bold text-[var(--portal-fg)]">{TX.pagina.titulo}</h2>
+        <p className="mt-2 text-base leading-7 text-[var(--portal-fg)]">{TX.pagina.intro}</p>
+      </header>
+      {inicial.fase === "cargando" ? <Esqueleto filas={6} alto="h-10" /> : null}
+      {inicial.fase === "error" ? <ErrorCarga mensaje={inicial.fallo.mensaje} status={inicial.fallo.status} onReintentar={() => setIntento((n) => n + 1)} /> : null}
+      {inicial.fase === "ok" ? <Escenarios inicial={inicial.base} /> : null}
+    </div>
+  );
+}
+
+function Escenarios({ inicial }: { inicial: BaseQuantum }) {
+  const [alcance, setAlcance] = useState<Alcance>({ tipo: "ucn", valor: "" });
+  const [horizonte, setHorizonte] = useState(10);
+  const [nombre, setNombre] = useState<string>(TX.filtros.nombreInicial);
+  const [estados, setEstados] = useState<EstadoPalanca[]>(() => estadosIniciales(inicial.palancas, true));
+  const [editable, setEditable] = useState(true);
+  const [guardados, setGuardados] = useState<EscenarioGuardado[]>([]);
+  const [seleccionId, setSeleccionId] = useState("");
+  const [base, setBase] = useState<{ clave: string; datos: BaseQuantum } | null>({ clave: "ucn|", datos: inicial });
+  const [ejec, despachar] = useReducer(reducirEjecucion, "ucn|", ejecucionInicial);
+  const peticion = useRef(0);
+  const [reintento, setReintento] = useState(0);
+  const [anioLinea, setAnioLinea] = useState<number | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [falloPagina, setFalloPagina] = useState<Fallo | null>(null);
+  const [falloBase, setFalloBase] = useState<FalloBase | null>(null);
+  const [falloLista, setFalloLista] = useState<Fallo | null>(null);
+  const [reintentoBase, setReintentoBase] = useState(0);
+  const [reintentoLista, setReintentoLista] = useState(0);
+  const yaCalculo = useRef(false);
+  // Quién mira (solo para mostrar «Archivar»; el backend es quien autoriza). Se lee tras montar: en el servidor no hay sesión.
+  const [usuario, setUsuario] = useState<AuthUser | null>(null);
+  useEffect(() => setUsuario(getStoredUser()), []);
+
+  const claveAlcance = `${alcance.tipo}|${alcance.valor}`;
+  const alcanceCompleto = alcance.tipo === "ucn" || alcance.valor !== "";
+  const alcanceVista = useMemo(() => alcanceDe(alcance.tipo, alcance.valor), [alcance]);
+  const baseVigente = base?.clave === claveAlcance ? base.datos : null;
+  const anioCorte = ejec.resultado?.anios[0] ?? Math.max(...inicial.historico.filter((h) => h.matricula_activa !== null).map((h) => h.anio));
+  const anios = useMemo(() => aniosProyectados(Number.isFinite(anioCorte) ? anioCorte : null, horizonte), [anioCorte, horizonte]);
+  const guardado = guardados.find((g) => g.id === seleccionId) ?? null;
+  const semilla = guardado?.escenario.semilla;
+  const realizaciones = guardado?.escenario.realizaciones;
+  const escenario = useMemo(
+    () => construirEscenario({ nombre, alcance: alcanceVista, horizonte, estados, aniosProyectados: anios, semilla, realizaciones }),
+    [nombre, alcanceVista, horizonte, estados, anios, semilla, realizaciones],
+  );
+  // Un escenario que el formulario no puede representar siempre se calcula tal como se guardó, y no se puede sobrescribir desde el formulario.
+  const usaGuardado = guardado !== null && (!editable || huellaCalculo(escenario) === huellaCalculo(guardado.escenario));
+  const sucio = guardado !== null && editable && huellaCompleta(escenario) !== huellaCompleta(guardado.escenario);
+  const pasos = baseVigente ? pasosComunes(baseVigente.palancas.find((p) => p.tipo === "vacantes")?.pasos ?? null, codigosDelAlcance(inicial.catalogo, alcanceVista)) : null;
+
+  // Catálogo y palancas de la UCN (no cambian con el alcance); la lista de escenarios guardados.
+  const refrescarLista = useCallback(async () => { setGuardados((await quantumApi.listar()).filter((g) => !g.archivado)); }, []);
+  useEffect(() => {
+    setFalloLista(null);
+    refrescarLista().catch((e: unknown) => setFalloLista(falloDe(e)));
+  }, [refrescarLista, reintentoLista]);
+
+  // Datos históricos del alcance elegido.
+  useEffect(() => {
+    if (baseVigente || !alcanceCompleto) return;
+    const ctrl = new AbortController();
+    setFalloBase(null);
+    quantumApi.base(alcance.tipo, alcance.valor, ctrl.signal).then((datos) => setBase({ clave: claveAlcance, datos })).catch((e: unknown) => {
+      if (!esCancelacion(e) && !ctrl.signal.aborted) setFalloBase({ clave: claveAlcance, fallo: falloDe(e) });
+    });
+    return () => ctrl.abort();
+  }, [alcance, claveAlcance, baseVigente, alcanceCompleto, reintentoBase]);
+
+  // Ejecución: espera 400 ms tras el último cambio (sin espera la primera vez) y cancela la petición anterior; solo la vigente actualiza la vista.
+  useEffect(() => {
+    if (!alcanceCompleto) return;
+    const ctrl = new AbortController();
+    const id = ++peticion.current;
+    despachar({ tipo: "inicia", id });
+    const espera = window.setTimeout(() => {
+      yaCalculo.current = true;
+      const pedido = usaGuardado && guardado ? quantumApi.ejecutarGuardado(guardado.id, ctrl.signal) : quantumApi.ejecutar(escenario, ctrl.signal);
+      pedido.then((resultado) => despachar({ tipo: "ok", id, resultado, alcance: claveAlcance }))
+        .catch((error: unknown) => despachar({ tipo: "falla", id, error, alcance: claveAlcance }));
+    }, yaCalculo.current ? ESPERA_MS : 0);
+    return () => { window.clearTimeout(espera); ctrl.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [huellaCalculo(escenario), usaGuardado, guardado?.id, reintento]);
+
+  const falloBaseActual = falloBaseVisible(falloBase, claveAlcance, alcanceCompleto, baseVigente !== null);
+  const resultado = alcanceCompleto && ejec.alcance === claveAlcance ? ejec.resultado : null;
+  const anio = resultado ? anioVigente(resultado.anios, anioLinea) : null;
+  const cargando = ejec.fase === "cargando";
+
+  // Errores 422 junto a la palanca; el que no es de una palanca va como mensaje general.
+  const errores = useMemo(() => {
+    const vacio = { porTipo: {} as Partial<Record<TipoPalanca, string>>, general: null as string | null };
+    const f = ejec.fallo;
+    if (!f || f.status !== 422) return vacio;
+    const activas = estados.filter((e) => valorNumerico(e.valor) !== 0).map((e) => e.tipo);
+    const tipos = palancasDelError(f.campo ?? "", f.mensaje, activas);
+    return tipos.length === 0 ? { ...vacio, general: f.mensaje } : { ...vacio, porTipo: Object.fromEntries(tipos.map((t) => [t, f.mensaje])) };
+  }, [ejec.fallo, estados]);
+
+  /** Cualquier cambio del escenario deja obsoleto el aviso de la última acción (p. ej. «Escenario guardado.») y el error de la página. */
+  const editado = () => { setMensaje(null); setFalloPagina(null); };
+  const cargarGuardado = (g: EscenarioGuardado) => {
+    editado();
+    const { estados: e, exacto } = desdeEscenario(g.escenario, inicial.palancas);
+    setAlcance({ tipo: g.escenario.alcance_vista.tipo, valor: g.escenario.alcance_vista.valores[0] ?? "" });
+    setHorizonte(g.escenario.horizonte_anios);
+    setNombre(g.escenario.nombre);
+    setEstados(e);
+    setEditable(exacto);
+    setSeleccionId(g.id);
+  };
+  const seleccionar = (id: string) => {
+    const g = guardados.find((x) => x.id === id);
+    if (g) cargarGuardado(g);
+    else { editado(); setSeleccionId(""); setEditable(true); }
+  };
+  const cambiarPalanca = (tipo: TipoPalanca, parche: Partial<Omit<EstadoPalanca, "tipo">>) => {
+    editado();
+    setEstados((es) => es.map((e) => (e.tipo === tipo ? { ...e, ...parche } : e)));
+  };
+  const cambiarAlcance = (a: Alcance) => {
+    editado();
+    setAlcance(a);
+    const grupal = esGrupal(alcanceDe(a.tipo, a.valor));
+    const dMatricula = inicial.palancas.find((d) => d.tipo === "matricula_nueva");
+    setEstados((es) => es.map((e) => {
+      if (e.tipo === "vacantes") return { ...e, valor: "0" };   // los tramos de vacantes dependen del alcance
+      // Sin valor puesto, la matrícula nueva toma la unidad por defecto del alcance (% en un grupo).
+      if (e.tipo === "matricula_nueva" && dMatricula && valorNumerico(e.valor) === 0) return { ...e, unidad: unidadInicial(dMatricula, grupal) };
+      return e;
+    }));
+  };
+
+  /** Acción con la API que muestra su resultado o su error en la página (403, 404 y 503 incluidos). */
+  const accion = async (hacer: () => Promise<string>, ejecuta = false) => {
+    setOcupado(true);
+    setMensaje(null);
+    setFalloPagina(null);
+    try {
+      setMensaje({ ok: true, texto: await hacer() });
+    } catch (e) {
+      if (e instanceof ErrorValidacion) setMensaje({ ok: false, texto: e.message });
+      else setFalloPagina(falloDe(e, ejecuta));
+    } finally {
+      setOcupado(false);
+    }
+  };
+  const guardar = () => accion(async () => {
+    const g = guardado ? await quantumApi.actualizar(guardado.id, escenario) : await quantumApi.guardar(escenario);
+    await refrescarLista();
+    setSeleccionId(g.id);
+    return guardado ? TX.filtros.actualizado : TX.filtros.guardado;
+  });
+  const duplicar = () => accion(async () => {
+    const copia = await quantumApi.duplicar(guardado!.id);
+    const lista = (await quantumApi.listar()).filter((g) => !g.archivado);
+    setGuardados(lista);
+    const g = lista.find((x) => x.id === copia.id) ?? copia;
+    cargarGuardado(g);
+    return TX.filtros.duplicado;
+  });
+  const archivar = () => {
+    if (!guardado || !window.confirm(TX.filtros.confirmarArchivar.replace("{nombre}", guardado.nombre))) return;
+    void accion(async () => {
+      await quantumApi.archivar(guardado.id);
+      await refrescarLista();
+      editado();
+      setSeleccionId("");
+      setEditable(true);
+      return TX.filtros.archivado;
+    });
+  };
+  const exportar = (f: FormatoExportacion) => accion(async () => { await descargarExportacion(guardado!.id, f); return TX.filtros.descargado; }, true);
+
+  const avisos = resultado ? repartirAvisos(resultado) : null;
+  // Editar un escenario guardado con una versión anterior: la vista previa usa la vigente, pero al guardar conserva la suya (PUT).
+  const avisoVersion = avisoVersionGuardado(guardado, inicial.version_datos, usaGuardado);
+  // El escenario guardado conserva su versión del motor, pero se calcula con la vigente: sus cifras pueden diferir de las que tenía al guardarlo.
+  const avisoMotor = avisoMotorGuardado(guardado, resultado);
+  return (
+    <div className="space-y-5">
+      <QuantumEscenarios
+        catalogo={inicial.catalogo} alcance={alcance} onAlcance={cambiarAlcance} horizonte={horizonte} horizontes={inicial.horizontes} onHorizonte={(h) => { editado(); setHorizonte(h); }}
+        nombre={nombre} onNombre={(n) => { editado(); setNombre(n); }} guardados={guardados} seleccionId={seleccionId} onSeleccion={seleccionar} sucio={sucio} ocupado={ocupado}
+        onGuardar={guardar} onDuplicar={duplicar} onExportar={exportar} puedeArchivar={guardado !== null && puedeModificar(guardado, usuario)} onArchivar={archivar}
+      />
+      {mensaje ? <p role={mensaje.ok ? "status" : "alert"} className={`text-sm font-medium ${mensaje.ok ? "text-[var(--ucn-azul-claro)]" : "text-ucn-tierra-clara"}`}>{mensaje.texto}</p> : null}
+      {falloPagina ? <ErrorCarga mensaje={falloPagina.mensaje} status={falloPagina.status} titulo={falloPagina.titulo ?? undefined} /> : null}
+      {falloLista ? <ErrorCarga mensaje={falloLista.mensaje} status={falloLista.status} onReintentar={() => setReintentoLista((n) => n + 1)} /> : null}
+      {avisoVersion ? <Aviso tono="tierra">{avisoVersion}</Aviso> : null}
+      {avisoMotor ? <Aviso tono="tierra">{avisoMotor}</Aviso> : null}
+      {!editable ? <Aviso tono="tierra">{TX.filtros.noEditable}</Aviso> : null}
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
+        <QuantumPalancas
+          descriptores={inicial.palancas} estados={estados} onCambio={cambiarPalanca} anios={anios} pasosVacantes={pasos} errores={errores}
+          saturadas={avisos?.saturadas ?? []} deshabilitado={!editable} descriptoresAlcance={baseVigente?.palancas ?? null} grupal={esGrupal(alcanceVista)}
+        />
+        <div className="min-w-0">
+          {alcance.tipo !== "ucn" && alcance.valor === "" ? <Aviso>{TX.filtros.elegir}</Aviso> : null}
+          {ejec.fase === "error" && ejec.fallo ? (
+            ejec.fallo.status === 422
+              ? <Aviso tono="tierra" titulo={TX.pagina.sinResultado}>{TX.pagina.corrijaPalancas}</Aviso>
+              : <ErrorCarga mensaje={ejec.fallo.mensaje} status={ejec.fallo.status} titulo={ejec.fallo.titulo ?? undefined} onReintentar={() => setReintento((n) => n + 1)} />
+          ) : falloBaseActual ? <ErrorCarga mensaje={falloBaseActual.mensaje} status={falloBaseActual.status} onReintentar={() => setReintentoBase((n) => n + 1)} />
+          : resultado && baseVigente ? <QuantumResultados base={baseVigente} r={resultado} cargando={cargando} /> : <Esqueleto filas={8} alto="h-10" />}
+        </div>
+      </div>
+      {resultado && anio !== null && ejec.fase !== "error" ? (
+        <>
+          <QuantumFlujos r={resultado} anio={anio} cargando={cargando} />
+          <QuantumLineaTiempo anios={resultado.anios} anio={anio} onAnio={setAnioLinea} />
+        </>
+      ) : null}
+      <QuantumMetodologia r={ejec.fase === "error" ? null : resultado} />
+    </div>
+  );
+}

@@ -13,6 +13,7 @@
 
 import type { ReactNode } from "react";
 import { PALETA } from "@/lib/paleta";
+import { RellenoAnimado } from "./RellenoAnimado";
 
 export const CARD = "boveda-placa-card p-4 sm:p-5";
 // `w-full` + `min-w-0` es lo que evita que un <select> se desborde de su celda.
@@ -176,7 +177,7 @@ export function BarraConfianza({ valor }: { valor: number }) {
       }
     >
       <span className="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-white/[0.06]">
-        <span className="block h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
+        <RellenoAnimado ancho={pct} className="block h-full rounded-full" style={{ background: color }} />
       </span>
       <span className="text-xs tabular-nums" style={{ color }}>
         {pct}%
@@ -279,17 +280,18 @@ export function BarraSentimiento({
       {partes.map((p) => {
         const ancho = (100 * p.n) / total;
         return (
-          <div
+          <RellenoAnimado
             key={p.label}
+            ancho={ancho}
             className="flex items-center justify-center"
-            style={{ width: `${ancho}%`, background: p.color }}
+            style={{ background: p.color }}
           >
             {alta && ancho >= ANCHO_MINIMO_ETIQUETA ? (
               <span className="text-xs font-bold tabular-nums" style={{ color: PALETA.panel }}>
                 {Math.round(ancho)}%
               </span>
             ) : null}
-          </div>
+          </RellenoAnimado>
         );
       })}
     </div>

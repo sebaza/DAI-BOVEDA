@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Mapping, Tuple
 
 UCN = "Toda la UCN"
 BLOQUES = ("continuidad", "eliminacion", "egreso", "umbral")
-META = ("version", "corte", "filtros", "programas", "modelos", "poblaciones", "sin_proyeccion")
+META = ("version", "corte", "filtros", "programas", "modelos", "poblaciones", "sin_proyeccion", "error_historico", "ajuste_reglamento")
 
 
 def filas(doc: Mapping[str, Any]) -> List[Tuple[str, str, str]]:

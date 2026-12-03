@@ -20,7 +20,7 @@ def test_causal_groups_follow_p117_and_unknown_codes_fall_in_otras():
     assert [VH.grupo_causal(c) for c in ("0D", "2D", "5I")] == ["no_inscribe"] * 3
     assert [VH.grupo_causal(c) for c in ("0A", "2C")] == ["avance"] * 2
     assert [VH.grupo_causal(c) for c in ("84", "5Z")] == ["egresado"] * 2
-    assert [VH.grupo_causal(c) for c in ("0E", "0Z", "5D", "29", "xx", None, float("nan"))] == ["varias", "otras", "avance", "varias", "otras", "otras", "otras"]
+    assert [VH.grupo_causal(c) for c in ("0E", "0Z", "5D", "29", "xx", None, float("nan"))] == ["varias", "otras", "cuarta", "varias", "otras", "otras", "otras"]
     assert VH.grupo_causal("00") == "apto"                                       # not an elimination: ``sin_apto`` drops it where the states are read
 
 

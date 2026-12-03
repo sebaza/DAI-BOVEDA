@@ -325,7 +325,7 @@ export const PROPOSITO_PESTANA = {
   },
   proyeccion: {
     proposito: "Muestra, en cantidades de estudiantes actuales, quiénes están cerca de la eliminación por reprobaciones, cuántos se espera que continúen, cuántos podrían ser eliminados y cuántos podrían egresar.",
-    leer: "Las proyecciones (continuidad, eliminación y egreso) son un rango («entre … y …») con su fecha de corte, no un número exacto; el bloque del umbral es un conteo de hoy, no una proyección. Cada total indica de cuántos estudiantes sale, y los grupos de menos de 10 llevan la marca «pocos casos»; nunca se señala a un estudiante.",
+    leer: "Las proyecciones (continuidad, eliminación y egreso) son un rango («entre … y …») con su fecha de corte, no un número exacto: el rango incluye el error que el modelo tuvo en generaciones pasadas, y como son pocas es aproximado (no una garantía exacta del 95 %); el bloque del umbral es un conteo de hoy, no una proyección. Cada total indica de cuántos estudiantes sale, y los grupos de menos de 10 llevan la marca «pocos casos»; nunca se señala a un estudiante.",
   },
   modelos: {
     proposito: "Muestra qué tan bien pueden los modelos anticipar seis situaciones de la trayectoria de los estudiantes de pregrado y si ya sirven para apoyar decisiones.",
@@ -562,9 +562,18 @@ export const MODELO_TEXTOS = {
 // ---------------------------------------------------------------------------
 // Pestaña «Histórico»: texto de cada bloque (los números salen siempre de los datos, nunca de aquí)
 // ---------------------------------------------------------------------------
-/** Shown next to every yearly academic-elimination figure from 2024 on (P75): the count is incomplete, not a real drop. */
-const AVISO_REGISTRO_ELIMINACION =
-  "Cifra incompleta: desde el 2.º semestre de 2024 casi no se registran eliminaciones académicas, aunque los cierres administrativos siguen en su nivel habitual. La DAI lo está verificando en Banner; la cifra real probablemente es mayor.";
+/** Shown next to every yearly academic-elimination figure from 2024 on: the drop is the change of rules of the 2024 regulation (Decreto 64/2024), not a missing record. */
+export const REGLAMENTO_2024_TEXTOS = {
+  transicion:
+    "Desde junio de 2024 rige un nuevo reglamento de pregrado (Decreto 64/2024). Entre 2024-2 y 2025-1 casi no se registraron eliminaciones académicas mientras se aplicaba el cambio; la cifra no es comparable con años anteriores.",
+  nuevo:
+    "Desde 2025-2 las eliminaciones siguen el reglamento de 2024, que da hasta una cuarta oportunidad y una alerta previa. Son menos que antes por el cambio de reglas, no por falta de registro.",
+  umbralLetraC: "Incluye la letra c del Art. 46: reprobar una asignatura en cuarta oportunidad.",
+  umbralAlerta: "{n} están en alerta académica (Art. 45) por lo ocurrido en 2026-1; esta cifra se superpone con las anteriores.",
+  ajuste: "Algunas estimaciones se ajustaron al reglamento nuevo con lo observado en 2025-2 y comprobado en 2026-1.",
+  /** Title of the badge next to the expected eliminations of a generation (the model learned the old rules). */
+  orientativoTitulo: "El modelo aprendió con las reglas anteriores al reglamento de 2024, que cambió las causales de eliminación.",
+} as const;
 
 export const HISTORICO_TEXTOS = {
   leyenda: "Cada cifra indica de cuántos estudiantes sale; los grupos de menos de 10 llevan la marca «pocos casos».",
@@ -609,8 +618,7 @@ export const HISTORICO_TEXTOS = {
     tituloRevision: "Lo que el modelo anticipa: eliminación en el 2.º año de la carrera",
     definicionRevision:
       "De quienes terminaron su 2.º semestre, cuántos fueron eliminados en los dos semestres siguientes; el año es el del primer semestre de ese período y el modelo solo se evalúa en los años de prueba ({prueba}). Es una revisión del modelo, no una cifra de la generación reciente: usa otras generaciones y no entra en el resumen.",
-    avisoRegistro:
-      "Desde 2024 el sistema registra menos estados «Eliminado» y la DAI lo está revisando: parte de la baja reciente puede ser de registro y no de lo que pasó con los estudiantes.",
+    avisoRegistro: `${REGLAMENTO_2024_TEXTOS.transicion} ${REGLAMENTO_2024_TEXTOS.nuevo}`,
   },
   alcance: {
     titulo: "Si se hubiera usado el modelo para elegir a quién apoyar",
@@ -794,7 +802,6 @@ export const HISTORICO_TEXTOS = {
       resumenSinMatricula: "En {anio} tuvieron su primera eliminación académica {x} personas. Este documento no trae la matrícula del año, así que no hay porcentaje.",
       fuenteBanner: "Matriculados según Banner en cualquier semestre regular del año, más las personas eliminadas.",
       fuenteOtra: "Fuente de los matriculados: {fuente}.",
-      avisoRegistro: AVISO_REGISTRO_ELIMINACION,
       causalesTitulo: "Causas de las eliminaciones académicas de {anio}",
       causalesSuman: "Las causas suman {suma}, igual al total de eliminados de {anio}.",
       causalesTotal: "Total de {anio}",
@@ -852,7 +859,6 @@ export const HISTORICO_TEXTOS = {
       sinOficial: "Sin cifra oficial",
       soloUcn: "La cifra oficial existe solo para toda la UCN.",
       reglamento: "reglamento nuevo",
-      registro: AVISO_REGISTRO_ELIMINACION,
     },
     /** Cuadre con la cifra oficial: la línea de SIES, la de Neural y la diferencia con cada causa y su signo. */
     cuadre: {
@@ -964,13 +970,18 @@ export const PROYECCION_TEXTOS = {
   noDisponible: "Aún no hay una proyección publicada.",
   cohorteOtra: "Otras cohortes",
   rangoEtiqueta: "entre {lo} y {hi}",
+  sinRango: "sin rango validado",
+  respaldo: "Rango según el error de {n} generaciones pasadas; aproximado.",
+  respaldo1: "Rango según el error de {n} generación pasada; aproximado.",
+  extrapolado: "El plazo supera lo que se alcanzó a observar: se usó el error del plazo observado más cercano.",
   esperadoEtiqueta: "central {esperado}",
   sinCifra: "no disponible",
   sinProyeccion: "{n} estudiantes actuales no entran en ninguna de las poblaciones proyectadas con estos modelos, así que no están en los bloques de continuidad, eliminación y egreso.",
   notas: [
     "Son cifras de grupos, con el número de estudiantes de que salen; un grupo de menos de 10 lleva la marca «pocos casos». No hay listas ni datos por estudiante.",
     "Cada proyección es un rango, no un número exacto, y indica la fecha de corte de los datos: no se usa nada posterior al cierre de ese período.",
-    "La eliminación proyectada es orientativa: el reglamento de 2025 (Art. 46) cambió las reglas y los modelos se construyeron con años anteriores; además, desde el 2.º semestre 2024 las eliminaciones se registran con atraso.",
+    "El rango incluye el error que el mismo modelo tuvo en generaciones pasadas (dos a seis, según la cifra) además de la variación al azar; como son pocas generaciones, es aproximado y no una garantía exacta del 95 %. Los programas suman la variación entre programas. Donde ninguna generación pasada lo respalda, se dice «sin rango validado».",
+    "La eliminación proyectada es orientativa: el reglamento de pregrado de 2024 (Decreto 64/2024, Art. 46) cambió las reglas de eliminación y los modelos se construyeron con años anteriores.",
   ],
   /** A quiénes cuenta cada bloque (sale de las generaciones y los cortes que trae el propio bloque). */
   quien: {
@@ -989,7 +1000,7 @@ export const PROYECCION_TEXTOS = {
   umbral: {
     titulo: "¿Quiénes están cerca de la eliminación por reprobaciones?",
     definicion:
-      "Se aplica a todos los estudiantes actuales el reglamento vigente desde el 2.º semestre 2025 (Art. 46): una persona llega al umbral con 6 reprobaciones de ramos en segunda oportunidad a lo largo de la carrera, o con 2 ramos distintos reprobados en tercera oportunidad. Cada estudiante se cuenta en una sola categoría, según la que tenga más cerca: «en el umbral», «a 1» o «a 2» reprobaciones de llegar. Es un conteo de lo que ya ocurrió, no una proyección.",
+      "Se aplica a todos los estudiantes actuales el reglamento de pregrado de 2024, vigente en las eliminaciones desde el 2.º semestre 2025 (Art. 46): una persona llega al umbral con 6 reprobaciones de ramos en segunda oportunidad a lo largo de la carrera, con 2 ramos distintos reprobados en tercera oportunidad o con la reprobación de cualquier ramo en cuarta oportunidad. Cada estudiante se cuenta en una sola categoría, según la que tenga más cerca: «en el umbral», «a 1» o «a 2» reprobaciones de llegar. Es un conteo de lo que ya ocurrió, no una proyección.",
     comoUsar: "Dónde poner tutorías este semestre.",
     clave: "estudiantes actuales ya están en el umbral",
     categorias: { en_umbral: "En el umbral", a_1: "A 1 reprobación", a_2: "A 2 reprobaciones" },
@@ -1009,7 +1020,7 @@ export const PROYECCION_TEXTOS = {
   continuidad: {
     titulo: "¿Cuántos seguirán estudiando en 2027?",
     definicion:
-      "Con datos hasta 2026-1, se estima cuántos de los estudiantes actuales seguirán en la carrera en 2027. Para la generación 2026 el modelo de continuidad mira un año después de su corte (matriculados en el 1.er semestre de 2027). Para las generaciones 2025 y 2024 se usa el modelo de tiempo hasta el egreso: siguen en 2027 quienes, al terminar 2026, ni egresaron ni salieron. El modelo da una probabilidad a cada estudiante; aquí solo se suman para el grupo, y el rango muestra cuánto puede variar esa suma.",
+      "Con datos hasta 2026-1, se estima cuántos de los estudiantes actuales seguirán en la carrera en 2027. Para la generación 2026 el modelo de continuidad mira un año después de su corte (matriculados en el 1.er semestre de 2027). Para las generaciones 2025 y 2024 se usa el modelo de tiempo hasta el egreso: siguen en 2027 quienes, al terminar 2026, ni egresaron ni salieron. El modelo da una probabilidad a cada estudiante; aquí solo se suman para el grupo, y el rango incluye cuánto se equivocó el modelo en generaciones pasadas, no solo la variación al azar de esa suma.",
     comoUsar: "Si la continuidad esperada de un grupo es baja, el apoyo del primer año conviene fortalecerlo ahí.",
     clave: "de los estudiantes proyectados se espera que siga en 2027",
     ejeX: "% del grupo",
@@ -1028,7 +1039,7 @@ export const PROYECCION_TEXTOS = {
     observadoTexto: "eliminaciones ya registradas en {periodo}",
     observadoSeparado: "Se muestra aparte: no se suma a lo esperado.",
     aviso:
-      "Cifra orientativa. El modelo no conoció el reglamento vigente desde el 2.º semestre 2025 (Art. 46), que cambió las causales de eliminación, y desde el 2.º semestre 2024 las eliminaciones se registran con atraso (subregistro). Por eso lo esperado puede quedar lejos de lo que ocurra.",
+      "Cifra orientativa. El modelo aprendió con las reglas anteriores al reglamento de pregrado de 2024 (Art. 46), que cambió las causales de eliminación y da hasta una cuarta oportunidad. Por eso lo esperado puede quedar lejos de lo que ocurra.",
     avisoTitulo: "Cómo leer esta cifra",
     ejeX: "% del grupo",
   },
@@ -1148,14 +1159,14 @@ export const GENERACION_TEXTOS = {
   continuidadSinHorizonte: "un año después de su corte",
   eliminacion: "Se espera que sean eliminados {rango} de {n} estudiantes vigentes hoy, {ventana} (valor más probable: {esperado}).",
   eliminacionYaOcurrio: "Parte de ese período ya ocurrió.",
-  notaEliminacion: "Las eliminaciones recientes se registran con atraso y el modelo no conoció el reglamento vigente desde el 2.º semestre 2025; por eso lo observado y lo esperado pueden diferir mucho. Lo observado cuenta desde el ingreso y lo esperado solo una ventana de dos semestres.",
+  notaEliminacion: "El modelo aprendió con las reglas anteriores al reglamento de pregrado de 2024 y las eliminaciones cambiaron desde el 2.º semestre 2025; por eso lo observado y lo esperado pueden diferir mucho. Lo observado cuenta desde el ingreso y lo esperado solo una ventana de dos semestres.",
   eliminacionVentana: "entre {desde} y {hasta}",
   eliminacionVentanaCorte: "en los dos semestres siguientes al corte de {corte}",
   egreso: "{hito}: se espera que egresen {rango} de {n} estudiantes vigentes hoy, contando desde el corte hasta {plazo} (valor más probable: {esperado}).",
   hitos: { nominal: "Dentro de la duración oficial de la carrera", nominal_mas_2: "Dentro de la duración oficial más 2 semestres (incluye a los anteriores)" },
   notaDefinicion:
     "Las cifras de esta sección cuentan dónde quedó cada ingreso al cierre del seguimiento (egresó, cambió de carrera, dejó la UCN, fue eliminado). La tabla «Resultados por generación» de más abajo cuenta titulaciones por plazo (duración del plan, con 1 y con 2 años más) y la continuidad tras el 1.er año; son definiciones distintas, así que sus cifras pueden no coincidir. La reprobación del primer año cuenta inscripciones de ramos (no estudiantes) de los dos primeros semestres regulares.",
-  notaProyeccion: "Lo que se espera viene del modelo y es un rango, no un número exacto. Una generación sin proyección muestra solo lo que pasó. Se calcula solo sobre estudiantes de la generación que siguen matriculados hoy; por eso sus totales son menores que los ingresos. Una generación puede tener dos grupos con fechas de corte distintas (por ejemplo, quienes ingresaron en el 2.º semestre).",
+  notaProyeccion: "Lo que se espera viene del modelo y es un rango, no un número exacto; incluye el error del modelo en generaciones pasadas y es aproximado, porque son pocas. Una generación sin proyección muestra solo lo que pasó. Se calcula solo sobre estudiantes de la generación que siguen matriculados hoy; por eso sus totales son menores que los ingresos. Una generación puede tener dos grupos con fechas de corte distintas (por ejemplo, quienes ingresaron en el 2.º semestre).",
   notaCifras: "Estas cifras cuentan a todos los ingresos de la generación; la tabla «Resultados por generación» cuenta titulaciones por plazo sobre otra base y puede no coincidir.",
   todasTitulo: "Todas las generaciones",
   todasDescripcion: "Una fila por generación de ingreso, de la más reciente a la más antigua.",
@@ -1221,6 +1232,7 @@ export const PASO_ESPERA_TEXTOS = {
   } as Record<string, string>,
   diferencia: "{nombre}{esperado}, {cmp}: {valor} frente a {habitual}",
   similaresClausula: "similar a lo habitual: {filas}",
+  indistintoClausula: "no se distingue de lo habitual: {filas}",
   sinReferenciaClausula: "sin referencia de lo habitual: {filas}",
   sufijoEsperado: " (esperado)",
   notaEgresoHito: "Lo ya egresado cuenta a cualquier plazo; lo esperado suma a quienes se proyecta que egresen hasta ese plazo.",
@@ -1231,7 +1243,8 @@ export const PASO_ESPERA_TEXTOS = {
   sinHabitual: "Todavía no hay una referencia de lo habitual: hacen falta al menos 3 generaciones cerradas del programa con la cifra.",
   comparacionMarco: "Frente a lo habitual del programa (mediana de {k} generaciones cerradas; «similar» es una diferencia de hasta {umbral} puntos porcentuales): {partes}.",
   comparacion: { mas: "más que lo habitual", menos: "menos que lo habitual" },
-  notaEsperado: "Lo esperado viene del modelo, es un rango y se refiere a los estudiantes que siguen vigentes en esta generación.",
+  notaEsperado: "Lo esperado viene del modelo, es un rango aproximado (incluye el error del modelo en generaciones pasadas) y se refiere a los estudiantes que siguen vigentes en esta generación.",
+  sinRango: "sin rango validado",
   sinProyeccion: "Esta generación no tiene proyección del modelo, así que solo se muestra lo ya ocurrido.",
   familias: { mat: "Matemática", fis: "Física", qui: "Química" },
   tipos: { profesional: "Formación profesional", basicas: "Ciencias básicas", general: "Formación general", otras: "Otras disciplinas" } as Record<"profesional" | "basicas" | "general" | "otras", string>,
@@ -1294,13 +1307,14 @@ export const PASO_ESPERA_TEXTOS = {
 export const PERSPECTIVA_TEXTOS = {
   titulo: "Qué pasaría con los estudiantes que siguen",
   intro: "De los {n} estudiantes de la generación {cohorte} que siguen en la carrera al cierre de {corte}, se estima cuántos habrán egresado, habrán salido o seguirán estudiando al terminar cada año.",
-  aclaracion: "Es una estimación del modelo de tiempo hasta el egreso, no una decisión sobre ninguna persona. «Salidas» incluye las eliminaciones y cualquier otro retiro: el modelo no los separa. En generaciones pasadas con seguimiento completo el modelo acertó el orden de magnitud, pero tendió a sobrestimar el egreso (hasta unos 6 puntos porcentuales a largo plazo) y a subestimar las salidas (2 a 4 puntos); el rango no incluye ese sesgo.",
+  aclaracion: "Es una estimación del modelo de tiempo hasta el egreso, no una decisión sobre ninguna persona. «Salidas» incluye las eliminaciones y cualquier otro retiro: el modelo no los separa. En las generaciones pasadas de 2018 a 2020, hasta donde llega su seguimiento, el error típico de cada cifra va de casi 0 a unos 15 puntos porcentuales según el plazo, y fue mayor en la generación 2020, en la que el modelo estimó por debajo las salidas (unos 4 puntos en promedio) y, en menor medida, el egreso (cerca de 1 punto). El rango de cada cifra incluye el error que el modelo tuvo en esas generaciones pasadas (tres como máximo), además de la variación al azar; por eso es ancho y aproximado, no una garantía exacta del 95 %. Donde el plazo supera el seguimiento observado se usa el error del plazo observado más cercano.",
   primerAnio: "El primer año es una proyección: el 2.º semestre de 2026 está en curso y sus datos no se leen.",
   hasta: "El modelo llega hasta {anio} para esta generación; más allá no se proyecta.",
   grupos: { egresados: "Egresados", salidas: "Salidas", siguen: "Siguen estudiando" },
   columnas: { anio: "Al cierre de", egresados: "Egresados", salidas: "Salidas", siguen: "Siguen estudiando", total: "Estudiantes" },
   verTabla: "Ver las cifras de cada año",
   rango: "entre {lo} y {hi}",
+  sinRango: "sin rango validado",
   ejeY: "Parte de la generación",
   descripcion: "Parte de los estudiantes actuales de la generación que se espera que hayan egresado, hayan salido o sigan estudiando, al cierre de cada año.",
   aria: "Barras apiladas por año: egresados, salidas y estudiantes que siguen.",

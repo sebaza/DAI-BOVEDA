@@ -13,8 +13,10 @@
 // Por eso el rótulo de método dice "promedio del período" y los sliders del
 // tablero no viven acá.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { listaCambio } from "../lib/movimiento";
 import { useSolicitudVigente } from "../lib/solicitud";
+import { useMovimiento } from "../lib/useMovimiento";
 
 import type {
   AnomaliaItem,
@@ -398,6 +400,16 @@ function SemanasAnomalas({
   vidaMedia: number;
   cfg?: AnomaliasConfig;
 }) {
+  // Las filas entran escalonadas cuando el filtro cambia la lista (se comparan los ids, no cada render).
+  const mov = useMovimiento<HTMLTableSectionElement>();
+  const idsPrevios = useRef<string[] | null>(null);
+  const ids = items.slice(0, 12).map((a) => `${a.fecha}|${a.fecha_fin ?? ""}|${a.nivel}|${a.dimension ?? ""}`);
+  const firma = ids.join("\n");
+  useLayoutEffect(() => {
+    const actuales = firma ? firma.split("\n") : [];
+    if (listaCambio(idsPrevios.current, actuales)) mov.escalonar(mov.raiz.current ? (Array.from(mov.raiz.current.children) as HTMLElement[]) : null);
+    idsPrevios.current = actuales;
+  }, [firma, mov]);
   return (
     <div className={CARD}>
       <TituloBloque
@@ -434,7 +446,7 @@ function SemanasAnomalas({
                 <th className="py-1">Menciones críticas</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody ref={mov.raiz}>
               {items.slice(0, 12).map((a, i) => (
                 <tr key={i} className="border-t border-white/5 text-slate-400">
                   <td className="py-1.5 pr-4 whitespace-nowrap">

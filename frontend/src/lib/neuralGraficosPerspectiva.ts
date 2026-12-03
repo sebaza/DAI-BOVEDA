@@ -25,7 +25,7 @@ export function opcionPerspectiva(filas: readonly FilaPerspectiva[], ancho: numb
         if (!f) return "";
         return [
           `<strong>Al cierre de ${esc(f.anio)}</strong>`,
-          ...GRUPOS.map((g) => `${esc(NOMBRES_PERSPECTIVA[g])}: ${ent(f[g].esperados)} (${pc(f[g].parte)}), entre ${ent(f[g].lo)} y ${ent(f[g].hi)}`),
+          ...GRUPOS.map((g) => `${esc(NOMBRES_PERSPECTIVA[g])}: ${ent(f[g].esperados)} (${pc(f[g].parte)}), ${f[g].lo == null || f[g].hi == null ? "sin rango validado" : `entre ${ent(f[g].lo)} y ${ent(f[g].hi)}`}`),
           `Estudiantes actuales de la generación: ${ent(f.n)}`,
         ].join("<br/>");
       },

@@ -7,6 +7,7 @@ import { UMBRAL_SIMILAR, geometriaFila, resumenGeneracion, textoAunNo, textoEspe
 import { PASO_ESPERA_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
 import { COLOR_ESPERADO, COLOR_HABITUAL, COLOR_PASO } from "../lib/neuralGraficosPasoEspera";
 import { PALETA } from "../lib/paleta";
+import { RellenoAnimado } from "./RellenoAnimado";
 import { LeyendaPocosCasos, MarcoGrafico, PocosCasos, entero, pct, type DatosGrafico } from "./NeuralUI";
 
 const FOCO = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]";
@@ -52,11 +53,11 @@ function FilaPasoEspera({ f, pocos }: { f: FilaPaso; pocos: boolean }) {
         </span>
       </div>
       <div className="relative mt-2 h-3 rounded-sm bg-[var(--boveda-linea)]" aria-hidden>
-        {g.barra != null ? <span className="absolute left-0 top-0 block h-full rounded-sm" style={{ width: `${g.barra}%`, minWidth: 2, background: COLOR_PASO }} /> : null}
+        {g.barra != null ? <RellenoAnimado ancho={g.barra} className="absolute left-0 top-0 block h-full rounded-sm" style={{ minWidth: 2, background: COLOR_PASO }} /> : null}
         {g.rango ? (
-          <span className="absolute -top-[3px] block h-[18px] rounded-sm" style={{ left: `${g.rango.desde}%`, width: `${g.rango.ancho}%`, minWidth: 3, background: COLOR_ESPERADO, opacity: 0.55, border: `1px solid ${COLOR_ESPERADO}` }} />
+          <RellenoAnimado izq={g.rango.desde} ancho={g.rango.ancho} className="absolute -top-[3px] block h-[18px] rounded-sm" style={{ minWidth: 3, background: COLOR_ESPERADO, opacity: 0.55, border: `1px solid ${COLOR_ESPERADO}` }} />
         ) : null}
-        {g.punto != null ? <span className="absolute top-1/2 block h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${g.punto}%`, background: COLOR_ESPERADO, border: `2px solid ${PALETA.panel}` }} /> : null}
+        {g.punto != null ? <RellenoAnimado izq={g.punto} className="absolute top-1/2 block h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ background: COLOR_ESPERADO, border: `2px solid ${PALETA.panel}` }} /> : null}
         {g.habitual != null ? <span className="absolute -top-1 block h-5 w-[3px] rounded-sm" style={{ left: `calc(${g.habitual}% - 1px)`, background: COLOR_HABITUAL }} /> : null}
       </div>
       <p className="mt-1 text-xs text-[var(--portal-muted)]">
@@ -77,7 +78,7 @@ export function PasoSeEspera({ fila, filas, motivoSinProyeccion }: { fila: HistG
     filas: filas.map((f) => [
       f.etiqueta, f.baseTexto, f.aunNo ? "—" : f.base,
       f.aunNo ? textoAunNo(f.aunNo.faltan) : f.observado == null ? "—" : `${pct(f.observado, 1)}${f.observadoN == null ? "" : ` (${entero(f.observadoN)})`}`,
-      f.esperado ? `${pct(f.esperado.lo, 1)} a ${pct(f.esperado.hi, 1)}` : "—", f.esperado ? pct(f.esperado.punto, 1) : "—", f.habitual == null ? TX.sinHabitualCelda : `${pct(f.habitual, 1)}${f.habitualSemestres == null ? "" : llenar(TX.habitualCeldaPunto, { sem: String(f.habitualSemestres) })}`,
+      f.esperado ? (f.esperado.lo == null || f.esperado.hi == null ? TX.sinRango : `${pct(f.esperado.lo, 1)} a ${pct(f.esperado.hi, 1)}`) : "—", f.esperado ? pct(f.esperado.punto, 1) : "—", f.habitual == null ? TX.sinHabitualCelda : `${pct(f.habitual, 1)}${f.habitualSemestres == null ? "" : llenar(TX.habitualCeldaPunto, { sem: String(f.habitualSemestres) })}`,
     ]),
   };
   const aria = `${TX.graficoAria} ${filas.map((f) => [f.etiqueta, f.aunNo ? textoAunNo(f.aunNo.faltan) : null, f.observado != null ? pct(f.observado, 1) : null, textoEsperado(f), f.habitual != null ? `habitual ${pct(f.habitual, 1)}` : null].filter(Boolean).join(", ")).join("; ")}.`;
@@ -145,7 +146,7 @@ export function PanelTiposRamo({ tipos, departamentos, pocosCohorte, parcial }: 
               {t.pct != null ? (
                 <>
                   <div className="relative mt-1 h-3 rounded-sm bg-[var(--boveda-linea)]" title={`${t.nombre}: ${pct(t.pct, 1)}`}>
-                    <span className="absolute left-0 top-0 block h-full rounded-sm" style={{ width: `${Math.max(0, Math.min(1, t.pct)) * 100}%`, minWidth: 2, background: COLOR_PASO }} />
+                    <RellenoAnimado ancho={Math.max(0, Math.min(1, t.pct)) * 100} className="absolute left-0 top-0 block h-full rounded-sm" style={{ minWidth: 2, background: COLOR_PASO }} />
                     {t.habitual != null ? <span aria-hidden className="absolute -top-1 block h-5 w-[3px] rounded-sm" style={{ left: `calc(${Math.max(0, Math.min(1, t.habitual)) * 100}% - 1px)`, background: COLOR_HABITUAL }} /> : null}
                   </div>
                   <p className="mt-1 text-xs text-[var(--portal-muted)]">

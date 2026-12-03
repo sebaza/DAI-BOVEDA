@@ -1538,3 +1538,16 @@ CatBoost + beneficios + variables nuevas queda por debajo del conservado en vali
 2. **Por qué es esperable.** En `k` = 1 solo hay un semestre: el semestre previo, los deltas y buena parte de la carga no existen o repiten el acumulado. En `k` = 2 el conjunto académico ya incluye la tasa y el promedio del último semestre. Las reprobaciones en 2.ª y 3.ª oportunidad (14 % y 0,3 % de las filas de `k` = 2) y los retiros `P`/`A` son poco frecuentes antes del corte `k` ≤ 2; podrían pesar más en `k` = 4 (29 % con reprobación en 2.ª oportunidad, 5,5 % en la 3.ª), que no es la configuración oficial.
 3. **Límites.** (i) La unidad de los créditos sigue sin confirmar (P126), por lo que `creditos_esperados` y `avance_malla` comparten esa incertidumbre. (ii) Las fechas de `P`/`A` ausentes se imputan en el núcleo (P44); aquí se tratan como desconocidas para los días, no para los conteos. (iii) Los retiros de ramos (`RENUNCIADA`) solo existen desde 2025 (P12, P53); antes, la carga solo ve intentos evaluados o con resultado. (iv) `oportunidad` = 0 (4 filas desde 2015) se trata como primera oportunidad. (v) El snapshot no es bit a bit determinista en `promedio_evaluado` y `promedio_ult_semestre` (el orden de lectura de la base cambia el último decimal de la suma); no afecta a ninguna decisión.
 4. **Reproducción.** `python -m pipelines.migrate` (030), `python -m pipelines.snapshots.t1` (el hash de datos de los `k` oficiales no cambia: `28ac6287…cff75`), `python -m evaluation.run_nuevas_t1` (salidas agregadas en `artefactos/resultados_t1_nuevas.json` y predicciones en `artefactos/preds/t1_nuevas_*.npz`, fuera del repositorio). Pruebas: `tests/unit/test_features_t1_nuevas.py`, `tests/unit/test_run_nuevas_t1.py`.
+
+## Anexo D130 (02-12-2026): reglamento de pregrado 2024 y T1
+
+Regla fijada antes de mirar (D130): se estima un desplazamiento del logit con lo decidido en 2025-2 (202520) y se comprueba con lo decidido en 2026-1 (202610); se adopta solo si el Brier de la comprobación baja, el IC 95 % del bootstrap pareado por persona (1.000 remuestreos, semilla 7) de la diferencia queda entero bajo 0 y hay al menos 20 eventos en la comprobación. 2024-2 y 2025-1 son transición y no entran en ningún ajuste. «Decidido» es el semestre en que cierra la ventana de la etiqueta de la fila.
+
+| Celda | n est. | eventos est. | n comprob. | eventos comprob. | Brier antes → después | IC 95 % de la diferencia | E/O antes → después | Adoptado | Motivo |
+|---|---|---|---|---|---|---|---|---|---|
+| T1 k=1 (cb_ben_pit) | 50 | 2 | 2710 | 112 | 0,03572 → 0,03637 | [-0,00059; 0,00192] | 1,01 → 0,47 | no | no_mejora |
+| T1 k=2 (lr_acad) | 2529 | 270 | 48 | 1 | 0,06183 → 0,03635 | [-0,04548; -0,00878] | 5,28 → 2,64 | no | pocos_eventos |
+
+Lectura: en `k = 1` la estimación tiene solo 50 estudiantes (2 sin continuar) porque la ventana de 2025-2 casi no tiene cohortes con ese corte; en `k = 2` la comprobación tiene 1 evento. Ninguna celda de T1 se adopta.
+
+Supuesto: El mismo ajuste se aplica a todos los horizontes; se estimó con uno o dos semestres del reglamento nuevo. Resultado: 1 de 13 celdas adoptadas en total (`artefactos/ajuste_reglamento_2024.json`). Ningún modelo se reentrenó y las 156 predicciones guardadas conservan su hash.

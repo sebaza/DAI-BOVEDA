@@ -12,6 +12,14 @@ const TRAZOS: Record<string, ReactNode> = {
       <path d="M6.8 21.2 11.2 15.8M15.3 15 18 17.3M21.6 17.2 25.4 9" />
     </>
   ),
+  // DAI Simulador: a balance of two bars (more or fewer places) around a pivot.
+  simulador: (
+    <>
+      <path d="M16 5v21M10 26h12" />
+      <path d="M6 10h20" />
+      <path d="M6 10l-3 7h6l-3-7ZM26 10l-3 7h6l-3-7Z" />
+    </>
+  ),
   // Termómetro Institucional: a thermometer with a few scale ticks.
   percepcion: (
     <>

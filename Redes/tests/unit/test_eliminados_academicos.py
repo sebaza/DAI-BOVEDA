@@ -18,7 +18,7 @@ def _h(filas):
 
 
 def test_los_grupos_academicos_y_administrativos_no_se_cruzan_y_otras_no_es_ninguno():
-    assert VH.GRUPOS_ACADEMICOS == ("tercera", "segunda", "avance", "varias")
+    assert VH.GRUPOS_ACADEMICOS == ("cuarta", "tercera", "segunda", "avance", "varias")
     assert VH.GRUPOS_ADMINISTRATIVOS == ("no_inscribe", "egresado")
     assert set(VH.GRUPOS_ACADEMICOS) | set(VH.GRUPOS_ADMINISTRATIVOS) | {"otras"} == set(VH.GRUPOS_CAUSAL)
     assert not set(VH.GRUPOS_ACADEMICOS) & set(VH.GRUPOS_ADMINISTRATIVOS)
@@ -110,7 +110,7 @@ def test_causales_del_numerador_son_solo_academicas_y_suman_el_total():
             ("e", "P1", "202310", "84"), ("f", "P1", "202310", "46-C")])
     f = _bloque(h, _mat([(2023, "10", "m", "P1")]))[0]
     assert [c["grupo"] for c in f["causales"]] == list(VH.GRUPOS_ACADEMICOS)
-    assert [c["n"] for c in f["causales"]] == [1, 1, 1, 0] and sum(c["n"] for c in f["causales"]) == f["eliminados"] == 3
+    assert [c["n"] for c in f["causales"]] == [0, 1, 1, 1, 0] and sum(c["n"] for c in f["causales"]) == f["eliminados"] == 3
 
 
 def test_administrativos_y_otras_van_aparte_y_nunca_suman_a_la_tasa():
@@ -226,7 +226,7 @@ def test_causal_combinada_es_academica_en_varias_y_apto_no_es_eliminacion():
     h = VH.sin_apto(h)
     assert sorted(h["persona_key"]) == ["a", "b", "c"]                              # "Apto" is dropped where the states are read
     f = _bloque(h, _mat([(2023, "10", "m", "P1")]))[0]
-    assert f["eliminados"] == 3 and {c["grupo"]: c["n"] for c in f["causales"]} == {"tercera": 0, "segunda": 0, "avance": 1, "varias": 2}
+    assert f["eliminados"] == 3 and {c["grupo"]: c["n"] for c in f["causales"]} == {"cuarta": 0, "tercera": 0, "segunda": 0, "avance": 1, "varias": 2}
 
 
 def test_ultimo_e_academico_es_eliminado_y_el_administrativo_es_dejo_ucn():

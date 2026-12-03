@@ -9,7 +9,7 @@ import type { HistCuadre, HistEliminados, HistGeneraciones, HistSiguieron, HistT
 import { etiquetaGeneracion, filasTrayectoriaGeneraciones, notaObservacionGeneracion, partesGeneraciones } from "../lib/neuralGeneraciones";
 import { opcionGeneracionesApiladas } from "../lib/neuralGraficosPasoEspera";
 import { lineasAparteAnio, pasosPuenteModelo, resumenAnio, SECCIONES, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
-import { registroEliminacionIncompleto } from "../lib/neuralAnioParcial";
+import { textoCambioReglamento } from "../lib/neuralReglamento";
 import { HISTORICO_TEXTOS as TX, PASO_ESPERA_TEXTOS as TXG, llenar, periodoLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
 import { BarraEmbudo } from "./NeuralHistoricoPortada";
@@ -194,7 +194,7 @@ export function ResumenAnio({ e, esUcn }: { e: HistEliminados | null | undefined
               ? llenar(x.resumen, { anio: String(fila.anio), x: entero(fila.eliminados), m: entero(fila.matriculados), pct: pct(fila.pct ?? (fila.matriculados > 0 ? fila.eliminados / fila.matriculados : null), 1) })
               : llenar(x.resumenSinMatricula, { anio: String(fila.anio), x: entero(fila.eliminados) })}
           </p>
-          {registroEliminacionIncompleto(fila.anio) ? <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">{x.avisoRegistro}</p> : null}
+          {textoCambioReglamento(fila.anio) ? <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">{textoCambioReglamento(fila.anio)}</p> : null}
           {lineasAparteAnio(fila).map((l) => <p key={l} className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{l}</p>)}
           {fila.matriculados != null ? (
             <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">

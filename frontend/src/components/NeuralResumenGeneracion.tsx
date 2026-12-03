@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 
 import type { HistGeneracionFila, HistGeneracionResultado, HistTiempo, HistoricoVista, ProyCohorte, ProyCohorteEgreso, ProyeccionVista } from "../lib/neural";
 import { departamentosPorTipo, filasPaso, motivoSinProyeccion, parcialPrimerAnio, ramosPorTipo } from "../lib/neuralCohortes";
-import { GENERACION_TEXTOS as TX, PASO_ESPERA_TEXTOS as TXP, SEMAFORO, llenar, nivelTarea, periodoLegible, plazoEgresoLegible } from "../lib/neuralLenguaSimple";
+import { GENERACION_TEXTOS as TX, PASO_ESPERA_TEXTOS as TXP, REGLAMENTO_2024_TEXTOS, SEMAFORO, llenar, nivelTarea, periodoLegible, plazoEgresoLegible } from "../lib/neuralLenguaSimple";
 import { ORDEN_PARTES } from "../lib/neuralGeneraciones";
 import { colorParteGeneracion } from "../lib/paletaHistorico";
 import { rangoTexto } from "./NeuralLoQueViene";
@@ -204,7 +204,7 @@ function UnaGeneracion({ fila, todas, tiempo, proy, anios, corte }: {
               : c.corte ? llenar(TX.eliminacionVentanaCorte, { corte: periodoLegible(c.corte) }) : TX.eliminacionVentanaSinCorte,
           })}{" "}
           {c.horizonte_desde && corteDatos && c.horizonte_desde <= corteDatos ? <>{TX.eliminacionYaOcurrio}{" "}</> : null}
-          <Insignia tono="aviso" titulo="El modelo no conoció el reglamento vigente desde el 2.º semestre 2025 y las eliminaciones recientes se registran con atraso.">{TX.orientativo}</Insignia>
+          <Insignia tono="aviso" titulo={REGLAMENTO_2024_TEXTOS.orientativoTitulo}>{TX.orientativo}</Insignia>
         </Item>
       ))),
     },

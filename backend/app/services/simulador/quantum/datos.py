@@ -1,0 +1,193 @@
+"""Versioned loading of DAI Quantum: reads one immutable version of ``quantum_tasas`` (mart of Redes, migration 042) into the engine inputs.
+
+Read-only SQL with the table name unqualified on purpose (the connection URL sets ``search_path``), like ``repository.py``. The document shape is the
+one written by ``Redes/evaluation/quantum_documento.py``: rows ``meta``, ``backtest`` and one per program.
+"""
+from __future__ import annotations
+
+import json
+import threading
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Mapping, Sequence, TypeVar
+
+import numpy as np
+from sqlalchemy import text
+
+from app.services.simulador.quantum.motor import DatosMotor
+
+META = "meta"
+BACKTEST = "backtest"
+HISTORICO_DESDE = 2022  # the source is left-truncated: UCN gap vs SIES is -58.7 % in 2016 ... -5.6 % in 2022; earlier years are not served
+MAX_VERSIONES = 4
+
+T = TypeVar("T")
+
+
+class VersionNoEncontrada(LookupError):
+    """The requested ``version_datos`` has no ``meta`` row (or the table holds no version at all)."""
+
+
+class CacheVersiones:
+    """Small thread-safe LRU keyed by hashable keys (never by a connection)."""
+
+    def __init__(self, maxsize: int = MAX_VERSIONES):
+        self.maxsize = maxsize
+        self._datos: "OrderedDict[Any, Any]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    def obtener(self, clave: Any, fabricar: Callable[[], T]) -> T:
+        with self._lock:
+            if clave in self._datos:
+                self._datos.move_to_end(clave)
+                return self._datos[clave]
+        valor = fabricar()  # outside the lock: a slow load must not block other keys; a duplicate load is harmless (immutable result)
+        with self._lock:
+            self._datos[clave] = valor
+            self._datos.move_to_end(clave)
+            while len(self._datos) > self.maxsize:
+                self._datos.popitem(last=False)
+        return valor
+
+    def buscar(self, clave: Any) -> Any:
+        """The cached value (marked as recently used) or ``None``."""
+        with self._lock:
+            if clave not in self._datos:
+                return None
+            self._datos.move_to_end(clave)
+            return self._datos[clave]
+
+    def poner(self, clave: Any, valor: Any) -> None:
+        with self._lock:
+            self._datos[clave] = valor
+            self._datos.move_to_end(clave)
+            while len(self._datos) > self.maxsize:
+                self._datos.popitem(last=False)
+
+    def limpiar(self) -> None:
+        with self._lock:
+            self._datos.clear()
+
+
+@dataclass(frozen=True, eq=False)
+class Paquete:
+    """One loaded data version. ``motor`` and ``ingresos_base`` (one entry per program of ``motor.programas``) are the engine inputs;
+    ``serie`` / ``oficial`` hold the history served by the API (years >= ``historico_desde``); ``serie_completa`` keeps every stored year and is
+    used only by the backtest baselines; ``interrupcion[cod]`` is the share of the stock on interruption."""
+
+    meta: dict
+    motor: DatosMotor
+    catalogo: List[dict]
+    ingresos_base: np.ndarray
+    serie: Dict[str, List[dict]]
+    oficial: Dict[str, List[dict]]
+    interrupcion: Dict[str, float]
+    backtest: dict
+    historico_desde: int = HISTORICO_DESDE
+    serie_completa: Dict[str, List[dict]] = field(default_factory=dict)
+
+
+# ------------------------------------------------------------------------------------------------------ engine inputs
+def armar_motor(programas: Sequence[Mapping[str, Any]], corte: str) -> DatosMotor:
+    """``DatosMotor`` from program entries ``{cod_programa, facultad, sede, duracion_nominal_sem, tasas, stock_inicial, destinos, titulacion}``
+    (the shape of the document programs and of the backtest origin programs). Every entry needs ``tasas``; callers drop the others.
+
+    * ``J`` = largest ``j_max``; rows past a program's own ``j_max`` repeat its tail row.
+    * ``stock_inicial`` counts people who COMPLETED slot ``j``: they are at risk in slot ``j + 1`` (zero-based index ``j``); slots past ``J`` go to the tail.
+    * ``destinos``: columns in program order; ``fuera_alcance`` and codes not loaded go to the last column; rows are normalized, an empty row
+      goes entirely to the last column.
+    * ``rezago`` is padded to the longest lag distribution (at least 1); ``prop_titulo`` is ``proporcion_enlazada`` (0 when missing).
+    """
+    entradas = list(programas)
+    p = len(entradas)
+    if p == 0:
+        raise ValueError("at least one program with rates is needed")
+    codigos = tuple(str(e["cod_programa"]) for e in entradas)
+    columna = {c: i for i, c in enumerate(codigos)}
+    j_max = [max(1, int(e["tasas"]["j_max"])) for e in entradas]
+    j = max(j_max)
+    alfa = np.zeros((p, j, 5))
+    for i, e in enumerate(entradas):
+        filas = np.asarray(e["tasas"]["alfa"], dtype=float).reshape(-1, 5)[: j_max[i]]
+        alfa[i, : len(filas)] = filas
+        alfa[i, len(filas):] = filas[-1]
+    stock = np.zeros((p, j))
+    for i, e in enumerate(entradas):
+        for fila in e.get("stock_inicial") or []:
+            stock[i, min(max(int(fila["j"]), 0), j - 1)] += float(fila["n"])
+    destinos = np.zeros((p, p + 1))
+    for i, e in enumerate(entradas):
+        for dest, cuota in (e.get("destinos") or {}).items():
+            destinos[i, columna.get(str(dest), p)] += float(cuota)
+    total = destinos.sum(1, keepdims=True)
+    fuera = np.zeros(p + 1)
+    fuera[-1] = 1.0
+    destinos = np.where(total > 0, destinos / np.where(total > 0, total, 1.0), fuera)
+    lag = [list((e.get("titulacion") or {}).get("rezago_sem") or []) for e in entradas]
+    rezago = np.zeros((p, max(1, max(len(x) for x in lag))))
+    for i, x in enumerate(lag):
+        rezago[i, : len(x)] = x
+    prop = np.array([float((e.get("titulacion") or {}).get("proporcion_enlazada") or 0.0) for e in entradas])
+    return DatosMotor(
+        programas=codigos, facultad=tuple(str(e.get("facultad") or "") for e in entradas),
+        sede=tuple(str(e.get("sede") or "") for e in entradas),
+        duracion_nominal=np.array([float(e.get("duracion_nominal_sem") or 0.0) for e in entradas]),
+        alfa=alfa, stock=stock, destinos=destinos, rezago=rezago, prop_titulo=np.clip(prop, 0.0, 1.0), corte=str(corte))
+
+
+# ------------------------------------------------------------------------------------------------------ SQL
+def _json(valor: Any) -> Any:
+    return json.loads(valor) if isinstance(valor, (str, bytes)) else valor
+
+
+def version_vigente(conn) -> str:
+    """``version_datos`` of the ``meta`` row with the latest ``creado``; ``VersionNoEncontrada`` when the table has none."""
+    filas = conn.execute(text("SELECT version_datos FROM quantum_tasas WHERE cod_programa = :meta ORDER BY creado DESC, version_datos DESC LIMIT 1"),
+                         {"meta": META}).mappings().all()
+    if not filas:
+        raise VersionNoEncontrada("no hay versiones de datos de Quantum")
+    return str(filas[0]["version_datos"])
+
+
+def _anios_desde(filas: Sequence[dict], desde: int) -> List[dict]:
+    return [r for r in filas if int(r["anio"]) >= desde]
+
+
+def _paquete(filas: Sequence[Mapping[str, Any]], version: str) -> Paquete:
+    meta = next((_json(f["contenido"]) for f in filas if f["cod_programa"] == META), None)
+    if not isinstance(meta, dict):
+        raise VersionNoEncontrada(f"la versión {version!r} no existe")
+    bt = next((_json(f["contenido"]) for f in filas if f["cod_programa"] == BACKTEST), None)
+    docs = sorted((_json(f["contenido"]) for f in filas if f["cod_programa"] not in (META, BACKTEST)), key=lambda d: str(d["cod_programa"]))
+    docs = [d for d in docs if isinstance(d, dict)]
+    modelables = [d for d in docs if d.get("tasas")]
+    motor = armar_motor(modelables, str(meta.get("corte", "202610")))
+    catalogo = [{"cod_programa": str(d["cod_programa"]), "nombre": d.get("nombre"), "facultad": d.get("facultad"), "sede": d.get("sede"),
+                 "duracion_nominal_sem": d.get("duracion_nominal_sem"), "fuente": d["tasas"].get("fuente")} for d in modelables]
+    return Paquete(
+        meta=meta, motor=motor, catalogo=catalogo,
+        ingresos_base=np.array([float(d.get("ingresos_base") or 0) for d in modelables]),
+        serie={str(d["cod_programa"]): _anios_desde(d.get("serie") or [], HISTORICO_DESDE) for d in docs},
+        oficial={str(d["cod_programa"]): _anios_desde(d.get("oficial") or [], HISTORICO_DESDE) for d in docs},
+        interrupcion={str(d["cod_programa"]): float(d["interrupcion_pct"]) for d in docs if d.get("interrupcion_pct") is not None},
+        backtest=bt if isinstance(bt, dict) else {"origenes": []}, historico_desde=HISTORICO_DESDE,
+        serie_completa={str(d["cod_programa"]): list(d.get("serie") or []) for d in docs})
+
+
+_CACHE = CacheVersiones(MAX_VERSIONES)
+
+
+def cargar(conn, version: str) -> Paquete:
+    """The ``Paquete`` of ``version`` (cached per version, ``maxsize = 4``; the connection is not part of the key).
+    ``VersionNoEncontrada`` for an unknown version."""
+    def leer() -> Paquete:
+        filas = conn.execute(text("SELECT cod_programa, facultad, contenido FROM quantum_tasas WHERE version_datos = :v ORDER BY cod_programa"),
+                             {"v": version}).mappings().all()
+        if not filas:
+            raise VersionNoEncontrada(f"la versión {version!r} no existe")
+        return _paquete(filas, version)
+
+    return _CACHE.obtener(str(version), leer)
+
+
+cargar.cache_clear = _CACHE.limpiar  # type: ignore[attr-defined]

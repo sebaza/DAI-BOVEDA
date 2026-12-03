@@ -42,7 +42,8 @@ export function clasificar(valor: number, habitual: number | null): Comparacion 
 }
 
 export type IdFila = "t1" | "t1_espera" | "t2" | "t3_horizonte" | "t3_hasta" | "t3_nominal" | "t3_mas2" | "t4" | "t5" | "t5_espera";
-export interface RangoEsperado { lo: number; hi: number; punto: number }
+/** `lo` y `hi` son `null` cuando algún grupo proyectado no tiene un rango validado: queda solo el punto. */
+export interface RangoEsperado { lo: number | null; hi: number | null; punto: number }
 
 /** Una fila del gráfico, todo en proporción de su base (0 a 1). */
 export interface FilaPaso {
@@ -108,11 +109,15 @@ const cerradas = (filas: readonly HistGeneracionFila[], elegida: number) => fila
 const delaGen = <T extends { cohorte: number | string }>(xs: readonly T[] | null | undefined, c: number): T[] => (xs ?? []).filter((x) => String(x.cohorte) === String(c));
 
 /** Suma los grupos proyectados de una generación (cada corte es un grupo distinto de personas) sobre la base de sus ingresos. */
-function sumarRango(grupos: readonly { esperados: number; lo: number; hi: number }[], yaOcurrido: number, base: number): { rango: RangoEsperado; n: number } | null {
+function sumarRango(grupos: readonly { esperados: number; lo: number | null; hi: number | null }[], yaOcurrido: number, base: number): { rango: RangoEsperado; n: number } | null {
   if (grupos.length === 0 || base <= 0) return null;
-  const s = (k: "esperados" | "lo" | "hi") => grupos.reduce((a, g) => a + g[k], 0);
+  const s = (k: "esperados" | "lo" | "hi") => grupos.reduce((a, g) => a + (g[k] as number), 0);
+  const conRango = grupos.every((g) => g.lo != null && g.hi != null);
   return {
-    rango: { lo: redondear(acotar((yaOcurrido + s("lo")) / base)), hi: redondear(acotar((yaOcurrido + s("hi")) / base)), punto: redondear(acotar((yaOcurrido + s("esperados")) / base)) },
+    rango: {
+      lo: conRango ? redondear(acotar((yaOcurrido + s("lo")) / base)) : null, hi: conRango ? redondear(acotar((yaOcurrido + s("hi")) / base)) : null,
+      punto: redondear(acotar((yaOcurrido + s("esperados")) / base)),
+    },
     n: yaOcurrido + s("esperados"),
   };
 }
@@ -218,6 +223,9 @@ export function filasPaso(fila: HistGeneracionFila, todas: readonly HistGeneraci
   return filas.filter((f) => f.observado != null || f.esperado != null || f.aunNo != null);
 }
 
+/** Una fila proyectada solo es «más» o «menos» que lo habitual si lo habitual queda FUERA de su rango; dentro (o sin rango) no se distingue. */
+type ComparacionFila = Comparacion | "indistinto";
+
 /** Una fila se compara con lo habitual por lo esperado (si lo hay y es comparable) o por lo observado cuando ya es la cifra final. */
 function valorComparable(f: FilaPaso): { valor: number; esperado: boolean } | null {
   if (f.esperado && f.esperadoComparable) return { valor: f.esperado.punto, esperado: true };
@@ -241,6 +249,7 @@ const minuscula = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
 export function textoEsperado(f: FilaPaso): string | null {
   if (!f.esperado) return null;
   const e = (v: number) => Math.round(v * 100).toLocaleString("es-CL");
+  if (f.esperado.lo == null || f.esperado.hi == null) return `${e(f.esperado.punto)} % (${TX.sinRango})`;
   return `${e(f.esperado.punto)} % (${e(f.esperado.lo)}–${e(f.esperado.hi)})`;
 }
 
@@ -249,7 +258,7 @@ export function geometriaFila(f: FilaPaso): { barra: number | null; rango: { des
   const p = (v: number) => Math.max(0, Math.min(1, v)) * 100;
   return {
     barra: f.observado == null ? null : p(f.observado),
-    rango: f.esperado ? { desde: p(f.esperado.lo), ancho: Math.max(0.8, p(f.esperado.hi) - p(f.esperado.lo)) } : null,
+    rango: f.esperado && f.esperado.lo != null && f.esperado.hi != null ? { desde: p(f.esperado.lo), ancho: Math.max(0.8, p(f.esperado.hi) - p(f.esperado.lo)) } : null,
     punto: f.esperado ? p(f.esperado.punto) : null,
     habitual: f.habitual == null ? null : p(f.habitual),
   };
@@ -261,12 +270,13 @@ export function geometriaFila(f: FilaPaso): { barra: number | null; rango: { des
 export function resumenGeneracion(f: HistGeneracionFila, filas: readonly FilaPaso[]): string[] {
   const comparadas = filas.flatMap((x) => {
     const v = valorComparable(x);
-    const c = v && x.habitual != null ? clasificar(v.valor, x.habitual) : null;
+    let c: ComparacionFila | null = v && x.habitual != null ? clasificar(v.valor, x.habitual) : null;
+    if (c && v?.esperado && x.esperado && x.habitual != null && (x.esperado.lo == null || x.esperado.hi == null || (x.esperado.lo <= x.habitual && x.habitual <= x.esperado.hi))) c = "indistinto";
     return v && c && x.habitual != null ? [{ cmp: c, id: x.id, nombre: x.corto ?? TX.corto[x.id], valor: v.valor, habitual: x.habitual, esperado: v.esperado }] : [];
   });
   const sinProyeccion = f.estado === "en_curso" && !filas.some((x) => x.esperado);
   if (comparadas.length === 0) return [TX.sinHabitual, ...(sinProyeccion ? [TX.sinProyeccion] : [])];
-  const dif = comparadas.filter((x) => x.cmp !== "similar").sort((a, b) => Math.abs(b.valor - b.habitual) - Math.abs(a.valor - a.habitual)).slice(0, 2);
+  const dif = comparadas.filter((x) => x.cmp !== "similar" && x.cmp !== "indistinto").sort((a, b) => Math.abs(b.valor - b.habitual) - Math.abs(a.valor - a.habitual)).slice(0, 2);
   const frase = (x: (typeof dif)[number]) => {
     const cmp = TX.comparacion[x.cmp as "mas" | "menos"];
     const plazo = x.esperado ? TX.esperadoPlazo[x.id] : undefined;
@@ -278,8 +288,10 @@ export function resumenGeneracion(f: HistGeneracionFila, filas: readonly FilaPas
   if (dif.length > 0) frases.push(`${dif.map(frase).join("; ")}.`);
   const nombre = (x: { nombre: string; esperado: boolean }) => minuscula(x.nombre) + (x.esperado ? TX.sufijoEsperado : "");
   const similares = comparadas.filter((x) => x.cmp === "similar").map(nombre);
+  const indistintas = comparadas.filter((x) => x.cmp === "indistinto").map(nombre);
   const sinRef = filas.filter((x) => x.habitual == null && valorComparable(x) != null).map((x) => minuscula(x.corto ?? TX.corto[x.id]));
-  const clausulas = [...(similares.length ? [llenar(TX.similaresClausula, { filas: similares.join(", ") })] : []), ...(sinRef.length ? [llenar(TX.sinReferenciaClausula, { filas: sinRef.join(", ") })] : [])];
+  const clausulas = [...(similares.length ? [llenar(TX.similaresClausula, { filas: similares.join(", ") })] : []),
+    ...(indistintas.length ? [llenar(TX.indistintoClausula, { filas: indistintas.join(", ") })] : []), ...(sinRef.length ? [llenar(TX.sinReferenciaClausula, { filas: sinRef.join(", ") })] : [])];
   if (clausulas.length) {
     const t = clausulas.join("; ");
     frases.push(`${t.charAt(0).toUpperCase()}${t.slice(1)}.`);   // its own sentence: starts with a capital

@@ -1,0 +1,122 @@
+// Tests of the chart options of DAI Quantum (pure functions: data -> option).
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import type { Banda, FilaCohorte, Flujo, PuntoHistorico, Serie } from "../quantum";
+import { NODOS_SANKEY, opcionCohortes, opcionMatricula, opcionSankey } from "../quantumGraficos";
+
+const banda = (e: number, d = 10): Banda => ({ esperado: e, p5: e - d, p50: e, p95: e + d, extrapolado: false });
+const bandas = (xs: number[]) => xs.map((x) => banda(x));
+const serie = (xs: number[]): Serie => ({
+  matricula_activa: bandas(xs), ingresos: bandas(xs.map(() => 0)), traslados_entrantes: bandas(xs.map(() => 0)), egresos: bandas(xs.map(() => 0)),
+  titulados: null, cambio_programa: bandas(xs.map(() => 0)), eliminacion: bandas(xs.map(() => 0)), dejo_ucn: bandas(xs.map(() => 0)),
+});
+const hist = (anio: number, m: number): PuntoHistorico => ({
+  anio, matricula_activa: m, ingresos: null, traslados_entrantes: null, egresos: null, titulados: null, cambio_programa: null, eliminacion: null, dejo_ucn: null,
+});
+
+type S = { name?: string; type: string; stack?: string; data: unknown[]; lineStyle?: { type?: string; color?: string; opacity?: number }; areaStyle?: { opacity?: number } };
+
+describe("opcionMatricula", () => {
+  const h = [hist(2023, 900), hist(2024, 950)];
+  it("draws the official (SIES) figure as points on the history years only", () => {
+    const o = opcionMatricula(h, serie([950, 960, 970]), serie([950, 1000, 1100]), [2024, 2025, 2026], [{ anio: 2023, matricula_oficial: 1000, programas: 2 }]) as { series: S[] };
+    const oficial = o.series.find((s) => s.name === "Cifra oficial (SIES)") as S;
+    assert.deepEqual(oficial.data, [1000, null, null, null]);
+  });
+  const op = opcionMatricula(h, serie([950, 960, 970]), serie([950, 1000, 1100]), [2024, 2025, 2026]) as { series: S[]; xAxis: { data: string[] } };
+  const por = (n: string) => op.series.find((s) => s.name === n) as S;
+
+  it("spans history and projected years on one axis", () => {
+    assert.deepEqual(op.xAxis.data, ["2023", "2024", "2025", "2026"]);
+  });
+  it("draws history solid, base dashed, scenario with a band", () => {
+    const historico = por("Histórico");
+    assert.equal(historico.lineStyle?.type ?? "solid", "solid");
+    assert.deepEqual(historico.data, [900, 950, null, null]);
+    assert.equal(por("Base").lineStyle?.type, "dashed");
+    assert.deepEqual(por("Base").data, [null, 950, 960, 970]);
+    assert.deepEqual(por("Escenario").data, [null, 950, 1000, 1100]);
+    assert.notEqual(por("Escenario").lineStyle?.type, "dashed");
+  });
+  it("draws the 5-95 band as two stacked areas (invisible floor + visible width)", () => {
+    const suelo = op.series.find((s) => s.name === "Banda 5–95 % (suelo)") as S;
+    const ancho = op.series.find((s) => s.name === "Banda 5–95 %") as S;
+    assert.equal(suelo.stack, ancho.stack);
+    assert.equal(suelo.type, "line");
+    assert.deepEqual(suelo.data, [null, 940, 990, 1090]);
+    assert.deepEqual(ancho.data, [null, 20, 20, 20]);
+    assert.ok((ancho.areaStyle?.opacity ?? 0) > 0);
+    assert.equal(suelo.areaStyle?.opacity, 0);
+  });
+});
+
+const cerca = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+
+type Op = { series: { type: string; data: { name: string }[]; links: { source: string; target: string; value: number }[] }[] };
+
+describe("opcionSankey", () => {
+  // previo + entradas − salidas = siguen (880 + 340 − 220 = 1000), como lo sirve el backend.
+  const flujo: Flujo = { anio: 2027, previo: 880, ingresos: 300, traslados_entrantes: 40, egresos: 120, cambio_programa: 30, eliminacion: 50, dejo_ucn: 20, siguen: 1000 };
+  const op = opcionSankey(flujo) as Op;
+  const { links, data } = op.series[0];
+  const valor = (s: string, t: string) => links.find((l) => l.source === s && l.target === t)?.value;
+
+  it("is a sankey series", () => assert.equal(op.series[0].type, "sankey"));
+  it("every link is a served Flujo field, through a hub node", () => {
+    const names = new Set(data.map((n) => n.name));
+    for (const l of links) { assert.ok(names.has(l.source) && names.has(l.target)); assert.ok(l.source === "matricula" || l.target === "matricula", "link must touch the hub"); }
+    assert.equal(links.length, 8);
+    assert.equal(valor("previo", "matricula"), flujo.previo);
+    assert.equal(valor("ingresos", "matricula"), flujo.ingresos);
+    assert.equal(valor("traslados", "matricula"), flujo.traslados_entrantes);
+    assert.equal(valor("matricula", "egresos"), flujo.egresos);
+    assert.equal(valor("matricula", "cambio_programa"), flujo.cambio_programa);
+    assert.equal(valor("matricula", "eliminacion"), flujo.eliminacion);
+    assert.equal(valor("matricula", "dejo_ucn"), flujo.dejo_ucn);
+    assert.equal(valor("matricula", "siguen"), flujo.siguen);
+  });
+  it("sankey nodes conserve: hub inflow equals hub outflow", () => {
+    const entra = links.filter((l) => l.target === "matricula").reduce((s, l) => s + l.value, 0);
+    const sale = links.filter((l) => l.source === "matricula").reduce((s, l) => s + l.value, 0);
+    cerca(entra, sale);
+  });
+  it("skips zero-valued links", () => {
+    const o = opcionSankey({ ...flujo, traslados_entrantes: 0, dejo_ucn: 0 }) as Op;
+    assert.ok(o.series[0].links.every((l) => l.value > 0));
+  });
+  it("labels the prior stock as served, not estimated", () => {
+    const nodo = (op.series[0].data as unknown as { name: string; label: { formatter: string } }[]).find((n) => n.name === "previo");
+    assert.equal(nodo?.label.formatter, NODOS_SANKEY.previo);
+    assert.doesNotMatch(NODOS_SANKEY.previo, /estimad/);
+  });
+});
+
+describe("opcionCohortes", () => {
+  const filas: FilaCohorte[] = [
+    { cohorte: 2024, activos: [100, 80, 60], egresos: [0, 5, 20], titulados: [0, 1, 9] },
+    { cohorte: 2026, activos: [null, null, 120], egresos: [null, null, 0], titulados: [null, null, 0] },
+  ];
+  const op = opcionCohortes(filas, [2024, 2025, 2026]) as { series: { type: string; data: (number | null)[][] }[]; xAxis: { data: string[] }; yAxis: { data: string[] } };
+
+  it("is a heatmap with year and cohort axes", () => {
+    assert.equal(op.series[0].type, "heatmap");
+    assert.deepEqual(op.xAxis.data, ["2024", "2025", "2026"]);
+    assert.deepEqual(op.yAxis.data, ["2024", "2026"]);
+  });
+  it("switches between actives, egresses and titles", () => {
+    const eg = opcionCohortes(filas, [2024, 2025, 2026], "egresos") as { series: { data: number[][] }[]; tooltip: { formatter: (p: unknown) => string } };
+    assert.deepEqual(eg.series[0].data, [[0, 0, 0], [1, 0, 5], [2, 0, 20], [2, 1, 0]]);
+    assert.match(eg.tooltip.formatter({ data: [2, 0, 20] }), /egres/);
+    const ti = opcionCohortes(filas, [2024, 2025, 2026], "titulados") as { series: { data: number[][] }[] };
+    assert.deepEqual(ti.series[0].data.find((d) => d[0] === 2 && d[1] === 0), [2, 0, 9]);
+    const sinTit = opcionCohortes([{ ...filas[0], titulados: null }], [2024, 2025, 2026], "titulados") as { series: { data: number[][] }[] };
+    assert.deepEqual(sinTit.series[0].data, []);
+  });
+  it("cohort heatmap leaves null cells empty, never zero", () => {
+    const data = op.series[0].data;
+    assert.equal(data.length, 4);
+    assert.ok(data.every((d) => typeof d[2] === "number" && d[2] > 0));
+    assert.ok(!data.some((d) => d[0] === 0 && d[1] === 1));
+  });
+});

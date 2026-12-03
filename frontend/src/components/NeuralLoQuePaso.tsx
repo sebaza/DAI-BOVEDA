@@ -13,8 +13,9 @@ import {
   opcionSemestres, opcionTasaEliminacion, ordenarCausales,
 } from "../lib/neuralGraficosHistorico";
 import { COLORES_SEMESTRES } from "../lib/paletaHistorico";
-import { anioParcialDe, etiquetaAnio, rangoAnios, registroEliminacionIncompleto, tasaDelAnio } from "../lib/neuralAnioParcial";
+import { anioParcialDe, etiquetaAnio, rangoAnios, tasaDelAnio } from "../lib/neuralAnioParcial";
 import { lineasAparteAnio, resumenAnio, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
+import { textoCambioReglamento } from "../lib/neuralReglamento";
 import { HISTORICO_TEXTOS as TX, llenar, periodoLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
 import { PortadaHistorico } from "./NeuralHistoricoPortada";
@@ -313,7 +314,7 @@ function ContenidoEliminadosAnio({ b, causalesDesde }: { b: HistEliminados; caus
           {clave ? (
             <Clave valor={entero(clave.eliminados)} texto={fila ? llenar(t.claveAnio, { anio: String(fila.anio) }) : <>estudiantes de pregrado eliminados en <b>{clave.anio}</b>, el último año completo</>}>
               {fila ? lineasAparteAnio(fila).map((l) => <p key={l} className="mt-2 text-xs leading-5 text-[var(--portal-muted)]">{l}</p>) : null}
-              {registroEliminacionIncompleto(clave.anio) ? <p className="mt-2 text-sm leading-6 text-[var(--portal-fg)]">{TX.secciones.anio.avisoRegistro}</p> : null}
+              {textoCambioReglamento(clave.anio) ? <p className="mt-2 text-sm leading-6 text-[var(--portal-fg)]">{textoCambioReglamento(clave.anio)}</p> : null}
             </Clave>
           ) : null}
           {tasa ? (
