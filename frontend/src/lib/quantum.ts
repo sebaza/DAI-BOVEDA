@@ -79,6 +79,10 @@ export interface PalancaDescriptor {
   supuesto_efecto: boolean;
   /** Pasos de vacantes por carrera (solo `vacantes`). */
   pasos: Record<string, number[]> | null;
+  /** Carreras del alcance a las que llega la palanca (cada una recibe el valor completo). */
+  carreras: number | null;
+  /** Solo `matricula_nueva`: tope por carrera en personas (50 % de los ingresos base de la carrera con menos ingresos del alcance). */
+  absoluto_maximo: number | null;
 }
 export interface PuntoHistorico {
   anio: number;

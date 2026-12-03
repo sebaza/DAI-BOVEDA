@@ -68,7 +68,7 @@ export const QUANTUM_TEXTOS = {
   },
   palancas: {
     titulo: "Palancas",
-    ayuda: "Un valor de 0 deja la palanca sin efecto. Las palancas se aplican a todo el alcance elegido.",
+    ayuda: "Un valor de 0 deja la palanca sin efecto. Las palancas se aplican a todo el alcance elegido; en un grupo de carreras, el valor se aplica a cada carrera.",
     sinPalancas: "Sin palancas activas: se muestra la línea base.",
     nombres: {
       matricula_nueva: "Matrícula nueva",
@@ -81,6 +81,9 @@ export const QUANTUM_TEXTOS = {
     valor: "Valor",
     unidad: "Unidad",
     rango: "Rango: {min} a {max} {unidad}",
+    rangoPorCarrera: "Rango: {min} a {max} {unidad} por carrera",
+    alcanceGrupo: "{n} carreras · por carrera",
+    alcanceUna: "1 carrera",
     aplicacion: "Aplicación",
     modos: { inmediata: "Desde el primer año", desde: "Desde un año", gradual: "Gradual" },
     desde: "Desde",

@@ -24,7 +24,9 @@ from .motor import Ajustes, DatosMotor
 
 TipoPalanca = Literal["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"]
 
-# Allowed value of each lever that has a numeric range; ``vacantes`` only accepts the steps present in D131 for the program.
+# Allowed value of each lever that has a numeric range; ``vacantes`` only accepts the steps present in D131 for the program. The absolute
+# intake lever (``matricula_nueva`` in ``absoluto``) adds its value to EACH program of the group with base entrants, bounded per program by
+# ``TOPE_ABSOLUTO`` of that program's base entrants (see ``limite_absoluto``).
 RANGOS: Dict[str, Tuple[float, float]] = {
     "matricula_nueva": (-50.0, 50.0), "salida_posterior": (-50.0, 50.0),
     "retencion_primer_anio": (-20.0, 20.0), "egreso_oportuno": (-20.0, 20.0)}
@@ -32,6 +34,7 @@ _UNIDADES: Dict[str, Tuple[str, ...]] = {
     "matricula_nueva": ("absoluto", "porcentaje"), "vacantes": ("personas",), "retencion_primer_anio": ("pp",),
     "salida_posterior": ("porcentaje",), "egreso_oportuno": ("pp",)}
 _EFECTO = ("retencion_primer_anio", "salida_posterior", "egreso_oportuno")
+TOPE_ABSOLUTO = 0.5
 TOPE_REALIZACIONES_UCN = 1000
 TOPE_REALIZACIONES = 2000
 _F_MIN, _F_MAX = 0.0, 20.0
@@ -138,6 +141,17 @@ def _fracciones(ap: Aplicacion, anios: Sequence[int]) -> np.ndarray:
     return fr
 
 
+def limite_absoluto(idx: np.ndarray, ingresos_base: np.ndarray) -> Tuple[float, int | None]:
+    """``(bound, index of the program that sets it)`` of the absolute intake lever on the programs ``idx``: ``TOPE_ABSOLUTO`` times the smallest
+    positive base intake (programs without intake are not touched); ``(0.0, None)`` when no program of ``idx`` has intake."""
+    base = np.asarray(ingresos_base, dtype=float)[idx]
+    con = np.flatnonzero(base > 0)
+    if con.size == 0:
+        return 0.0, None
+    k = con[np.argmin(base[con])]
+    return float(TOPE_ABSOLUTO * base[k]), int(idx[k])
+
+
 def _tramo(vacantes: Dict[str, List[dict]], cod: str, valor: float) -> dict | None:
     for tramo in vacantes.get(cod) or []:
         if abs(float(tramo.get("delta", np.nan)) - valor) < 1e-9:
@@ -149,8 +163,9 @@ def _tramo(vacantes: Dict[str, List[dict]], cod: str, valor: float) -> dict | No
 # Validation
 # --------------------------------------------------------------------------------------------------------------------------------------------
 
-def validar(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]]) -> None:
-    """Raises ``ErrorPalanca`` for anything the engine should not be asked to run; returns ``None`` otherwise."""
+def validar(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], ingresos_base: np.ndarray | None = None) -> None:
+    """Raises ``ErrorPalanca`` for anything the engine should not be asked to run; returns ``None`` otherwise. ``ingresos_base`` (one entry per
+    program) bounds the absolute intake lever; without it that bound is not checked."""
     tope = TOPE_REALIZACIONES_UCN if esc.alcance_vista.tipo == "ucn" else TOPE_REALIZACIONES
     if not 1 <= esc.realizaciones <= tope:
         raise ErrorPalanca("realizaciones", f"El número de realizaciones debe estar entre 1 y {tope} para este alcance.")
@@ -163,15 +178,20 @@ def validar(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]]) 
             raise ErrorPalanca("palancas", f"La palanca «{lever.tipo}» se expresa en {permitidas}, no en {lever.unidad}.")
         if not np.isfinite(lever.valor):
             raise ErrorPalanca("palancas", f"El valor de «{lever.tipo}» debe ser un número finito.")
-        if lever.tipo in RANGOS:
-            if lever.tipo == "matricula_nueva" and lever.unidad == "absoluto":
-                pass
-            else:
-                minimo, maximo = RANGOS[lever.tipo]
-                if not minimo <= lever.valor <= maximo:
-                    raise ErrorPalanca("palancas", f"El valor de «{lever.tipo}» debe estar entre {minimo:g} y {maximo:g}.")
+        if lever.tipo in RANGOS and not (lever.tipo == "matricula_nueva" and lever.unidad == "absoluto"):
+            minimo, maximo = RANGOS[lever.tipo]
+            if not minimo <= lever.valor <= maximo:
+                raise ErrorPalanca("palancas", f"El valor de «{lever.tipo}» debe estar entre {minimo:g} y {maximo:g}.")
         _validar_aplicacion(lever.aplicacion, anios)
         idx = _indices(lever.alcance, datos, "palancas")
+        if lever.tipo == "matricula_nueva" and lever.unidad == "absoluto" and ingresos_base is not None:
+            tope, quien = limite_absoluto(idx, ingresos_base)
+            if quien is None:
+                raise ErrorPalanca("palancas", "Ninguna carrera del alcance tiene ingresos base: «matricula_nueva» en personas no se puede aplicar.")
+            if abs(lever.valor) > tope + 1e-9:
+                raise ErrorPalanca("palancas", f"El valor de «matricula_nueva» en personas se suma a cada carrera y debe estar entre {-tope:g} y "
+                                               f"{tope:g}: el 50 % de los ingresos base de la carrera {datos.programas[quien]}, la de menos ingresos "
+                                               "del alcance.")
         if lever.tipo == "vacantes":
             for i in idx:
                 cod = datos.programas[i]
@@ -283,11 +303,11 @@ def _aplicar_factor(mult: np.ndarray, semestres: np.ndarray, indices: np.ndarray
 
 def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], ingresos_base: np.ndarray) -> Tuple[Ajustes, List[str]]:
     """Builds the engine ``Ajustes`` of a scenario (``ingresos`` ``(A, P)``, ``mult`` ``(S, P, J, 5)``) and the ``avisos`` codes."""
-    validar(esc, datos, vacantes)
     p_total, j_total = np.asarray(datos.stock).shape
     base = np.asarray(ingresos_base, dtype=float)
     if base.shape != (p_total,) or not np.all(np.isfinite(base)) or np.any(base < 0):
         raise ValueError(f"ingresos_base must be a non-negative array of shape ({p_total},)")
+    validar(esc, datos, vacantes, base)
     anios = _anios_proyectados(datos, esc)
     y0, semestres = anios[0] - 1, 2 * esc.horizonte_anios
     anio_semestre = np.array([y0 + (s + 1) // 2 for s in range(semestres)])
@@ -306,7 +326,8 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
                 if f == 0:
                     continue
                 if lever.tipo == "matricula_nueva":
-                    cambio[a, idx] += (lever.valor if lever.unidad == "absoluto" else base[idx] * lever.valor / 100.0) * f
+                    por_carrera = np.where(base[idx] > 0, lever.valor, 0.0) if lever.unidad == "absoluto" else base[idx] * lever.valor / 100.0
+                    cambio[a, idx] += por_carrera * f
                 else:
                     for i in idx:
                         tramo = _tramo(vacantes, datos.programas[i], lever.valor)

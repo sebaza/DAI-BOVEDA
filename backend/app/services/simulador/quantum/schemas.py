@@ -92,7 +92,9 @@ class CatalogoPrograma(BaseModel):
 
 
 class PalancaDescriptor(BaseModel):
-    """What the interface may offer for one lever; ``pasos`` (vacancy steps by program, only those that exist in D131) only for ``vacantes``."""
+    """What the interface may offer for one lever in the requested scope; ``pasos`` (vacancy steps by program, only those that exist in D131)
+    only for ``vacantes``. ``carreras``: programs the lever reaches (each one gets the full value); ``absoluto_maximo``: per-program bound of
+    ``matricula_nueva`` in ``absoluto`` (50 % of the smallest base intake of the scope; programs without intake are not touched)."""
 
     tipo: str
     unidades: list[str]
@@ -100,6 +102,8 @@ class PalancaDescriptor(BaseModel):
     maximo: float | None = None
     supuesto_efecto: bool
     pasos: dict[str, list[float]] | None = None
+    carreras: int | None = None
+    absoluto_maximo: float | None = None
 
 
 class PuntoHistorico(BaseModel):

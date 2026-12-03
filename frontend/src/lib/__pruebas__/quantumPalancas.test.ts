@@ -4,11 +4,11 @@ import { describe, it } from "node:test";
 
 import type { CatalogoPrograma, PalancaDescriptor } from "../quantum";
 import {
-  aniosProyectados, ajustarAnio, alcanceDe, codigosDelAlcance, construirEscenario, desdeEscenario, estadosIniciales, huellaCalculo, huellaCompleta,
-  palancasDelError, pasosComunes, valorNumerico,
+  aniosProyectados, ajustarAnio, alcanceDe, alcanceDeLaPalanca, codigosDelAlcance, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo,
+  huellaCompleta, limitesValor, palancasDelError, pasosComunes, valorNumerico,
 } from "../quantumPalancas";
 
-const desc = (tipo: string, unidades: string[]): PalancaDescriptor => ({ tipo, unidades, minimo: null, maximo: null, supuesto_efecto: false, pasos: null });
+const desc = (tipo: string, unidades: string[], extra: Partial<PalancaDescriptor> = {}): PalancaDescriptor => ({ tipo, unidades, minimo: null, maximo: null, supuesto_efecto: false, pasos: null, carreras: null, absoluto_maximo: null, ...extra });
 const DESCRIPTORES = [
   desc("matricula_nueva", ["absoluto", "porcentaje"]), desc("vacantes", ["personas"]), desc("retencion_primer_anio", ["pp"]),
   desc("salida_posterior", ["porcentaje"]), desc("egreso_oportuno", ["pp"]),
@@ -23,6 +23,26 @@ describe("estado y escenario", () => {
     assert.deepEqual(e.map((x) => x.tipo), ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"]);
     assert.ok(e.every((x) => x.valor === "0"));
     assert.equal(e[0].unidad, "absoluto");
+  });
+  it("defaults the intake lever to % for a group scope and to persons for one program", () => {
+    assert.equal(estadosIniciales(DESCRIPTORES, true)[0].unidad, "porcentaje");
+    assert.equal(estadosIniciales(DESCRIPTORES, false)[0].unidad, "absoluto");
+    assert.equal(esGrupal(UCN), true);
+    assert.equal(esGrupal(alcanceDe("facultad", "Ingenieria")), true);
+    assert.equal(esGrupal(alcanceDe("carreras", "A")), false);
+  });
+  it("tells how many programs a group lever reaches, each with the full value", () => {
+    const d = desc("matricula_nueva", ["absoluto", "porcentaje"], { carreras: 12 });
+    assert.equal(alcanceDeLaPalanca(d, true), "12 carreras · por carrera");
+    assert.equal(alcanceDeLaPalanca({ ...d, carreras: 1 }, true), "1 carrera");
+    assert.equal(alcanceDeLaPalanca(d, false), null);
+    assert.equal(alcanceDeLaPalanca(desc("vacantes", ["personas"]), true), null);
+  });
+  it("bounds the absolute intake per program and the % levers by their range", () => {
+    const d = desc("matricula_nueva", ["absoluto", "porcentaje"], { minimo: -50, maximo: 50, absoluto_maximo: 1.5 });
+    assert.deepEqual(limitesValor(d, "absoluto"), { min: -1.5, max: 1.5 });
+    assert.deepEqual(limitesValor(d, "porcentaje"), { min: -50, max: 50 });
+    assert.equal(limitesValor({ ...d, absoluto_maximo: null }, "absoluto"), null);
   });
   it("sends no levers when every value is 0 (the base scenario)", () => {
     const esc = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados: estadosIniciales(DESCRIPTORES), aniosProyectados: ANIOS });

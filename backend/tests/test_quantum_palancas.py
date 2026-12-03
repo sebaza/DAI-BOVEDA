@@ -218,10 +218,32 @@ def test_desde_mode_starts_in_the_given_year():
     assert np.allclose(ajustes.ingresos[1:, 0], [100, 100, 110, 110, 110])
 
 
-def test_absolute_intake_may_be_negative_and_is_floored_at_zero():
+def test_group_absolute_intake_is_bounded_per_program_by_half_its_base():
+    """An absolute intake lever adds the value to EACH program of the group; it is bounded by +-50 % of each program's base entrants."""
     datos = hacer_datos()
-    ajustes, _ = resolver(escenario([palanca("matricula_nueva", -60.0, "absoluto")]), datos, {}, BASE)
-    assert np.allclose(ajustes.ingresos[1:, 0], 40.0) and np.all(ajustes.ingresos[1:, 1] == 0.0) and np.allclose(ajustes.ingresos[1:, 2], 20.0)
+    lever = lambda v, alcance=None: palanca("matricula_nueva", v, "absoluto", alcance)
+    validar(escenario([lever(25.0)]), datos, {}, BASE)  # UCN: half of the smallest base (P1: 50)
+    validar(escenario([lever(-25.0)]), datos, {}, BASE)
+    for valor in (25.5, -26.0):
+        with pytest.raises(ErrorPalanca) as error:
+            validar(escenario([lever(valor)]), datos, {}, BASE)
+        assert error.value.campo == "palancas" and "«matricula_nueva»" in error.value.mensaje and "P1" in error.value.mensaje
+    validar(escenario([lever(50.0, Alcance(tipo="carreras", valores=["P0"]))]), datos, {}, BASE)  # its own base: 100
+    with pytest.raises(ErrorPalanca):
+        resolver(escenario([lever(51.0, Alcance(tipo="carreras", valores=["P0"]))]), datos, {}, BASE)
+    ajustes, _ = resolver(escenario([lever(-25.0)]), datos, {}, BASE)
+    assert np.allclose(ajustes.ingresos[1:], [75.0, 25.0, 55.0])
+
+
+def test_absolute_intake_skips_programs_without_intake():
+    """A program with no base entrants gets no absolute change (its bound is 0); a scope where no program has intake is rejected."""
+    datos = hacer_datos()
+    base = np.array([100.0, 0.0, 80.0])
+    ajustes, _ = resolver(escenario([palanca("matricula_nueva", 10.0, "absoluto")]), datos, {}, base)
+    assert np.allclose(ajustes.ingresos[1:], [110.0, 0.0, 90.0])
+    with pytest.raises(ErrorPalanca) as error:
+        validar(escenario([palanca("matricula_nueva", 1.0, "absoluto", Alcance(tipo="carreras", valores=["P1"]))]), datos, {}, base)
+    assert "ingresos" in error.value.mensaje
 
 
 def test_realizations_cap_depends_on_scope():

@@ -1,6 +1,7 @@
 // Lógica pura de las palancas de DAI Quantum: estado del formulario <-> Escenario del backend, alcance y errores 422. Sin React ni DOM.
 import type { Alcance, Aplicacion, CatalogoPrograma, Escenario, PalancaDescriptor, TipoAlcance, TipoPalanca, UnidadPalanca } from "./quantum";
 import { escenarioBase } from "./quantum";
+import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"];
 export const NOMBRE_SIN_TITULO = "Escenario";
@@ -16,11 +17,31 @@ export interface EstadoPalanca {
   hasta: number | null;
 }
 
-export function estadosIniciales(descriptores: readonly PalancaDescriptor[]): EstadoPalanca[] {
+/** El alcance reúne más de una carrera: una palanca se aplica a cada carrera del grupo con el valor completo. */
+export const esGrupal = (alcance: Alcance): boolean => alcance.tipo !== "carreras" || alcance.valores.length > 1;
+
+/** Unidad inicial: en un grupo, la matrícula nueva parte en % (en personas se sumaría a cada carrera). */
+export function unidadInicial(d: PalancaDescriptor, grupal: boolean): UnidadPalanca {
+  return (d.tipo === "matricula_nueva" && grupal && d.unidades.includes("porcentaje") ? "porcentaje" : d.unidades[0]) as UnidadPalanca;
+}
+
+export function estadosIniciales(descriptores: readonly PalancaDescriptor[], grupal = false): EstadoPalanca[] {
   return ORDEN_PALANCAS.flatMap((tipo) => {
     const d = descriptores.find((x) => x.tipo === tipo);
-    return d ? [{ tipo, valor: "0", unidad: d.unidades[0] as UnidadPalanca, modo: "inmediata" as const, desde: null, hasta: null }] : [];
+    return d ? [{ tipo, valor: "0", unidad: unidadInicial(d, grupal), modo: "inmediata" as const, desde: null, hasta: null }] : [];
   });
+}
+
+/** «N carreras · por carrera» para una palanca sobre un grupo; `null` para una sola carrera o sin dato (vacantes van por tramo de cada carrera). */
+export function alcanceDeLaPalanca(d: PalancaDescriptor, grupal: boolean): string | null {
+  if (!grupal || d.carreras === null || d.tipo === "vacantes") return null;
+  return d.carreras === 1 ? QUANTUM_TEXTOS.palancas.alcanceUna : QUANTUM_TEXTOS.palancas.alcanceGrupo.replace("{n}", String(d.carreras));
+}
+
+/** Límites del campo según la unidad: en personas, el tope por carrera del alcance; en las demás, el rango de la palanca. */
+export function limitesValor(d: PalancaDescriptor, unidad: UnidadPalanca): { min: number; max: number } | null {
+  if (unidad === "absoluto") return d.absoluto_maximo === null ? null : { min: -d.absoluto_maximo, max: d.absoluto_maximo };
+  return d.minimo === null || d.maximo === null ? null : { min: d.minimo, max: d.maximo };
 }
 
 /** Número del campo (acepta coma decimal); lo que no es un número finito vale 0. */
@@ -114,7 +135,7 @@ export const huellaCompleta = (esc: Escenario): string => normalizado(esc, true)
 
 /** Formulario de un escenario guardado. `exacto` es falso si trae palancas que el formulario no puede representar (repetidas o sobre otro alcance). */
 export function desdeEscenario(esc: Escenario, descriptores: readonly PalancaDescriptor[]): { estados: EstadoPalanca[]; exacto: boolean } {
-  const estados = estadosIniciales(descriptores);
+  const estados = estadosIniciales(descriptores, esGrupal(esc.alcance_vista));
   const mismoAlcance = (a: Alcance) => a.tipo === esc.alcance_vista.tipo && [...a.valores].sort().join("\u0000") === [...esc.alcance_vista.valores].sort().join("\u0000");
   const puestas = new Set<TipoPalanca>();
   let exacto = true;

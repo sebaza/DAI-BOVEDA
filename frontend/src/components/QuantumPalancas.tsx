@@ -5,7 +5,7 @@
 import { useId } from "react";
 
 import { formatoCifra, textoAviso, type PalancaDescriptor, type TipoPalanca, type UnidadPalanca } from "../lib/quantum";
-import { ORDEN_PALANCAS, ajustarAnio, type EstadoPalanca } from "../lib/quantumPalancas";
+import { ORDEN_PALANCAS, ajustarAnio, alcanceDeLaPalanca, limitesValor, type EstadoPalanca } from "../lib/quantumPalancas";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { Aviso, CARD, ETIQUETA_CAMPO, INPUT, SELECT, Titulo } from "./NeuralUI";
 
@@ -25,13 +25,18 @@ export interface PropsPalancas {
   /** Códigos `saturada:<cod>` del resultado: el cambio pedido no se logró por completo. */
   saturadas: readonly string[];
   deshabilitado: boolean;
+  /** Descriptores del alcance elegido (cuántas carreras alcanza cada palanca y el tope en personas); `null` mientras se cargan. */
+  descriptoresAlcance: readonly PalancaDescriptor[] | null;
+  /** El alcance reúne más de una carrera: cada palanca se aplica a cada una con el valor completo. */
+  grupal: boolean;
 }
 
 const textoPaso = (n: number): string => TX.vacantesUnidad.replace("{signo}", n > 0 ? "+" : "−").replace("{n}", formatoCifra(Math.abs(n)));
 
-function rangoTexto(d: PalancaDescriptor, unidad: UnidadPalanca): string | null {
-  if (d.minimo === null || d.maximo === null || unidad === "absoluto") return null;
-  return TX.rango.replace("{min}", formatoCifra(d.minimo)).replace("{max}", formatoCifra(d.maximo)).replace("{unidad}", TX.unidades[unidad]);
+function rangoTexto(limites: { min: number; max: number } | null, unidad: UnidadPalanca): string | null {
+  if (limites === null) return null;
+  const plantilla = unidad === "absoluto" ? TX.rangoPorCarrera : TX.rango;
+  return plantilla.replace("{min}", formatoCifra(limites.min)).replace("{max}", formatoCifra(limites.max)).replace("{unidad}", TX.unidades[unidad]);
 }
 
 export function QuantumPalancas(p: PropsPalancas) {
@@ -45,8 +50,9 @@ export function QuantumPalancas(p: PropsPalancas) {
           const d = p.descriptores.find((x) => x.tipo === tipo);
           const e = p.estados.find((x) => x.tipo === tipo);
           if (!d || !e) return null;
+          const dAlcance = p.descriptoresAlcance?.find((x) => x.tipo === tipo) ?? null;
           return (
-            <FilaPalanca key={tipo} d={d} e={e} anios={p.anios} pasos={p.pasosVacantes} error={p.errores.porTipo[tipo] ?? null}
+            <FilaPalanca key={tipo} d={d} e={e} dAlcance={dAlcance} grupal={p.grupal} anios={p.anios} pasos={p.pasosVacantes} error={p.errores.porTipo[tipo] ?? null}
               deshabilitado={p.deshabilitado} onCambio={(parche) => p.onCambio(tipo, parche)} />
           );
         })}
@@ -57,8 +63,8 @@ export function QuantumPalancas(p: PropsPalancas) {
   );
 }
 
-function FilaPalanca({ d, e, anios, pasos, error, deshabilitado, onCambio }: {
-  d: PalancaDescriptor; e: EstadoPalanca; anios: readonly number[]; pasos: readonly number[] | null; error: string | null;
+function FilaPalanca({ d, e, dAlcance, grupal, anios, pasos, error, deshabilitado, onCambio }: {
+  d: PalancaDescriptor; e: EstadoPalanca; dAlcance: PalancaDescriptor | null; grupal: boolean; anios: readonly number[]; pasos: readonly number[] | null; error: string | null;
   deshabilitado: boolean; onCambio: (p: Parche) => void;
 }) {
   const id = useId();
@@ -66,15 +72,18 @@ function FilaPalanca({ d, e, anios, pasos, error, deshabilitado, onCambio }: {
   const esVacantes = e.tipo === "vacantes";
   const sinVacantes = esVacantes && pasos === null;
   const activa = Number(e.valor.replace(",", ".")) !== 0 && e.valor.trim() !== "";
-  const rango = rangoTexto(d, e.unidad);
+  const limites = e.unidad === "absoluto" ? (dAlcance ? limitesValor(dAlcance, e.unidad) : null) : limitesValor(d, e.unidad);
+  const rango = rangoTexto(limites, e.unidad);
+  const alcance = dAlcance ? alcanceDeLaPalanca(dAlcance, grupal) : null;
   const desactivado = deshabilitado || sinVacantes;
-  const descrito = [error ? `${id}-error` : "", rango ? `${id}-rango` : "", sinVacantes ? `${id}-nodisp` : ""].filter(Boolean).join(" ") || undefined;
+  const descrito = [error ? `${id}-error` : "", alcance ? `${id}-alc` : "", rango ? `${id}-rango` : "", sinVacantes ? `${id}-nodisp` : ""].filter(Boolean).join(" ") || undefined;
   return (
     <li className={`rounded-md border px-3 py-3 ${error ? "border-[var(--alerta-media)]" : "border-[var(--boveda-linea)]"}`}>
       <div role="group" aria-label={nombre} className="space-y-2">
         <p className="flex items-center gap-2 text-sm font-semibold text-[var(--portal-fg)]">
           {nombre}
           {d.supuesto_efecto ? <span role="img" aria-label={TX.supuestoEfecto} title={TX.supuestoEfecto} className="text-[var(--portal-copper)]">{TX.marcaSupuesto}</span> : null}
+          {alcance ? <span id={`${id}-alc`} className="text-sm font-normal text-[var(--portal-muted)]">{alcance}</span> : null}
         </p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="w-28">
@@ -86,7 +95,7 @@ function FilaPalanca({ d, e, anios, pasos, error, deshabilitado, onCambio }: {
                 {(pasos ?? []).map((n) => <option key={n} value={String(n)}>{textoPaso(n)}</option>)}
               </select>
             ) : (
-              <input id={`${id}-v`} className={INPUT} type="number" inputMode="decimal" step={e.unidad === "pp" ? 0.5 : 1} min={d.minimo ?? undefined} max={d.maximo ?? undefined}
+              <input id={`${id}-v`} className={INPUT} type="number" inputMode="decimal" step={e.unidad === "pp" ? 0.5 : 1} min={limites?.min} max={limites?.max}
                 disabled={desactivado} value={e.valor} aria-describedby={descrito} aria-invalid={error ? true : undefined} onChange={(ev) => onCambio({ valor: ev.target.value })} />
             )}
           </div>

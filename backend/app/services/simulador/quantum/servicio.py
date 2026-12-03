@@ -20,7 +20,7 @@ from app.services.simulador.quantum import datos, escenarios, validacion
 from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado, huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, agregar, proyectar
 from app.services.simulador.quantum.palancas import (
-    _EFECTO, _UNIDADES, RANGOS, Alcance, ErrorPalanca, Escenario, _indices, _tramo, resolver, validar)
+    _EFECTO, _UNIDADES, RANGOS, Alcance, ErrorPalanca, Escenario, _indices, _tramo, limite_absoluto, resolver, validar)
 from app.services.simulador.quantum.schemas import (
     Banda, BaseQuantum, CatalogoPrograma, FilaCohorte, Flujo, Metricas, OrigenValidado, PalancaDescriptor, PuertaValidacion, PuntoHistorico,
     PuntoOficial, ResultadoEjecucion, Serie, SerieValidada, Validacion)
@@ -268,7 +268,7 @@ def guardar(esc: Escenario, usuario: AuthUser, conn) -> EscenarioGuardado:
     """Saves ``esc`` on the current data version after validating it, with a snapshot of the D131 steps its vacancy levers use."""
     version, _, paquete = _cargar(conn, None)
     vivas = _vacantes(conn)
-    validar(esc, paquete.motor, vivas)
+    validar(esc, paquete.motor, vivas, paquete.ingresos_base)
     return escenarios.get_repository().crear(esc, usuario.email, version, VERSION_MOTOR, vacantes_d131=_instantanea(esc, vivas, paquete.motor))
 
 
@@ -276,9 +276,10 @@ def actualizar(id: UUID, esc: Escenario, usuario: AuthUser, conn) -> EscenarioGu
     """Edits a scenario; it keeps its stored data and engine versions, so it is validated against that data version. The D131 snapshot keeps the
     stored steps still in use and takes new ones from the live mart."""
     g = _guardado(id, usuario)
-    motor = datos.cargar(conn, g.version_datos).motor
+    paquete = datos.cargar(conn, g.version_datos)
+    motor = paquete.motor
     vacantes = _mezcla(_como_vacantes(g.vacantes_d131), _vacantes(conn))
-    validar(esc, motor, vacantes)
+    validar(esc, motor, vacantes, paquete.ingresos_base)
     return escenarios.get_repository().actualizar(id, esc, usuario.email, usuario.is_admin, vacantes_d131=_instantanea(esc, vacantes, motor))
 
 
@@ -358,8 +359,12 @@ def base(conn, tipo: str, valor: str) -> BaseQuantum:
     cods = [p.motor.programas[i] for i in idx]
     vacantes = _vacantes(conn)
     pasos = {c: sorted(float(t["delta"]) for t in vacantes[c]) for c in cods if vacantes.get(c)}
+    tope, _ = limite_absoluto(idx, p.ingresos_base)
+    con_ingresos = int((np.asarray(p.ingresos_base)[idx] > 0).sum())
     palancas = [PalancaDescriptor(tipo=t, unidades=list(u), minimo=RANGOS.get(t, (None, None))[0], maximo=RANGOS.get(t, (None, None))[1],
-                                  supuesto_efecto=t in _EFECTO, pasos=pasos if t == "vacantes" else None) for t, u in _UNIDADES.items()]
+                                  supuesto_efecto=t in _EFECTO, pasos=pasos if t == "vacantes" else None,
+                                  carreras=con_ingresos if t == "matricula_nueva" else len(idx),
+                                  absoluto_maximo=tope if t == "matricula_nueva" else None) for t, u in _UNIDADES.items()]
     historico = [PuntoHistorico(**f) for f in _agregado_anual(p.serie, cods, p.historico_desde, list(PuntoHistorico.model_fields)[1:])]
     oficial = []
     for a in sorted({int(f["anio"]) for c in cods for f in p.oficial.get(c) or [] if int(f["anio"]) >= p.historico_desde}):

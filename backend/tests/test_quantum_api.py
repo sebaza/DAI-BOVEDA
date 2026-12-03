@@ -240,6 +240,19 @@ def test_conflicting_levers_return_422_with_field(api):
     assert api.get("/simulador/quantum/base", params={"tipo": "facultad", "valor": "Nada"}, headers=_h(LECTOR)).status_code == 422
 
 
+def test_group_absolute_intake_is_described_and_bounded(api):
+    """The base describes how many programs a lever reaches in the scope and the per-program bound of the absolute intake lever."""
+    j = api.get("/simulador/quantum/base", params={"tipo": "facultad", "valor": "Ingenieria"}, headers=_h(LECTOR)).json()
+    d = {p["tipo"]: p for p in j["palancas"]}
+    assert d["matricula_nueva"]["carreras"] == 2 and d["matricula_nueva"]["absoluto_maximo"] == pytest.approx(200.0)
+    assert d["retencion_primer_anio"]["carreras"] == 2 and d["retencion_primer_anio"]["absoluto_maximo"] is None
+    fuera = ejecutar(api, esc([palanca("matricula_nueva", 250.0, "absoluto")]))
+    assert fuera.status_code == 422 and fuera.json()["detail"]["campo"] == "palancas" and "«matricula_nueva»" in fuera.json()["detail"]["mensaje"]
+    assert guardar(api, esc([palanca("matricula_nueva", -250.0, "absoluto")])).status_code == 422
+    dentro = ejecutar(api, esc([palanca("matricula_nueva", 200.0, "absoluto")])).json()
+    assert dentro["diferencia"]["ingresos"][1]["esperado"] == pytest.approx(600.0)  # +200 in each of the 3 programs
+
+
 def test_vacancy_lever_uses_the_d131_steps(api):
     ok = ejecutar(api, esc([palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]})]))
     assert ok.status_code == 200 and ok.json()["diferencia"]["ingresos"][1]["esperado"] == pytest.approx(4.0)  # +5 vacancies, 1 already unfilled

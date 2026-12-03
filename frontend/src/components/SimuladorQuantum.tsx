@@ -9,8 +9,8 @@ import { esCancelacion } from "../lib/neural";
 import type { BaseQuantum, EscenarioGuardado, FormatoExportacion, TipoAlcance, TipoPalanca } from "../lib/quantum";
 import { descargarExportacion, ErrorValidacion, quantumApi } from "../lib/quantumApi";
 import {
-  alcanceDe, aniosProyectados, codigosDelAlcance, construirEscenario, desdeEscenario, estadosIniciales, huellaCalculo, huellaCompleta,
-  palancasDelError, pasosComunes, valorNumerico, type EstadoPalanca,
+  alcanceDe, aniosProyectados, codigosDelAlcance, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo, huellaCompleta,
+  palancasDelError, pasosComunes, unidadInicial, valorNumerico, type EstadoPalanca,
 } from "../lib/quantumPalancas";
 import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fallo, type FalloBase } from "../lib/quantumEjecucion";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
@@ -53,7 +53,7 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
   const [alcance, setAlcance] = useState<Alcance>({ tipo: "ucn", valor: "" });
   const [horizonte, setHorizonte] = useState(10);
   const [nombre, setNombre] = useState<string>(TX.filtros.nombreInicial);
-  const [estados, setEstados] = useState<EstadoPalanca[]>(() => estadosIniciales(inicial.palancas));
+  const [estados, setEstados] = useState<EstadoPalanca[]>(() => estadosIniciales(inicial.palancas, true));
   const [editable, setEditable] = useState(true);
   const [guardados, setGuardados] = useState<EscenarioGuardado[]>([]);
   const [seleccionId, setSeleccionId] = useState("");
@@ -162,7 +162,14 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
   const cambiarAlcance = (a: Alcance) => {
     editado();
     setAlcance(a);
-    setEstados((es) => es.map((e) => (e.tipo === "vacantes" ? { ...e, valor: "0" } : e)));   // los tramos de vacantes dependen del alcance
+    const grupal = esGrupal(alcanceDe(a.tipo, a.valor));
+    const dMatricula = inicial.palancas.find((d) => d.tipo === "matricula_nueva");
+    setEstados((es) => es.map((e) => {
+      if (e.tipo === "vacantes") return { ...e, valor: "0" };   // los tramos de vacantes dependen del alcance
+      // Sin valor puesto, la matrícula nueva toma la unidad por defecto del alcance (% en un grupo).
+      if (e.tipo === "matricula_nueva" && dMatricula && valorNumerico(e.valor) === 0) return { ...e, unidad: unidadInicial(dMatricula, grupal) };
+      return e;
+    }));
   };
 
   /** Acción con la API que muestra su resultado o su error en la página (403, 404 y 503 incluidos). */
@@ -211,7 +218,7 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
         <QuantumPalancas
           descriptores={inicial.palancas} estados={estados} onCambio={cambiarPalanca} anios={anios} pasosVacantes={pasos} errores={errores}
-          saturadas={avisos?.saturadas ?? []} deshabilitado={!editable}
+          saturadas={avisos?.saturadas ?? []} deshabilitado={!editable} descriptoresAlcance={baseVigente?.palancas ?? null} grupal={esGrupal(alcanceVista)}
         />
         <div className="min-w-0">
           {alcance.tipo !== "ucn" && alcance.valor === "" ? <Aviso>{TX.filtros.elegir}</Aviso> : null}
