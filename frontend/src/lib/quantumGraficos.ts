@@ -1,7 +1,6 @@
 // Opciones de ECharts de DAI Quantum (funciones puras: datos -> opción). Sin DOM; los datos ya vienen calculados por el backend.
 import type { FilaCohorte, Flujo, PuntoHistorico, Serie } from "./quantum";
 import { formatoCifra } from "./quantum";
-import { QUANTUM_TEXTOS } from "./quantumTextos";
 import { PALETA, SUPERFICIE } from "./paleta";
 
 const unir = (a: readonly number[], b: readonly number[]): number[] => [...new Set([...a, ...b])].sort((x, y) => x - y);
@@ -38,7 +37,7 @@ export function opcionMatricula(historico: readonly PuntoHistorico[], base: Seri
 }
 
 export const NODOS_SANKEY = {
-  previo: "Matrícula del año anterior (estimada)",
+  previo: "Vienen del año anterior",
   ingresos: "Ingresos",
   traslados: "Traslados entrantes",
   matricula: "Matrícula del año",
@@ -49,33 +48,19 @@ export const NODOS_SANKEY = {
   siguen: "Siguen estudiando",
 } as const;
 
-export interface PrevioDerivado {
-  valor: number;
-  /** `true` cuando `siguen` venía recortado en 0 por el backend: la matrícula previa no se puede recuperar y las entradas no igualan las salidas. */
-  inconsistente: boolean;
-}
-
-/** El flujo no trae la matrícula previa: se obtiene de `siguen = máx(previa + entradas − salidas, 0)`. */
-export function previoDerivado(flujo: Flujo): PrevioDerivado {
-  const salidas = flujo.egresos + flujo.cambio_programa + flujo.eliminacion + flujo.dejo_ucn;
-  const bruto = salidas + flujo.siguen - flujo.ingresos - flujo.traslados_entrantes;
-  return { valor: Math.max(0, bruto), inconsistente: bruto < 0 };
-}
-
 /**
- * Sankey de un año proyectado con un nodo central «Matrícula del año»: matrícula previa + ingresos + traslados entrantes entran al nodo y
- * egresos, cambio de programa, eliminación, dejó la UCN y quienes siguen salen de él. Cada vínculo es un valor servido por el backend
- * (o la matrícula previa derivada, marcada como estimada); no se reparte ni se inventa ningún flujo entre pares.
+ * Sankey de un año proyectado con un nodo central «Matrícula del año»: quienes vienen del año anterior + ingresos + traslados entrantes entran
+ * al nodo y egresos, cambio de programa, eliminación, dejó la UCN y quienes siguen salen de él. Cada vínculo es un valor servido por el backend
+ * (que cuadra: previo + entradas − salidas = siguen); no se reparte ni se inventa ningún flujo entre pares.
  */
 export function opcionSankey(flujo: Flujo): Record<string, unknown> {
-  const previo = previoDerivado(flujo);
   const color = { previo: PALETA.azul, ingresos: PALETA.azulClaro, traslados: PALETA.serie3, matricula: PALETA.azul, egresos: PALETA.serie3, cambio_programa: PALETA.neutro, eliminacion: PALETA.adverso, dejo_ucn: PALETA.tierraClara, siguen: PALETA.azul };
   const profundidad: Record<keyof typeof NODOS_SANKEY, number> = { previo: 0, ingresos: 0, traslados: 0, matricula: 1, egresos: 2, cambio_programa: 2, eliminacion: 2, dejo_ucn: 2, siguen: 2 };
   const claves = Object.keys(NODOS_SANKEY) as (keyof typeof NODOS_SANKEY)[];
   const nodos = claves.map((k) => ({
     name: k, depth: profundidad[k], label: { formatter: NODOS_SANKEY[k] }, itemStyle: { color: color[k], borderColor: "rgba(0,0,0,0.35)" },
   }));
-  const entradas: [keyof typeof NODOS_SANKEY, number][] = [["previo", previo.valor], ["ingresos", flujo.ingresos], ["traslados", flujo.traslados_entrantes]];
+  const entradas: [keyof typeof NODOS_SANKEY, number][] = [["previo", flujo.previo], ["ingresos", flujo.ingresos], ["traslados", flujo.traslados_entrantes]];
   const salidas: [keyof typeof NODOS_SANKEY, number][] = [["egresos", flujo.egresos], ["cambio_programa", flujo.cambio_programa], ["eliminacion", flujo.eliminacion], ["dejo_ucn", flujo.dejo_ucn], ["siguen", flujo.siguen]];
   const links = [
     ...entradas.map(([source, value]) => ({ source, target: "matricula", value, lineStyle: { color: color[source], opacity: 0.4 } })),
@@ -84,16 +69,13 @@ export function opcionSankey(flujo: Flujo): Record<string, unknown> {
   const nombre = (k?: string) => NODOS_SANKEY[k as keyof typeof NODOS_SANKEY] ?? "";
   return {
     animation: false,
-    inconsistente: previo.inconsistente,
     tooltip: {
       trigger: "item",
       formatter: (p: unknown) => {
         const x = p as { dataType: string; data: { source?: string; target?: string; value?: number; name?: string } };
-        const estimada = x.data.source === "previo" || x.data.name === "previo";
-        const aviso = estimada ? `<br/>${previo.inconsistente ? QUANTUM_TEXTOS.sankey.previoRecortado : QUANTUM_TEXTOS.sankey.previoEstimado}` : "";
         return x.dataType === "edge"
-          ? `${nombre(x.data.source)} → ${nombre(x.data.target)}<br/>${formatoCifra(x.data.value ?? 0)} personas${aviso}`
-          : `${nombre(x.data.name)}${aviso}`;
+          ? `${nombre(x.data.source)} → ${nombre(x.data.target)}<br/>${formatoCifra(x.data.value ?? 0)} personas`
+          : nombre(x.data.name);
       },
     },
     series: [{

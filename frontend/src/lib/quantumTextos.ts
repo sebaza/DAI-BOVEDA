@@ -1,9 +1,5 @@
 // Textos de DAI Quantum (proyección de matrícula por escenarios). Español neutro y profesional, en oración, coma decimal.
 export const QUANTUM_TEXTOS = {
-  sankey: {
-    previoEstimado: "La matrícula del año anterior no se informa: se calcula a partir de los demás valores.",
-    previoRecortado: "La matrícula del año anterior es una estimación en cero: los que siguen se recortaron en 0, así que las entradas y salidas no cuadran exactamente.",
-  },
   avisos: {
     supuesto_efecto: "El simulador no sabe qué acción logra este cambio: es un supuesto.",
     matricula_no_oficial: "Matrícula según las definiciones de DAI Neural; no es la cifra oficial (SIES).",

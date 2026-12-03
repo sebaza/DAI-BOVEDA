@@ -25,7 +25,7 @@ from app.services.simulador import repository as sim_repo
 from app.services.simulador.quantum import datos, escenarios, validacion
 from app.services.simulador.quantum.datos import Paquete, VersionNoEncontrada, armar_motor
 from app.services.simulador.quantum.escenarios import EscenariosEnMemoria
-from app.services.simulador.quantum.motor import VERSION_MOTOR
+from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, proyectar
 
 LECTOR = "lector@ucn.cl"
 OTRO = "otro@ucn.cl"
@@ -182,9 +182,32 @@ def test_run_returns_base_scenario_and_difference(api):
     assert j["acumulado"]["ingresos"] > 0 and j["rango"] == "monte_carlo" and j["aviso_validacion"] is False
     assert [f["anio"] for f in j["flujos"]] == [2027, 2028, 2029, 2030, 2031]
     f = j["flujos"][0]
-    assert set(f) == {"anio", "ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn", "siguen"} and f["siguen"] >= 0
+    assert set(f) == {"anio", "previo", "ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn", "siguen"}
+    assert f["siguen"] >= 0 and f["previo"] >= 0
     assert j["cohortes"] and all(len(c["activos"]) == 6 for c in j["cohortes"])
     assert "matricula_no_oficial" in j["avisos"] and j["supuestos"]
+
+
+def test_sankey_flows_balance_and_follow_the_engine_semester_stock(api, estado):
+    """``previo`` = stock carried into AAAA10 (before the new cohort), ``siguen`` = stock after AAAA20 (after the last projected semester for
+    the final year): entries and exits of the year balance exactly and ``siguen`` of a year is ``previo`` of the next."""
+    j = ejecutar(api, esc([palanca(valor=20.0)], vista={"tipo": "facultad", "valores": ["Ingenieria"]}, horizonte=5)).json()
+    p = estado["paquetes"]["v1"]
+    n, slots = p.motor.stock.shape
+    semestres = 10
+    ingresos = np.tile(p.ingresos_base * 1.2, (6, 1))
+    proy = proyectar(p.motor, Ajustes(ingresos=ingresos, mult=np.ones((semestres, n, slots, 5))), semestres, 0, 7, semestral=True)
+    stock = proy.semestral["stock"][0][:, [0, 1]].sum(-1)  # programs A and B (Ingenieria)
+    flujos = j["flujos"]
+    assert len(flujos) == 5
+    for k, f in enumerate(flujos, start=1):
+        entra = f["ingresos"] + f["traslados_entrantes"]
+        sale = f["egresos"] + f["cambio_programa"] + f["eliminacion"] + f["dejo_ucn"]
+        assert f["previo"] == pytest.approx(stock[2 * k - 1])
+        assert f["siguen"] == pytest.approx(stock[min(2 * k + 1, semestres)])
+        assert f["previo"] + entra - sale == pytest.approx(f["siguen"])
+    for antes, despues in zip(flujos, flujos[1:]):
+        assert antes["siguen"] == pytest.approx(despues["previo"])
 
 
 def test_base_scenario_with_no_levers_has_zero_difference(api):

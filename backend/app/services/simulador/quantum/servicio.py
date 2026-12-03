@@ -121,14 +121,16 @@ def _diferencia(b: Mapping[str, np.ndarray], e: Mapping[str, np.ndarray], medibl
     return Serie(**{n: (None if n == "titulados" and not medible else _bandas(e[n] - b[n])) for n in SERIES})
 
 
-def _flujos(agg: Mapping[str, np.ndarray], anios: Sequence[int]) -> List[Flujo]:
-    """Expected flows of the projected years. ``siguen`` = stock of the previous year + entries - exits (the people who carry on to next year)."""
-    esperado = {n: agg[n][0] for n in FLUJOS + ("matricula_activa",)}
+def _flujos(agg: Mapping[str, np.ndarray], stock_sem: np.ndarray, anios: Sequence[int]) -> List[Flujo]:
+    """Expected flows of the projected years (Sankey). ``stock_sem`` is the expected stock of the scope carried into each semester (``S + 1``
+    entries, the last one after the last semester). Year ``a`` covers semesters ``2a - 1`` (AAAA10) and ``2a`` (AAAA20; the last projected year
+    may end at its AAAA10): ``previo`` is the stock carried into AAAA10 before the new cohort enters and ``siguen`` the stock after the year's
+    last projected semester, so ``previo + entries - exits = siguen`` and ``siguen`` of a year is ``previo`` of the next."""
+    esperado = {n: agg[n][0] for n in FLUJOS}
+    ultimo = len(stock_sem) - 1
     salida = []
     for a in range(1, len(anios)):
-        entra = esperado["ingresos"][a] + esperado["traslados_entrantes"][a]
-        sale = sum(esperado[n][a] for n in ("egresos", "cambio_programa", "eliminacion", "dejo_ucn"))
-        salida.append(Flujo(anio=anios[a], siguen=float(max(esperado["matricula_activa"][a - 1] + entra - sale, 0.0)),
+        salida.append(Flujo(anio=anios[a], previo=float(max(stock_sem[2 * a - 1], 0.0)), siguen=float(max(stock_sem[min(2 * a + 1, ultimo)], 0.0)),
                             **{n: float(esperado[n][a]) for n in FLUJOS}))
     return salida
 
@@ -151,8 +153,8 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
     ajustes, avisos_palancas = resolver(esc, motor, vacantes, paquete.ingresos_base)
     ajustes_base, _ = resolver(esc.model_copy(update={"palancas": []}), motor, vacantes, paquete.ingresos_base)
     semestres = 2 * esc.horizonte_anios
-    proy_b = proyectar(motor, ajustes_base, semestres, esc.realizaciones, esc.semilla)
-    proy_e = proyectar(motor, ajustes, semestres, esc.realizaciones, esc.semilla) if esc.palancas else proy_b
+    proy_b = proyectar(motor, ajustes_base, semestres, esc.realizaciones, esc.semilla, semestral="esperanza")
+    proy_e = proyectar(motor, ajustes, semestres, esc.realizaciones, esc.semilla, semestral="esperanza") if esc.palancas else proy_b
 
     idx = _indices(esc.alcance_vista, motor, "alcance_vista")
     agg_b, agg_e = agregar(proy_b, idx), agregar(proy_e, idx)
@@ -185,7 +187,7 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
     resultado = ResultadoEjecucion(
         version_datos=usada, version_vigente=usada == vigente, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
         horizonte_anios=esc.horizonte_anios, anios=anios, base=base, escenario=escenario, diferencia=_diferencia(agg_b, agg_e, medible),
-        diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, anios), cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios),
+        diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios), cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios),
         rango=rango, titulacion_medible=medible, avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
     escenarios.get_repository().auditar(usuario.email, huella(esc, usada), usada, escenario_id)  # fail closed: raises before anything is returned
     return resultado

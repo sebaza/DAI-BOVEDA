@@ -35,9 +35,11 @@ class Serie(BaseModel):
 
 
 class Flujo(BaseModel):
-    """Expected flows of one projected year (Sankey); ``siguen`` = previous stock + entries - exits, never negative."""
+    """Expected flows of one projected year (Sankey): ``previo`` = stock carried into AAAA10 before the new cohort, ``siguen`` = stock after the
+    year's last projected semester; ``previo`` + entries - exits = ``siguen``."""
 
     anio: int
+    previo: float
     ingresos: float
     traslados_entrantes: float
     egresos: float

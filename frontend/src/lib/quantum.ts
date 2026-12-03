@@ -31,8 +31,10 @@ export interface Serie {
   eliminacion: Banda[];
   dejo_ucn: Banda[];
 }
+/** Flujos esperados de un año proyectado: `previo` (matrícula que viene del año anterior) + entradas − salidas = `siguen`. */
 export interface Flujo {
   anio: number;
+  previo: number;
   ingresos: number;
   traslados_entrantes: number;
   egresos: number;

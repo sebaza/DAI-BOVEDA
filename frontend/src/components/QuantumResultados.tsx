@@ -5,7 +5,7 @@
 import { useMemo } from "react";
 
 import { formatoCifra, formatoDiferencia, textoAviso, type BaseQuantum, type ResultadoEjecucion } from "../lib/quantum";
-import { opcionCohortes, opcionMatricula, opcionSankey, NODOS_SANKEY, previoDerivado } from "../lib/quantumGraficos";
+import { opcionCohortes, opcionMatricula, opcionSankey, NODOS_SANKEY } from "../lib/quantumGraficos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { filasTablaMatricula, rangoFirmado, repartirAvisos } from "../lib/quantumVista";
 import { PALETA } from "../lib/paleta";
@@ -59,15 +59,15 @@ export function QuantumFlujos({ r, anio, cargando }: { r: ResultadoEjecucion; an
   const flujo = r.flujos.find((f) => f.anio === anio) ?? null;
   const sankey = useMemo(() => {
     if (!flujo) return null;
-    const { inconsistente, ...opcion } = opcionSankey(flujo) as Record<string, unknown> & { inconsistente: boolean };
+    const opcion = opcionSankey(flujo);
     const nombre = (k: keyof typeof NODOS_SANKEY) => NODOS_SANKEY[k];
     const filas: (string | number)[][] = [
-      [nombre("previo"), formatoCifra(previoDerivado(flujo).valor)], [nombre("ingresos"), formatoCifra(flujo.ingresos)],
+      [nombre("previo"), formatoCifra(flujo.previo)], [nombre("ingresos"), formatoCifra(flujo.ingresos)],
       [nombre("traslados"), formatoCifra(flujo.traslados_entrantes)], [nombre("egresos"), formatoCifra(flujo.egresos)],
       [nombre("cambio_programa"), formatoCifra(flujo.cambio_programa)], [nombre("eliminacion"), formatoCifra(flujo.eliminacion)],
       [nombre("dejo_ucn"), formatoCifra(flujo.dejo_ucn)], [nombre("siguen"), formatoCifra(flujo.siguen)],
     ];
-    return { opcion, inconsistente, tabla: { columnas: [TF.columnas.flujo, TF.columnas.personas], filas } satisfies DatosGrafico };
+    return { opcion, tabla: { columnas: [TF.columnas.flujo, TF.columnas.personas], filas } satisfies DatosGrafico };
   }, [flujo]);
   const cohortes = useMemo(() => {
     const opc = opcionCohortes(r.cohortes, r.anios) as Record<string, unknown> & { xAxis: Record<string, unknown> };
@@ -85,7 +85,6 @@ export function QuantumFlujos({ r, anio, cargando }: { r: ResultadoEjecucion; an
         <Titulo>{titulo}</Titulo>
         {sankey ? (
           <>
-            {sankey.inconsistente ? <Aviso tono="tierra">{QUANTUM_TEXTOS.sankey.previoRecortado}</Aviso> : null}
             <MarcoGrafico descripcion={TF.sankeyAria.replace("{anio}", String(anio))} datos={sankey.tabla}>
               <EChartsChart option={sankey.opcion} height={360} ariaLabel={TF.sankeyAria.replace("{anio}", String(anio))} />
             </MarcoGrafico>

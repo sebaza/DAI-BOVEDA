@@ -475,3 +475,15 @@ def test_ucn_500_realizations_under_two_seconds():
     print(f"\nUCN 80 programs x 20 slots x 30 semesters x 500 realizations: {duracion:.3f} s")
     assert proy.matricula_activa.shape == (501, 16, 80)
     assert duracion < 2.0
+
+
+def test_semestral_expectation_only_keeps_the_monte_carlo_draws():
+    """``semestral="esperanza"`` keeps only the expectation row of the per-semester detail; nothing else changes."""
+    datos, ajustes = sistema_aleatorio(semestres=6)
+    completo = proyectar(datos, ajustes, semestres=6, realizaciones=40, semilla=3, semestral=True)
+    solo = proyectar(datos, ajustes, semestres=6, realizaciones=40, semilla=3, semestral="esperanza")
+    assert solo.semestral["stock"].shape == (1, 7, datos.stock.shape[0])
+    for nombre, valor in solo.semestral.items():
+        assert np.array_equal(valor[0], completo.semestral[nombre][0]), nombre
+    for nombre in SERIES + ("flujo_traslados",):
+        assert np.array_equal(getattr(solo, nombre), getattr(completo, nombre)), nombre

@@ -29,7 +29,7 @@ from __future__ import annotations
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Literal, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -86,8 +86,9 @@ class Proyeccion:
     on edge ``aristas[e] = (origin p, destination d)`` (``d == P``: out of scope). ``cohortes_activos``, ``cohortes_egresos`` and
     ``cohortes_titulados`` ``[c, a, p]`` (expectation only) are the active stock, egresses and titles of entry cohort ``cohortes_anios[c]`` in
     calendar year ``anios[a]``. ``saturada[p]``: a lever pushed some event row of ``p`` above 1 in the expectation and it was rescaled.
-    ``semestral`` (on request) holds the per-semester stock carried into each semester, ``(R+1, S+1, P)``, and
-    the per-semester flows, ``(R+1, S, P)``."""
+    ``semestral`` (on request) holds the per-semester stock carried into each semester (before that semester's entrants), ``(R+1, S+1, P)``
+    (the last entry is the stock after the last semester), and the per-semester flows, ``(R+1, S, P)``; with ``semestral="esperanza"`` only
+    the expectation row is kept (first axis of length 1)."""
 
     anios: List[int]
     periodos: List[str]
@@ -339,9 +340,10 @@ def _titulados(egresos_sem: np.ndarray, rezago: np.ndarray, prop_titulo: np.ndar
 
 
 def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones: int, semilla: int, *,
-              semestral: bool = False) -> Proyeccion:
+              semestral: Union[bool, Literal["esperanza"]] = False) -> Proyeccion:
     """Projects ``semestres`` semesters after the cut: the expectation (index 0) and ``realizaciones`` seeded Monte Carlo paths. Whole floats
-    (``2.0``) are accepted for the three counts; anything else that is not a non-negative integer raises ``ValueError``."""
+    (``2.0``) are accepted for the three counts; anything else that is not a non-negative integer raises ``ValueError``. ``semestral``: keep
+    the per-semester detail for every row (``True``) or for the expectation only (``"esperanza"``); it never changes the draws."""
     (semestres, realizaciones, semilla, cal, stock, alfa, destinos, rezago, prop_titulo, ingresos,
      mult) = _validar(datos, ajustes, semestres, realizaciones, semilla)
     p, j = stock.shape
@@ -355,8 +357,9 @@ def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones
     salida["egresos_sem"] = np.zeros((filas, semestres, p))
     detalle = None
     if semestral:
-        detalle = {nombre: np.zeros((filas, semestres, p)) for nombre in _FLUJOS}
-        detalle["stock"] = np.zeros((filas, semestres + 1, p))
+        filas_detalle = 1 if semestral == "esperanza" else filas
+        detalle = {nombre: np.zeros((filas_detalle, semestres, p)) for nombre in _FLUJOS}
+        detalle["stock"] = np.zeros((filas_detalle, semestres + 1, p))
 
     def vista(d: Optional[Dict[str, np.ndarray]], filas_: slice) -> Optional[Dict[str, np.ndarray]]:
         return None if d is None else {k: v[filas_] for k, v in d.items()}
@@ -376,7 +379,7 @@ def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones
         sorteo = _Azar(np.random.default_rng(hijo))
         filas_ = slice(1 + inicio, 1 + fin)
         _trayectoria(sorteo.entero(stock, (fin - inicio, p, j)), tasas[inicio:fin], cal, ingresos, mult, cambia_mult, destinos, aristas,
-                     sorteo, vista(salida, filas_), vista(detalle, filas_), None)
+                     sorteo, vista(salida, filas_), None if semestral == "esperanza" else vista(detalle, filas_), None)
 
     hilos = min(_hilos(), len(bloques))
     if hilos > 1:
