@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import type { Banda, EscenarioGuardado, PuntoHistorico, ResultadoEjecucion, Serie } from "../quantum";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 import {
-  anioVigente, avisoVersionGuardado, etiquetaAnio, filasTablaMatricula, intervaloMs, moverAnio, puedeModificar, rangoFirmado, rangosPorSerie, repartirAvisos,
+  anioVigente, avisoMotorGuardado, avisoVersionGuardado, etiquetaAnio, filasTablaMatricula, intervaloMs, moverAnio, puedeModificar, rangoFirmado, rangosPorSerie, repartirAvisos,
   textoAcumulado, textoInterrupcion,
 } from "../quantumVista";
 
@@ -102,6 +102,15 @@ describe("versión de un escenario guardado", () => {
     assert.equal(avisoVersionGuardado(g, "v2", true), QUANTUM_TEXTOS.filtros.versionAnterior.replace("{version}", "v2"));
     assert.equal(avisoVersionGuardado(g, "v1", false), null);
     assert.equal(avisoVersionGuardado(null, "v2", false), null);
+  });
+  it("warns when the saved scenario's engine version differs from the one that computed the result", () => {
+    const viejo = { version_motor: "1.1.0" } as EscenarioGuardado;
+    const aviso = avisoMotorGuardado(viejo, { version_motor: "1.2.0" });
+    assert.equal(aviso, QUANTUM_TEXTOS.filtros.motorAnterior.split("{guardada}").join("1.1.0").replace("{vigente}", "1.2.0"));
+    assert.ok(aviso?.includes("1.1.0") && aviso.includes("1.2.0"));
+    assert.equal(avisoMotorGuardado({ version_motor: "1.2.0" } as EscenarioGuardado, { version_motor: "1.2.0" }), null);
+    assert.equal(avisoMotorGuardado(null, { version_motor: "1.2.0" }), null);
+    assert.equal(avisoMotorGuardado(viejo, null), null);
   });
 });
 

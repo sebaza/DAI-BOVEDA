@@ -97,6 +97,15 @@ export function avisoVersionGuardado(g: Pick<EscenarioGuardado, "version_datos">
     : F.editandoVersionAnterior.split("{guardada}").join(g.version_datos).replace("{vigente}", versionVigente);
 }
 
+/**
+ * Aviso de motor de un escenario guardado: el escenario conserva la `version_motor` con que se guardó, pero siempre se calcula con el motor
+ * vigente (la del resultado). `null` sin escenario guardado, sin resultado o si las versiones coinciden.
+ */
+export function avisoMotorGuardado(g: Pick<EscenarioGuardado, "version_motor"> | null, r: Pick<ResultadoEjecucion, "version_motor"> | null): string | null {
+  if (!g || !r || g.version_motor === r.version_motor) return null;
+  return QUANTUM_TEXTOS.filtros.motorAnterior.split("{guardada}").join(g.version_motor).replace("{vigente}", r.version_motor);
+}
+
 /** Solo el autor (correo sin distinguir mayúsculas) o un administrador archiva o edita un escenario guardado; sin usuario, nadie. */
 export function puedeModificar(g: Pick<EscenarioGuardado, "autor_correo">, usuario: { email: string; is_admin: boolean } | null): boolean {
   if (!usuario) return false;

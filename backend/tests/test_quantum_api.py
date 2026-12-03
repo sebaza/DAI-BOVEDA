@@ -358,6 +358,18 @@ def test_legacy_saved_scenario_without_snapshot_uses_live_d131_with_notice(api, 
     assert "vacantes_d131_vigente" not in api.get(f"/simulador/quantum/escenarios/{sin.id}/ejecutar", headers=_h(LECTOR)).json()["avisos"]
 
 
+def test_saved_scenario_serves_its_stored_engine_version_and_runs_on_the_current_one(api, repo_esc):
+    """A scenario saved with an earlier engine keeps its stored ``version_motor`` in the list and the detail (the page compares it with the
+    result's to warn that the figures may differ); running it uses the current engine and never rewrites the stored value."""
+    g = repo_esc.crear(escenarios.Escenario.model_validate(esc()), LECTOR, "v1", "1.1.0")
+    assert VERSION_MOTOR != "1.1.0"
+    lista = api.get("/simulador/quantum/escenarios", headers=_h(LECTOR)).json()
+    assert [x["version_motor"] for x in lista if x["id"] == str(g.id)] == ["1.1.0"]
+    r = api.get(f"/simulador/quantum/escenarios/{g.id}/ejecutar", headers=_h(LECTOR)).json()
+    assert r["version_motor"] == VERSION_MOTOR
+    assert api.get(f"/simulador/quantum/escenarios/{g.id}", headers=_h(LECTOR)).json()["version_motor"] == "1.1.0"
+
+
 def test_unknown_data_version_answers_404(api, estado):
     estado["paquetes"].clear()
     assert ejecutar(api, esc()).status_code == 404
