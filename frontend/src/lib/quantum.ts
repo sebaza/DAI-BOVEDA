@@ -55,6 +55,8 @@ export interface ResultadoEjecucion {
   realizaciones: number;
   horizonte_anios: number;
   anios: number[];
+  /** Semestres proyectados de cada año: el de corte solo tiene AAAA20 y el último del horizonte solo AAAA10 (flujos de medio año). */
+  periodos_por_anio: string[][];
   base: Serie;
   escenario: Serie;
   diferencia: Serie;

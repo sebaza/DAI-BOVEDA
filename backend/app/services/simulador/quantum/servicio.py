@@ -41,6 +41,8 @@ SUPUESTOS = [
     "Las tasas de egreso, cambio de programa y salida se estiman con los últimos cinco años cerrados y se suponen estables durante todo el horizonte.",
     "La matrícula activa de cada año corresponde al primer semestre (AAAA10) y sigue las definiciones de DAI Neural; no es la cifra oficial.",
     "Los ingresos de cada año repiten los de la última cohorte observada, salvo que una palanca los modifique.",
+    "Los egresos anteriores al corte no se convierten en titulados, así que la titulación de los primeros años proyectados queda subestimada.",
+    "El año de corte solo tiene su segundo semestre proyectado y el último año del horizonte solo su primer semestre: sus flujos son de medio año.",
 ]
 SUPUESTO_VACANTES = "La curva de matrícula esperada por tramo de vacantes (D131) se supone estable después de 2027."
 SUPUESTO_SOLO_MONTE_CARLO = ("El rango de titulados, ingresos y traslados entrantes es solo el de la simulación (Monte Carlo): esas series no se "
@@ -321,6 +323,9 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
     rango = "ensanchado_backtest" if "ensanchado_backtest" in rangos.values() else "monte_carlo"
 
     anios = list(proy_b.anios)
+    por_anio: Dict[int, List[str]] = {}
+    for periodo in proy_b.periodos:
+        por_anio.setdefault(int(periodo[:4]), []).append(periodo)
     b0, e0 = agg_b["matricula_activa"][0], agg_e["matricula_activa"][0]
     pct = [float((e - b) / b * 100.0) if b else None for b, e in zip(b0, e0)]
     acumulado = {n: float((agg_e[n][0] - agg_b[n][0])[1:].sum()) for n in FLUJOS + (("titulados",) if medible else ())}
@@ -347,7 +352,7 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         horizonte_anios=esc.horizonte_anios, anios=anios, base=base, escenario=escenario, diferencia=_diferencia(agg_b, agg_e, medible),
         diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios),
         cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios, medible), rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible,
-        avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
+        periodos_por_anio=[por_anio.get(a, []) for a in anios], avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
 
 
 # ------------------------------------------------------------------------------------------------------ saved scenarios
@@ -422,13 +427,15 @@ def exportar_csv(g: EscenarioGuardado, r: ResultadoEjecucion, hoy: Optional[date
         salida.write(f"# {linea}\n")
     w = csv.writer(salida, lineterminator="\n")
     w.writerow(["anio", "indicador", "base_esperado", "base_p5", "base_p95", "escenario_esperado", "escenario_p5", "escenario_p95", "diferencia",
-                "rango"])
+                "rango", "periodos"])
     for n in SERIES:
         b, e, d = getattr(r.base, n), getattr(r.escenario, n), getattr(r.diferencia, n)
         if b is None:
             continue
         for i, anio in enumerate(r.anios):
-            w.writerow([anio, n, b[i].esperado, b[i].p5, b[i].p95, e[i].esperado, e[i].p5, e[i].p95, d[i].esperado, r.rangos.get(n, "")])
+            # the stock is measured at AAAA10; a flow covers the projected semesters of its year (half a year for the cut and the last year)
+            periodos = f"{anio}10" if n == "matricula_activa" else "+".join(r.periodos_por_anio[i])
+            w.writerow([anio, n, b[i].esperado, b[i].p5, b[i].p95, e[i].esperado, e[i].p5, e[i].p95, d[i].esperado, r.rangos.get(n, ""), periodos])
     return salida.getvalue()
 
 

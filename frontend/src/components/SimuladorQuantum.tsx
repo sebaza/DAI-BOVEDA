@@ -14,7 +14,7 @@ import {
 } from "../lib/quantumPalancas";
 import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fallo, type FalloBase } from "../lib/quantumEjecucion";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { anioVigente, puedeModificar, repartirAvisos } from "../lib/quantumVista";
+import { anioVigente, avisoVersionGuardado, puedeModificar, repartirAvisos } from "../lib/quantumVista";
 import { getStoredUser, type AuthUser } from "../lib/session";
 import { Aviso, ErrorCarga, Esqueleto } from "./NeuralUI";
 import { QuantumEscenarios } from "./QuantumEscenarios";
@@ -218,6 +218,8 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
   const exportar = (f: FormatoExportacion) => accion(async () => { await descargarExportacion(guardado!.id, f); return TX.filtros.descargado; }, true);
 
   const avisos = resultado ? repartirAvisos(resultado) : null;
+  // Editar un escenario guardado con una versión anterior: la vista previa usa la vigente, pero al guardar conserva la suya (PUT).
+  const avisoVersion = avisoVersionGuardado(guardado, inicial.version_datos, usaGuardado);
   return (
     <div className="space-y-5">
       <QuantumEscenarios
@@ -228,7 +230,7 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
       {mensaje ? <p role={mensaje.ok ? "status" : "alert"} className={`text-sm font-medium ${mensaje.ok ? "text-[var(--ucn-azul-claro)]" : "text-ucn-tierra-clara"}`}>{mensaje.texto}</p> : null}
       {falloPagina ? <ErrorCarga mensaje={falloPagina.mensaje} status={falloPagina.status} titulo={falloPagina.titulo ?? undefined} /> : null}
       {falloLista ? <ErrorCarga mensaje={falloLista.mensaje} status={falloLista.status} onReintentar={() => setReintentoLista((n) => n + 1)} /> : null}
-      {guardado && resultado && !resultado.version_vigente ? <Aviso tono="tierra">{TX.filtros.versionAnterior.replace("{version}", inicial.version_datos)}</Aviso> : null}
+      {avisoVersion ? <Aviso tono="tierra">{avisoVersion}</Aviso> : null}
       {!editable ? <Aviso tono="tierra">{TX.filtros.noEditable}</Aviso> : null}
       <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
         <QuantumPalancas

@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Warehouse read-only. DEV credentials inline per command only: `DEV_HOST=localhost DEV_PORT=5432 DEV_DB=postgres DEV_USER=postgres DEV_PASSWORD=1234`. Never read or write `.env`. Writing the new `neural_mart.quantum_tasas` table on dev is expected; applying `backend/sql/010` anywhere but a throwaway test schema is the user's decision.
+- Warehouse read-only. DEV credentials inline per command only: `DEV_HOST=localhost DEV_PORT=5432 DEV_DB=postgres DEV_USER=postgres DEV_PASSWORD=<contraseña-local>`. Never read or write `.env`. Writing the new `neural_mart.quantum_tasas` table on dev is expected; applying `backend/sql/010` anywhere but a throwaway test schema is the user's decision.
 - Never read 202620. Cut `CORTE = "202610"`. Rate window `VENTANA = ("202120", "202610")` (last 10 closed regular periods = 5 years). Cause split window ends `CAUSA_HASTA = "202410"` (`E` incomplete after it).
 - Population: the undergraduate population of DAI Neural, i.e. `neural_mart.snapshot_t3` rows with `k = 0` (same as `vista_historica.Q_T3`). Exit classes exactly as `vista_historica.clasificar` (+ `con_eliminado_academico`); transfers only where `programa_traslados.cuenta_abandono`.
 - Rates: Dirichlet over the 5 outcomes (the competing-risk generalisation of the spec's Beta), posterior `alfa = conteos + m · p_facultad(j)` with `M_CONTRACCION = 30`; `MIN_RIESGO = 30` people at risk for a slot to be its own; tail slot `J` = last slot with ≥ 30 at risk, constant after it; a program with < 30 at risk in slot 1 uses its faculty rates (`fuente = "facultad"`).
@@ -169,7 +169,7 @@ Expected: all PASS (unrelated pre-existing failures, if any, listed by name in t
 
 - [ ] **Step 5: Run on dev and sanity-check**
 
-Run: `cd Redes; DEV_HOST=localhost DEV_PORT=5432 DEV_DB=postgres DEV_USER=postgres DEV_PASSWORD=1234 .venv-ml/Scripts/python.exe -m evaluation.quantum_tasas` then the migration and `python -m tools.exportar_resumen_modelos` with the same inline variables.
+Run: `cd Redes; DEV_HOST=localhost DEV_PORT=5432 DEV_DB=postgres DEV_USER=postgres DEV_PASSWORD=<contraseña-local> .venv-ml/Scripts/python.exe -m evaluation.quantum_tasas` then the migration and `python -m tools.exportar_resumen_modelos` with the same inline variables.
 Expected: JSON written; the report prints UCN `matricula_activa` 2016–2026 from `serie` next to `oficial` (gap in % per year), number of programs with `fuente = "facultad"`, and `proporcion_enlazada` at UCN level. Paste these numbers into the task report.
 
 - [ ] **Step 6: Commit checkpoint**: `feat(quantum): mart versionado quantum_tasas (042)`

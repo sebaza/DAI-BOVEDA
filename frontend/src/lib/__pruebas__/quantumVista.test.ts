@@ -4,7 +4,10 @@ import { describe, it } from "node:test";
 
 import type { Banda, EscenarioGuardado, PuntoHistorico, ResultadoEjecucion, Serie } from "../quantum";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
-import { anioVigente, filasTablaMatricula, intervaloMs, moverAnio, puedeModificar, rangoFirmado, rangosPorSerie, repartirAvisos, textoInterrupcion } from "../quantumVista";
+import {
+  anioVigente, avisoVersionGuardado, etiquetaAnio, filasTablaMatricula, intervaloMs, moverAnio, puedeModificar, rangoFirmado, rangosPorSerie, repartirAvisos,
+  textoInterrupcion,
+} from "../quantumVista";
 
 describe("línea de tiempo", () => {
   const anios = [2026, 2027, 2028, 2029];
@@ -71,6 +74,29 @@ describe("escenarios guardados", () => {
     assert.equal(puedeModificar(g, { email: "otra@ucn.cl", is_admin: true }), true);
     assert.equal(puedeModificar(g, { email: "otra@ucn.cl", is_admin: false }), false);
     assert.equal(puedeModificar(g, null), false);
+  });
+});
+
+describe("años parciales", () => {
+  it("labels a year whose flows cover only one projected semester", () => {
+    assert.equal(etiquetaAnio(2026, ["202620"]), "2026 (solo 2.º semestre)");
+    assert.equal(etiquetaAnio(2036, ["203610"]), "2036 (solo 1.er semestre)");
+    assert.equal(etiquetaAnio(2027, ["202710", "202720"]), "2027");
+    assert.equal(etiquetaAnio(2027, undefined), "2027");
+  });
+});
+
+describe("versión de un escenario guardado", () => {
+  const g = { version_datos: "v1" } as EscenarioGuardado;
+  it("warns while editing that the preview uses the current version but saving keeps the stored one", () => {
+    const editando = avisoVersionGuardado(g, "v2", false);
+    assert.ok(editando?.includes("v1") && editando.includes("v2"));
+    assert.equal(editando, QUANTUM_TEXTOS.filtros.editandoVersionAnterior.split("{guardada}").join("v1").replace("{vigente}", "v2"));
+  });
+  it("says the saved run uses its own older version, and nothing when versions match", () => {
+    assert.equal(avisoVersionGuardado(g, "v2", true), QUANTUM_TEXTOS.filtros.versionAnterior.replace("{version}", "v2"));
+    assert.equal(avisoVersionGuardado(g, "v1", false), null);
+    assert.equal(avisoVersionGuardado(null, "v2", false), null);
   });
 });
 

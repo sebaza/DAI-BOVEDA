@@ -66,6 +66,7 @@ export const QUANTUM_TEXTOS = {
     descargado: "Descarga lista.",
     sinGuardar: "Guarde el escenario (y sus cambios) para duplicarlo o exportarlo.",
     versionAnterior: "Este escenario se calcula con una versión de datos anterior a la vigente ({version}); por eso puede diferir de lo que se ve al editarlo.",
+    editandoVersionAnterior: "Este escenario se guardó con la versión de datos {guardada}. La vista previa de sus cambios usa la vigente ({vigente}); al guardarlos, el escenario conserva la versión {guardada} y sus cifras pueden diferir de las que ve ahora.",
     noEditable: "Este escenario tiene palancas que esta pantalla no puede editar: se muestra tal como se guardó.",
     cambiosSinGuardar: "Hay cambios sin guardar.",
   },
@@ -131,6 +132,9 @@ export const QUANTUM_TEXTOS = {
     cohortesAriaMedida: { activos: "personas activas", egresos: "egresados", titulados: "titulados" },
     sinCohortes: "No hay cohortes para mostrar.",
     sinDato: "—",
+    anioParcial: "{anio} (solo {semestre})",
+    semestres: { "10": "1.er semestre", "20": "2.º semestre" },
+    acumuladoParcial: "{anio}: solo su primer semestre proyectado.",
   },
   tiempo: {
     etiqueta: "Línea de tiempo",

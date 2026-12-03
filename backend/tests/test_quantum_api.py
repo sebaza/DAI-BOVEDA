@@ -270,6 +270,31 @@ def test_group_absolute_intake_is_described_and_bounded(api):
     assert dentro["diferencia"]["ingresos"][1]["esperado"] == pytest.approx(600.0)  # +200 in each of the 3 programs
 
 
+def test_seed_and_lever_count_are_bounded(api):
+    """A seed outside a Postgres bigint or a negative one, and an unbounded lever list, are rejected before any work (422, not 500/503)."""
+    for semilla in (-1, 2 ** 63):
+        assert ejecutar(api, esc(semilla=semilla)).status_code == 422
+        assert guardar(api, esc(semilla=semilla)).status_code == 422
+    assert ejecutar(api, esc(semilla=2 ** 63 - 1)).status_code == 200
+    assert ejecutar(api, esc([palanca(valor=1.0)] * 51)).status_code == 422
+
+
+def test_partial_years_are_labeled_with_their_semesters(api):
+    """The cut year holds only its AAAA20 semester and the last projected year only its AAAA10: ``periodos_por_anio`` says so, the CSV
+    carries it per row and the served assumptions explain titles before the cut."""
+    j = ejecutar(api, esc(horizonte=5)).json()
+    assert j["periodos_por_anio"] == [["202620"], ["202710", "202720"], ["202810", "202820"], ["202910", "202920"], ["203010", "203020"],
+                                      ["203110"]]
+    assert any("egresos anteriores al corte" in x for x in j["supuestos"])
+    g = guardar(api, esc()).json()
+    texto = api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "csv"}, headers=_h(LECTOR)).text
+    filas = list(csv.DictReader(io.StringIO(chr(10).join(x for x in texto.splitlines() if not x.startswith("#")))))
+    periodo = {(f["anio"], f["indicador"]): f["periodos"] for f in filas}
+    assert periodo[("2026", "egresos")] == "202620" and periodo[("2027", "egresos")] == "202710+202720"
+    assert periodo[("2031", "egresos")] == "203110" and periodo[("2026", "matricula_activa")] == "202610"
+    assert periodo[("2031", "matricula_activa")] == "203110"
+
+
 def test_vacancy_lever_uses_the_d131_steps(api):
     ok = ejecutar(api, esc([palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]})]))
     assert ok.status_code == 200 and ok.json()["diferencia"]["ingresos"][1]["esperado"] == pytest.approx(4.0)  # +5 vacancies, 1 already unfilled
@@ -468,7 +493,7 @@ def test_csv_export_has_header_with_versions_and_seed(api):
     assert "semilla: 7" in texto and "fecha_ejecucion:" in texto
     filas = list(csv.DictReader(io.StringIO("\n".join(x for x in lineas if not x.startswith("#")))))
     assert list(filas[0]) == ["anio", "indicador", "base_esperado", "base_p5", "base_p95", "escenario_esperado", "escenario_p5",
-                              "escenario_p95", "diferencia", "rango"]
+                              "escenario_p95", "diferencia", "rango", "periodos"]
     assert {f["rango"] for f in filas if f["indicador"] == "titulados"} == {"solo_monte_carlo"}
     assert {f["indicador"] for f in filas} >= {"matricula_activa", "ingresos", "egresos"} and {int(f["anio"]) for f in filas} == set(range(2026, 2032))
     assert api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "xml"}, headers=_h(LECTOR)).status_code == 422

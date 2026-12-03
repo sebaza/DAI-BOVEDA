@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { formatoCifra, formatoDiferencia, textoAviso, type BaseQuantum, type MedidaCohorte, type ResultadoEjecucion } from "../lib/quantum";
 import { opcionCohortes, opcionMatricula, opcionSankey, NODOS_SANKEY } from "../lib/quantumGraficos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { filasTablaMatricula, rangoFirmado, repartirAvisos, textoInterrupcion } from "../lib/quantumVista";
+import { etiquetaAnio, filasTablaMatricula, rangoFirmado, repartirAvisos, textoInterrupcion } from "../lib/quantumVista";
 import { PALETA } from "../lib/paleta";
 import { EChartsChart } from "./EChartsChart";
 import { Aviso, CARD, MarcoGrafico, Metrica, Segmentado, Titulo, type DatosGrafico } from "./NeuralUI";
@@ -25,7 +25,8 @@ export function QuantumResultados({ base, r, cargando }: { base: BaseQuantum; r:
   const avisos = repartirAvisos(r);
   const ultimo = r.anios.length - 1;
   const dif = r.diferencia.matricula_activa[ultimo];
-  const acumulado = TX.acumulado.replace("{desde}", String(r.anios[1] ?? r.anios[0])).replace("{hasta}", String(r.anios[ultimo]));
+  const parcial = r.periodos_por_anio[ultimo]?.length === 1 ? ` · ${TF.acumuladoParcial.replace("{anio}", String(r.anios[ultimo]))}` : "";
+  const acumulado = TX.acumulado.replace("{desde}", String(r.anios[1] ?? r.anios[0])).replace("{hasta}", String(r.anios[ultimo])) + parcial;
   const cifra = (n: number | undefined) => (n === undefined ? "—" : formatoDiferencia(n, null));
   return (
     <div className="min-w-0 space-y-5" aria-busy={cargando}>
@@ -78,13 +79,13 @@ export function QuantumFlujos({ r, anio, cargando }: { r: ResultadoEjecucion; an
     const opc = opcionCohortes(r.cohortes, r.anios, medidaVista) as Record<string, unknown> & { xAxis: Record<string, unknown> };
     const marcado = { ...opc, xAxis: { ...opc.xAxis, axisLabel: { color: PALETA.muted, formatter: (v: string) => (v === String(anio) ? `{sel|${v}}` : v), rich: { sel: { color: PALETA.fg, fontWeight: 700, fontSize: 13 } } } } };
     const tabla: DatosGrafico = {
-      columnas: [TF.cohortesColumna, ...r.anios.map(String)],
+      columnas: [TF.cohortesColumna, ...r.anios.map((a, i) => etiquetaAnio(a, r.periodos_por_anio[i]))],
       filas: r.cohortes.map((f) => [String(f.cohorte), ...(f[medidaVista] ?? f.activos.map(() => null)).map((v) => (v === null ? TF.sinDato : formatoCifra(v)))]),
     };
     return { opcion: marcado, tabla, alto: Math.max(260, r.cohortes.length * 26 + 100) };
   }, [r, anio, medidaVista]);
   const ariaCohortes = TF.cohortesAria.replace("{medida}", TF.cohortesAriaMedida[medidaVista]);
-  const titulo = TF.titulo.replace("{anio}", String(anio));
+  const titulo = TF.titulo.replace("{anio}", etiquetaAnio(anio, r.periodos_por_anio[r.anios.indexOf(anio)]));
   return (
     <div className={`grid min-w-0 gap-5 lg:grid-cols-2 ${cargando ? "opacity-50" : ""}`} aria-busy={cargando}>
       <section className={`${CARD} min-w-0 space-y-3`} aria-label={titulo}>

@@ -72,6 +72,25 @@ export function filasTablaMatricula(historico: readonly PuntoHistorico[], r: Res
   });
 }
 
+/** «2026 (solo 2.º semestre)» cuando los flujos del año cubren un solo semestre proyectado (el año de corte y el último del horizonte). */
+export function etiquetaAnio(anio: number, periodos: readonly string[] | undefined): string {
+  if (!periodos || periodos.length !== 1) return String(anio);
+  const F = QUANTUM_TEXTOS.flujos;
+  const semestre = F.semestres[periodos[0].endsWith("10") ? "10" : "20"];
+  return F.anioParcial.replace("{anio}", String(anio)).replace("{semestre}", semestre);
+}
+
+/**
+ * Aviso de versión de un escenario guardado: si se ejecuta tal como se guardó (`usaGuardado`) usa su versión anterior; si se está editando, la
+ * vista previa usa la vigente pero al guardar (PUT) conserva la suya. `null` si no hay escenario guardado o las versiones coinciden.
+ */
+export function avisoVersionGuardado(g: Pick<EscenarioGuardado, "version_datos"> | null, versionVigente: string, usaGuardado: boolean): string | null {
+  if (!g || g.version_datos === versionVigente) return null;
+  const F = QUANTUM_TEXTOS.filtros;
+  return usaGuardado ? F.versionAnterior.replace("{version}", versionVigente)
+    : F.editandoVersionAnterior.split("{guardada}").join(g.version_datos).replace("{vigente}", versionVigente);
+}
+
 /** Solo el autor (correo sin distinguir mayúsculas) o un administrador archiva o edita un escenario guardado; sin usuario, nadie. */
 export function puedeModificar(g: Pick<EscenarioGuardado, "autor_correo">, usuario: { email: string; is_admin: boolean } | null): boolean {
   if (!usuario) return false;

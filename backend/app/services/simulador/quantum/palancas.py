@@ -35,6 +35,8 @@ _UNIDADES: Dict[str, Tuple[str, ...]] = {
     "salida_posterior": ("porcentaje",), "egreso_oportuno": ("pp",)}
 _EFECTO = ("retencion_primer_anio", "salida_posterior", "egreso_oportuno")
 TOPE_ABSOLUTO = 0.5
+MAX_PALANCAS = 50
+MAX_SEMILLA = 2 ** 63 - 1
 TOPE_REALIZACIONES_UCN = 1000
 TOPE_REALIZACIONES = 2000
 _F_MIN, _F_MAX = 0.0, 20.0
@@ -76,9 +78,9 @@ class Escenario(BaseModel):
     nombre: str = Field(min_length=1, max_length=120)
     alcance_vista: Alcance
     horizonte_anios: Literal[1, 3, 5, 10, 15]
-    palancas: List[Palanca] = Field(default_factory=list)
-    semilla: int
-    realizaciones: int = 500
+    palancas: List[Palanca] = Field(default_factory=list, max_length=MAX_PALANCAS)
+    semilla: int = Field(ge=0, le=MAX_SEMILLA)  # stored as a Postgres bigint
+    realizaciones: int = 500  # bounded by ``validar`` (1 .. the cap of the view scope), with a field-level message
 
 
 # --------------------------------------------------------------------------------------------------------------------------------------------
