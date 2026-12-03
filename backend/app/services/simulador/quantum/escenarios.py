@@ -48,7 +48,21 @@ class RepositorioNoDisponible(EscenarioError):
     """No usable database (503)."""
 
 
+class TramoD131(BaseModel):
+    """One D131 vacancy step a saved scenario used: the change of vacancies and the expected vacancies left unfilled for that program."""
+
+    delta: float
+    vacantes_sin_llenar: float
+
+
+# D131 steps used by a scenario, by program code (only the steps its ``vacantes`` levers use; ``{}`` when it has none).
+InstantaneaD131 = dict[str, list[TramoD131]]
+
+
 class EscenarioGuardado(BaseModel):
+    """``vacantes_d131``: snapshot of the D131 steps resolved when the scenario was saved (the mart is rewritten without versions, so the run uses
+    this copy); ``None`` for scenarios saved before snapshots existed (they run on the live mart with an aviso)."""
+
     id: UUID
     nombre: str
     descripcion: str | None = None
@@ -60,6 +74,7 @@ class EscenarioGuardado(BaseModel):
     version_datos: str
     version_motor: str
     origen_id: UUID | None = None
+    vacantes_d131: InstantaneaD131 | None = None
 
 
 class EscenarioRepository(Protocol):
@@ -68,22 +83,45 @@ class EscenarioRepository(Protocol):
     def obtener(self, id: UUID, correo: str, es_admin: bool) -> EscenarioGuardado | None: ...
 
     def crear(self, e: Escenario, correo: str, version_datos: str, version_motor: str,
-              origen_id: UUID | None = None, *, descripcion: str | None = None) -> EscenarioGuardado: ...
+              origen_id: UUID | None = None, *, descripcion: str | None = None,
+              vacantes_d131: dict | None = None) -> EscenarioGuardado: ...
 
-    def actualizar(self, id: UUID, e: Escenario, correo: str, es_admin: bool) -> EscenarioGuardado: ...
+    def actualizar(self, id: UUID, e: Escenario, correo: str, es_admin: bool, *, vacantes_d131: dict | None = None) -> EscenarioGuardado: ...
 
     def archivar(self, id: UUID, correo: str, es_admin: bool) -> None: ...
 
     def auditar(self, correo: str, huella: str, version_datos: str, escenario_id: UUID | None) -> None: ...
 
 
-def huella(esc: Escenario, version_datos: str) -> str:
-    """sha256 of the canonical JSON of scenario + data version + engine version."""
+def huella(esc: Escenario, version_datos: str, d131: str = "") -> str:
+    """sha256 of the canonical JSON of scenario + data version + engine version + content hash of the D131 steps used (``d131``)."""
     canon = json.dumps(
-        {"escenario": esc.model_dump(mode="json"), "version_datos": version_datos, "version_motor": VERSION_MOTOR},
+        {"escenario": esc.model_dump(mode="json"), "version_datos": version_datos, "version_motor": VERSION_MOTOR, "d131": d131},
         sort_keys=True, separators=(",", ":"), ensure_ascii=False,
     )
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+def huella_d131(instantanea: dict | None) -> str:
+    """sha256 of the canonical JSON of the D131 steps a run used (``{}`` when it used none)."""
+    canon = json.dumps({str(c): [TramoD131.model_validate(t).model_dump() for t in tramos] for c, tramos in (instantanea or {}).items()},
+                       sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+def _instantanea(vacantes_d131: dict | None) -> InstantaneaD131 | None:
+    if vacantes_d131 is None:
+        return None
+    return {str(c): [TramoD131.model_validate(t) for t in tramos] for c, tramos in vacantes_d131.items()}
+
+
+def _parametros(e: Escenario, vacantes_d131: dict | None) -> str:
+    """``parametros`` jsonb: the scenario plus, when known, its D131 snapshot under ``vacantes_d131``."""
+    doc = e.model_dump(mode="json")
+    instantanea = _instantanea(vacantes_d131)
+    if instantanea is not None:
+        doc["vacantes_d131"] = {c: [t.model_dump() for t in tramos] for c, tramos in instantanea.items()}
+    return json.dumps(doc)
 
 
 def _norm(correo: str) -> str:
@@ -113,12 +151,13 @@ class EscenariosEnMemoria:
         return g if g is not None and _ve(g.archivado, g.autor_correo, _norm(correo), es_admin) else None
 
     def crear(self, e: Escenario, correo: str, version_datos: str, version_motor: str,
-              origen_id: UUID | None = None, *, descripcion: str | None = None) -> EscenarioGuardado:
+              origen_id: UUID | None = None, *, descripcion: str | None = None,
+              vacantes_d131: dict | None = None) -> EscenarioGuardado:
         ahora = datetime.now(timezone.utc)
         g = EscenarioGuardado(
             id=uuid.uuid4(), nombre=e.nombre, descripcion=descripcion, autor_correo=_norm(correo), creado=ahora,
             modificado=ahora, archivado=False, escenario=e, version_datos=version_datos,
-            version_motor=version_motor, origen_id=origen_id,
+            version_motor=version_motor, origen_id=origen_id, vacantes_d131=_instantanea(vacantes_d131),
         )
         self._filas[g.id] = g
         return g
@@ -132,9 +171,10 @@ class EscenariosEnMemoria:
             raise NoAutorizado("Solo el autor o un administrador puede modificar el escenario.")
         return g
 
-    def actualizar(self, id: UUID, e: Escenario, correo: str, es_admin: bool) -> EscenarioGuardado:
+    def actualizar(self, id: UUID, e: Escenario, correo: str, es_admin: bool, *, vacantes_d131: dict | None = None) -> EscenarioGuardado:
         g = self._propio(id, correo, es_admin)
-        nuevo = g.model_copy(update={"nombre": e.nombre, "escenario": e, "modificado": datetime.now(timezone.utc)})
+        nuevo = g.model_copy(update={"nombre": e.nombre, "escenario": e, "modificado": datetime.now(timezone.utc),
+                                     "vacantes_d131": _instantanea(vacantes_d131)})
         self._filas[id] = nuevo
         return nuevo
 
@@ -164,10 +204,10 @@ class EscenariosDenegado:
     def obtener(self, id, correo, es_admin):
         self._no()
 
-    def crear(self, e, correo, version_datos, version_motor, origen_id=None, *, descripcion=None):
+    def crear(self, e, correo, version_datos, version_motor, origen_id=None, *, descripcion=None, vacantes_d131=None):
         self._no()
 
-    def actualizar(self, id, e, correo, es_admin):
+    def actualizar(self, id, e, correo, es_admin, *, vacantes_d131=None):
         self._no()
 
     def archivar(self, id, correo, es_admin):
@@ -235,7 +275,7 @@ class EscenariosPostgres:
         return EscenarioGuardado(
             id=f[0], nombre=f[1], descripcion=f[2], autor_correo=f[3], creado=f[4], modificado=f[5],
             archivado=f[6], escenario=Escenario.model_validate(parametros), version_datos=f[8],
-            version_motor=f[9], origen_id=f[10],
+            version_motor=f[9], origen_id=f[10], vacantes_d131=_instantanea(parametros.get("vacantes_d131")),
         )
 
     def listar(self, correo: str, es_admin: bool) -> list[EscenarioGuardado]:
@@ -249,11 +289,12 @@ class EscenariosPostgres:
         return self._fila(f) if f else None
 
     def crear(self, e: Escenario, correo: str, version_datos: str, version_motor: str,
-              origen_id: UUID | None = None, *, descripcion: str | None = None) -> EscenarioGuardado:
+              origen_id: UUID | None = None, *, descripcion: str | None = None,
+              vacantes_d131: dict | None = None) -> EscenarioGuardado:
         with self._unidad() as con:
             f = con.execute(self._sql_crear, {
                 "nombre": e.nombre, "descripcion": descripcion, "correo": _norm(correo),
-                "parametros": json.dumps(e.model_dump(mode="json")), "vd": version_datos, "vm": version_motor,
+                "parametros": _parametros(e, vacantes_d131), "vd": version_datos, "vm": version_motor,
                 "semilla": e.semilla, "realizaciones": e.realizaciones, "origen": origen_id,
             }).one()
         return self._fila(f)
@@ -267,11 +308,11 @@ class EscenariosPostgres:
             raise NoAutorizado("Solo el autor o un administrador puede modificar el escenario.")
         return f
 
-    def actualizar(self, id: UUID, e: Escenario, correo: str, es_admin: bool) -> EscenarioGuardado:
+    def actualizar(self, id: UUID, e: Escenario, correo: str, es_admin: bool, *, vacantes_d131: dict | None = None) -> EscenarioGuardado:
         with self._unidad() as con:
             self._bloquear(con, id, correo, es_admin)
             f = con.execute(self._sql_actualizar, {
-                "id": id, "nombre": e.nombre, "parametros": json.dumps(e.model_dump(mode="json")),
+                "id": id, "nombre": e.nombre, "parametros": _parametros(e, vacantes_d131),
                 "semilla": e.semilla, "realizaciones": e.realizaciones,
             }).one()
         return self._fila(f)

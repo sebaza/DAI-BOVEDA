@@ -23,6 +23,7 @@ export const QUANTUM_TEXTOS = {
     titulacion_no_medible: "La titulación no se puede medir para este alcance: no se muestra la cifra de titulados.",
     extrapolado: "Parte de la proyección llega más lejos que los horizontes validados con datos pasados; esa parte es menos segura.",
     aviso_validacion: "Al proyectar años pasados, el modelo no superó a una referencia simple o su rango no cubrió lo observado. Use estas cifras como orientación.",
+    vacantes_d131_vigente: "Este escenario se guardó antes de conservar sus tramos de vacantes: se calcula con los tramos vigentes, que pueden haber cambiado desde entonces.",
     saturada: "El cambio pedido en la carrera {cod} no se puede lograr por completo: se aplicó el máximo posible.",
     desconocido: "Esta proyección tiene una advertencia que no se puede describir con precisión.",
   },

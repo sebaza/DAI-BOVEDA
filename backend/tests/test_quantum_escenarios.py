@@ -79,6 +79,15 @@ def test_duplicate_keeps_origin_and_new_author(repo):
     assert origen.autor_correo == AUTOR.lower() and origen.version_motor == VERSION_MOTOR
 
 
+def test_saved_scenario_keeps_its_d131_snapshot(repo):
+    snap = {"A": [{"delta": 5.0, "vacantes_sin_llenar": 1.0}]}
+    g = repo.crear(escenario(), AUTOR, "v1", VERSION_MOTOR, vacantes_d131=snap)
+    assert repo.obtener(g.id, OTRO, False).vacantes_d131 == {"A": [esc.TramoD131(delta=5.0, vacantes_sin_llenar=1.0)]}
+    otro = {"B": [{"delta": -5.0, "vacantes_sin_llenar": 0.0}]}
+    assert repo.actualizar(g.id, escenario("Nuevo"), AUTOR, False, vacantes_d131=otro).vacantes_d131["B"][0].delta == -5.0
+    assert repo.crear(escenario(), AUTOR, "v1", VERSION_MOTOR).vacantes_d131 is None  # legacy: no snapshot
+
+
 def test_audit_failure_raises(repo):
     repo.auditar(OTRO, "h" * 64, "v1", None)
     assert repo.auditoria[-1][:3] == (OTRO, "h" * 64, "v1")
@@ -101,6 +110,8 @@ def test_fingerprint_changes_with_any_parameter_or_version(monkeypatch):
     assert huella(escenario(nombre="Otro"), "v1") != base
     assert huella(escenario(realizaciones=600), "v1") != base
     assert huella(escenario(), "v1") != huella(escenario().model_copy(update={"horizonte_anios": 3}), "v1")
+    assert huella(escenario(), "v1", d131="otro") != base  # the D131 inputs used are part of the fingerprint
+    assert huella(escenario(), "v1", d131="otro") == huella(escenario(), "v1", d131="otro")
     monkeypatch.setattr(esc, "VERSION_MOTOR", "9.9.9")
     assert huella(escenario(), "v1") != base
 
@@ -165,19 +176,25 @@ def test_postgres_adapter_roundtrip_on_throwaway_schema():
             url = (f"postgresql+psycopg://{quote(env['DEV_USER'], safe='')}:{quote(env['DEV_PASSWORD'], safe='')}"
                    f"@{env['DEV_HOST']}:{env['DEV_PORT']}/{env['DEV_DB']}")
             repo = esc.EscenariosPostgres.from_url(url, esquema=T)
-            g = repo.crear(escenario("Plan"), AUTOR, "v1", VERSION_MOTOR, descripcion="d")
+            g = repo.crear(escenario("Plan"), AUTOR, "v1", VERSION_MOTOR, descripcion="d",
+                           vacantes_d131={"A": [{"delta": 5.0, "vacantes_sin_llenar": 1.5}]})
             assert g.autor_correo == AUTOR.lower() and g.escenario == escenario("Plan") and g.descripcion == "d"
+            assert g.vacantes_d131 == {"A": [esc.TramoD131(delta=5.0, vacantes_sin_llenar=1.5)]}
+            assert repo.crear(escenario("Sin"), AUTOR, "v1", VERSION_MOTOR).vacantes_d131 is None
             assert repo.obtener(g.id, OTRO, False).id == g.id
             copia = repo.crear(escenario("Plan (copia)"), OTRO, "v2", VERSION_MOTOR, origen_id=g.id)
             assert copia.origen_id == g.id
             with pytest.raises(NoAutorizado):
                 repo.actualizar(g.id, escenario("x"), OTRO, False)
-            nuevo = repo.actualizar(g.id, escenario("Plan 2", semilla=9), AUTOR, False)
+            nuevo = repo.actualizar(g.id, escenario("Plan 2", semilla=9), AUTOR, False, vacantes_d131={})
             assert nuevo.nombre == "Plan 2" and nuevo.escenario.semilla == 9 and nuevo.modificado >= g.modificado
+            assert nuevo.vacantes_d131 == {}
             repo.archivar(g.id, AUTOR, False)
             assert repo.obtener(g.id, OTRO, False) is None
-            assert {x.id for x in repo.listar(OTRO, False)} == {copia.id}
-            assert {x.id for x in repo.listar(ADMIN, True)} == {g.id, copia.id}
+            visibles = {x.nombre: x for x in repo.listar(OTRO, False)}
+            assert set(visibles) == {"Plan (copia)", "Sin"} and visibles["Plan (copia)"].id == copia.id
+            assert all(x.vacantes_d131 is None for x in visibles.values())  # rows without the key read back as legacy
+            assert {x.id for x in repo.listar(ADMIN, True)} == {g.id} | {x.id for x in visibles.values()}
             with pytest.raises(NoEncontrado):
                 repo.archivar(uuid.uuid4(), AUTOR, False)
             repo.auditar(OTRO, "a" * 64, "v1", g.id)

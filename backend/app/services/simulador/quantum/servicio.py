@@ -17,10 +17,10 @@ import numpy as np
 from app.schemas import AuthUser
 from app.services.simulador import repository as lectura
 from app.services.simulador.quantum import datos, escenarios, validacion
-from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado, huella
+from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado, huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, agregar, proyectar
 from app.services.simulador.quantum.palancas import (
-    _EFECTO, _UNIDADES, RANGOS, Alcance, Escenario, _indices, resolver, validar)
+    _EFECTO, _UNIDADES, RANGOS, Alcance, ErrorPalanca, Escenario, _indices, _tramo, resolver, validar)
 from app.services.simulador.quantum.schemas import (
     Banda, BaseQuantum, CatalogoPrograma, FilaCohorte, Flujo, Metricas, OrigenValidado, PalancaDescriptor, PuertaValidacion, PuntoHistorico,
     PuntoOficial, ResultadoEjecucion, Serie, SerieValidada, Validacion)
@@ -50,6 +50,39 @@ def _vacantes(conn) -> Dict[str, List[dict]]:
     """D131 steps by program code (``{}`` when the mart of the simulator was not exported)."""
     doc = lectura.simulador_vacantes(conn)
     return {str(p["cod_programa"]): list(p.get("tramos") or []) for p in (doc or {}).get("programas", [])}
+
+
+def _instantanea(esc: Escenario, vacantes: Mapping[str, List[dict]], motor) -> Dict[str, List[dict]]:
+    """D131 steps the ``vacantes`` levers of ``esc`` use, by program (``{}`` without such levers); ``esc`` is assumed validated."""
+    salida: Dict[str, List[dict]] = {}
+    for lever in esc.palancas:
+        if lever.tipo != "vacantes":
+            continue
+        for i in _indices(lever.alcance, motor, "palancas"):
+            cod = motor.programas[i]
+            tramo = _tramo(dict(vacantes), cod, lever.valor)
+            if tramo is None:
+                continue
+            fila = {"delta": float(tramo["delta"]), "vacantes_sin_llenar": float(tramo.get("vacantes_sin_llenar") or 0.0)}
+            if fila not in salida.setdefault(cod, []):
+                salida[cod].append(fila)
+    return {c: sorted(v, key=lambda t: t["delta"]) for c, v in sorted(salida.items())}
+
+
+def _como_vacantes(instantanea: Optional[Mapping[str, Sequence[Any]]]) -> Optional[Dict[str, List[dict]]]:
+    """A stored snapshot (``TramoD131`` models or dicts) in the shape of ``_vacantes``."""
+    if instantanea is None:
+        return None
+    return {str(c): [t.model_dump() if hasattr(t, "model_dump") else dict(t) for t in tramos] for c, tramos in instantanea.items()}
+
+
+def _mezcla(guardada: Optional[Mapping[str, List[dict]]], vivas: Mapping[str, List[dict]]) -> Dict[str, List[dict]]:
+    """Live D131 steps overridden by the stored ones (same program and change of vacancies): an edit keeps the inputs of the steps it kept."""
+    salida = {c: list(t) for c, t in vivas.items()}
+    for cod, tramos in (guardada or {}).items():
+        deltas = {float(t["delta"]) for t in tramos}
+        salida[cod] = [t for t in salida.get(cod, []) if float(t.get("delta", np.nan)) not in deltas] + list(tramos)
+    return salida
 
 
 def _cargar(conn, version: Optional[str]) -> Tuple[str, str, datos.Paquete]:
@@ -167,12 +200,14 @@ def _cohortes(agg: Mapping[str, np.ndarray], cohortes_anios: Sequence[int], anio
     return filas
 
 
-def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, escenario_id: Optional[UUID] = None) -> ResultadoEjecucion:
-    """Runs ``esc`` on ``version`` (``None``: the current one). ``ErrorPalanca`` / ``VersionNoEncontrada`` before any work is done;
-    ``AuditoriaFallida`` when the run could not be audited (nothing is returned then)."""
+def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, escenario_id: Optional[UUID] = None, *,
+             vacantes_d131: Optional[Mapping[str, List[dict]]] = None, d131_vigente: bool = False) -> ResultadoEjecucion:
+    """Runs ``esc`` on ``version`` (``None``: the current one) with the D131 steps ``vacantes_d131`` (a saved snapshot; ``None``: the live
+    mart; ``d131_vigente`` flags a saved scenario without snapshot that uses it). ``ErrorPalanca`` / ``VersionNoEncontrada`` before any work is
+    done; ``AuditoriaFallida`` when the run could not be audited (nothing is returned then)."""
     usada, vigente, paquete = _cargar(conn, version)
     motor = paquete.motor
-    vacantes = _vacantes(conn)
+    vacantes = dict(vacantes_d131) if vacantes_d131 is not None else _vacantes(conn)
     ajustes, avisos_palancas = resolver(esc, motor, vacantes, paquete.ingresos_base)
     ajustes_base, _ = resolver(esc.model_copy(update={"palancas": []}), motor, vacantes, paquete.ingresos_base)
     semestres = 2 * esc.horizonte_anios
@@ -202,8 +237,12 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
     if any(b.extrapolado for serie in (base, escenario) for n in SERIES for b in (getattr(serie, n) or [])):
         avisos.append("extrapolado")
     avisos += [a for a in avisos_palancas if a not in avisos]
+    usa_vacantes = any(p.tipo == "vacantes" for p in esc.palancas)
+    if d131_vigente and usa_vacantes:
+        avisos.append("vacantes_d131_vigente")
+    d131 = huella_d131(_instantanea(esc, vacantes, motor))
     supuestos = list(SUPUESTOS) + [SUPUESTO_SOLO_MONTE_CARLO]
-    if any(p.tipo == "vacantes" for p in esc.palancas):
+    if usa_vacantes:
         supuestos.append(SUPUESTO_VACANTES)
     if any(p.tipo in _EFECTO for p in esc.palancas):
         supuestos.append(SUPUESTO_EFECTO)
@@ -212,8 +251,8 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
         version_datos=usada, version_vigente=usada == vigente, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
         horizonte_anios=esc.horizonte_anios, anios=anios, base=base, escenario=escenario, diferencia=_diferencia(agg_b, agg_e, medible),
         diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios), cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios),
-        rango=rango, rangos=rangos, titulacion_medible=medible, avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
-    escenarios.get_repository().auditar(usuario.email, huella(esc, usada), usada, escenario_id)  # fail closed: raises before anything is returned
+        rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible, avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
+    escenarios.get_repository().auditar(usuario.email, huella(esc, usada, d131), usada, escenario_id)  # fail closed: raises before anything is returned
     return resultado
 
 
@@ -226,38 +265,52 @@ def _guardado(id: UUID, usuario: AuthUser) -> EscenarioGuardado:
 
 
 def guardar(esc: Escenario, usuario: AuthUser, conn) -> EscenarioGuardado:
-    """Saves ``esc`` on the current data version after validating it."""
+    """Saves ``esc`` on the current data version after validating it, with a snapshot of the D131 steps its vacancy levers use."""
     version, _, paquete = _cargar(conn, None)
-    validar(esc, paquete.motor, _vacantes(conn))
-    return escenarios.get_repository().crear(esc, usuario.email, version, VERSION_MOTOR)
+    vivas = _vacantes(conn)
+    validar(esc, paquete.motor, vivas)
+    return escenarios.get_repository().crear(esc, usuario.email, version, VERSION_MOTOR, vacantes_d131=_instantanea(esc, vivas, paquete.motor))
 
 
 def actualizar(id: UUID, esc: Escenario, usuario: AuthUser, conn) -> EscenarioGuardado:
-    """Edits a scenario; it keeps its stored data and engine versions, so it is validated against that data version."""
+    """Edits a scenario; it keeps its stored data and engine versions, so it is validated against that data version. The D131 snapshot keeps the
+    stored steps still in use and takes new ones from the live mart."""
     g = _guardado(id, usuario)
-    validar(esc, datos.cargar(conn, g.version_datos).motor, _vacantes(conn))
-    return escenarios.get_repository().actualizar(id, esc, usuario.email, usuario.is_admin)
+    motor = datos.cargar(conn, g.version_datos).motor
+    vacantes = _mezcla(_como_vacantes(g.vacantes_d131), _vacantes(conn))
+    validar(esc, motor, vacantes)
+    return escenarios.get_repository().actualizar(id, esc, usuario.email, usuario.is_admin, vacantes_d131=_instantanea(esc, vacantes, motor))
 
 
 def duplicar(id: UUID, usuario: AuthUser, conn) -> EscenarioGuardado:
-    """Copy owned by the caller, on the CURRENT data and engine versions, linked to its origin."""
+    """Copy owned by the caller, on the CURRENT data and engine versions, linked to its origin; it keeps the D131 snapshot of the origin (a copy
+    of a scenario saved without one takes it from the live mart when it can)."""
     g = _guardado(id, usuario)
     vigente = datos.version_vigente(conn)
     nombre = g.escenario.nombre[: MAX_NOMBRE - len(SUFIJO_COPIA)] + SUFIJO_COPIA
-    return escenarios.get_repository().crear(g.escenario.model_copy(update={"nombre": nombre}), usuario.email, vigente, VERSION_MOTOR, origen_id=id)
+    instantanea = _como_vacantes(g.vacantes_d131)
+    if instantanea is None:
+        try:
+            instantanea = _instantanea(g.escenario, _vacantes(conn), datos.cargar(conn, vigente).motor)
+        except ErrorPalanca:
+            instantanea = None  # a program of the origin no longer exists: the copy stays without snapshot
+    return escenarios.get_repository().crear(g.escenario.model_copy(update={"nombre": nombre}), usuario.email, vigente, VERSION_MOTOR, origen_id=id,
+                                             vacantes_d131=instantanea)
 
 
 def ejecutar_guardado(id: UUID, usuario: AuthUser, conn) -> Tuple[EscenarioGuardado, ResultadoEjecucion]:
-    """Runs a saved scenario on its OWN stored data version (``version_vigente`` of the result tells whether that is still the current one)."""
+    """Runs a saved scenario on its OWN stored data version (``version_vigente`` of the result tells whether that is still the current one) and
+    its own D131 snapshot (the live mart, with an aviso, for a scenario saved without one)."""
     g = _guardado(id, usuario)
-    return g, ejecutar(g.escenario, g.version_datos, usuario, conn, escenario_id=id)
+    instantanea = _como_vacantes(g.vacantes_d131)
+    return g, ejecutar(g.escenario, g.version_datos, usuario, conn, escenario_id=id, vacantes_d131=instantanea, d131_vigente=instantanea is None)
 
 
 # ------------------------------------------------------------------------------------------------------ exports
 def exportar_json(g: EscenarioGuardado, r: ResultadoEjecucion) -> str:
     """Reproducible document: same scenario, versions and seed give the same bytes (no execution date, no ``version_vigente``: it changes when a newer version is published)."""
     doc = {"escenario": g.escenario.model_dump(mode="json"), "versiones": {"datos": r.version_datos, "motor": r.version_motor},
-           "semilla": r.semilla, "resultado": r.model_dump(mode="json", exclude={"version_vigente"})}
+           "semilla": r.semilla, "vacantes_d131": _como_vacantes(g.vacantes_d131), "resultado": r.model_dump(mode="json", exclude={"version_vigente"})}
     return json.dumps(doc, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -268,7 +321,8 @@ def _linea(texto: str) -> str:
 def exportar_csv(g: EscenarioGuardado, r: ResultadoEjecucion, hoy: Optional[date] = None) -> str:
     salida = io.StringIO()
     for linea in (f"escenario: {_linea(g.escenario.nombre)}", f"version_datos: {r.version_datos}", f"version_motor: {r.version_motor}",
-                  f"semilla: {r.semilla}", f"realizaciones: {r.realizaciones}", f"fecha_ejecucion: {(hoy or date.today()).isoformat()}"):
+                  f"semilla: {r.semilla}", f"realizaciones: {r.realizaciones}", f"huella_d131: {r.huella_d131}",
+                  f"fecha_ejecucion: {(hoy or date.today()).isoformat()}"):
         salida.write(f"# {linea}\n")
     w = csv.writer(salida, lineterminator="\n")
     w.writerow(["anio", "indicador", "base_esperado", "base_p5", "base_p95", "escenario_esperado", "escenario_p5", "escenario_p95", "diferencia",

@@ -74,6 +74,8 @@ class ResultadoEjecucion(BaseModel):
     rango: Literal["monte_carlo", "ensanchado_backtest"]
     # Per series: widened with its own backtest error, validated Monte Carlo band, or Monte Carlo only (not validated with past years).
     rangos: dict[str, Literal["monte_carlo", "ensanchado_backtest", "solo_monte_carlo"]]
+    # sha256 of the D131 vacancy steps the run used (constant when it used none): part of the audited fingerprint.
+    huella_d131: str
     titulacion_medible: bool
     avisos: list[str]
     supuestos: list[str]

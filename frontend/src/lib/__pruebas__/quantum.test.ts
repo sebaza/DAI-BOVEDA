@@ -51,6 +51,10 @@ describe("avisos", () => {
     assert.match(textoAviso("saturada:2310"), /2310/);
     assert.equal(textoAviso("saturada:2310"), QUANTUM_TEXTOS.avisos.saturada.replace("{cod}", "2310"));
   });
+  it("explains that a saved scenario without D131 snapshot uses the current vacancy steps", () => {
+    assert.ok((AVISOS_CONOCIDOS as readonly string[]).includes("vacantes_d131_vigente"));
+    assert.notEqual(textoAviso("vacantes_d131_vigente"), QUANTUM_TEXTOS.avisos.desconocido);
+  });
   it("falls back to a neutral text for an unknown code", () => {
     assert.ok(textoAviso("otro").length > 0);
   });

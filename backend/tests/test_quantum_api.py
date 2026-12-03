@@ -246,6 +246,57 @@ def test_vacancy_lever_uses_the_d131_steps(api):
     assert ejecutar(api, esc([palanca("vacantes", 10.0, "personas", {"tipo": "carreras", "valores": ["A"]})])).status_code == 422
 
 
+def _vacantes_a(sin_llenar=1.0, con_tramo=True) -> dict:
+    tramos = [{"delta": 0, "n": 100.0, "vacantes_sin_llenar": 0.0}]
+    if con_tramo:
+        tramos.append({"delta": 5, "n": 104.0, "vacantes_sin_llenar": sin_llenar, "perfil": {"tipo_colegio": {"x": 1.0}}})
+    return {"meta": {}, "programas": [{"cod_programa": "A", "tramos": tramos}]}
+
+
+def test_saved_vacancy_scenario_runs_on_its_d131_snapshot(api, estado):
+    """A saved scenario stores the D131 steps it used and runs on them after the mart is re-exported (DELETE + INSERT, no versions)."""
+    vac = palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]})
+    g = guardar(api, esc([vac])).json()
+    assert g["vacantes_d131"] == {"A": [{"delta": 5.0, "vacantes_sin_llenar": 1.0}]}
+    url = f"/simulador/quantum/escenarios/{g['id']}"
+    antes = api.get(url + "/ejecutar", headers=_h(LECTOR)).json()
+    estado["vacantes"] = _vacantes_a(sin_llenar=3.0)
+    despues = api.get(url + "/ejecutar", headers=_h(LECTOR)).json()
+    assert despues["diferencia"]["ingresos"][1]["esperado"] == pytest.approx(4.0) and despues["huella_d131"] == antes["huella_d131"]
+    assert "vacantes_d131_vigente" not in despues["avisos"]
+    estado["vacantes"] = _vacantes_a(con_tramo=False)
+    assert api.get(url + "/ejecutar", headers=_h(LECTOR)).status_code == 200
+    exportado = api.get(url + "/exportar", params={"formato": "json"}, headers=_h(LECTOR)).json()
+    assert exportado["vacantes_d131"] == g["vacantes_d131"] and exportado["resultado"]["huella_d131"] == antes["huella_d131"]
+    csv_ = api.get(url + "/exportar", params={"formato": "csv"}, headers=_h(LECTOR)).text
+    assert f"huella_d131: {antes['huella_d131']}" in csv_
+    # editing keeps the stored steps of the levers it still has
+    editado = api.put(url, json=esc([vac], nombre="Editado"), headers=_h(LECTOR))
+    assert editado.status_code == 200 and editado.json()["vacantes_d131"] == g["vacantes_d131"]
+
+
+def test_ad_hoc_fingerprint_follows_the_d131_inputs_used(api, estado, repo_esc):
+    vac = palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]})
+    a = ejecutar(api, esc([vac])).json()
+    estado["vacantes"] = _vacantes_a(sin_llenar=2.0)
+    b = ejecutar(api, esc([vac])).json()
+    assert a["huella_d131"] != b["huella_d131"] and repo_esc.auditoria[0][1] != repo_esc.auditoria[1][1]
+    assert b["diferencia"]["ingresos"][1]["esperado"] == pytest.approx(3.0)
+    sin_a = ejecutar(api, esc()).json()["huella_d131"]
+    estado["vacantes"] = _vacantes_a(sin_llenar=4.0)
+    assert ejecutar(api, esc()).json()["huella_d131"] == sin_a  # no vacancy lever: the D131 mart is not an input
+
+
+def test_legacy_saved_scenario_without_snapshot_uses_live_d131_with_notice(api, estado, repo_esc):
+    vac = palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]})
+    g = repo_esc.crear(escenarios.Escenario.model_validate(esc([vac])), LECTOR, "v1", VERSION_MOTOR)
+    estado["vacantes"] = _vacantes_a(sin_llenar=2.0)
+    r = api.get(f"/simulador/quantum/escenarios/{g.id}/ejecutar", headers=_h(LECTOR)).json()
+    assert "vacantes_d131_vigente" in r["avisos"] and r["diferencia"]["ingresos"][1]["esperado"] == pytest.approx(3.0)
+    sin = repo_esc.crear(escenarios.Escenario.model_validate(esc()), LECTOR, "v1", VERSION_MOTOR)
+    assert "vacantes_d131_vigente" not in api.get(f"/simulador/quantum/escenarios/{sin.id}/ejecutar", headers=_h(LECTOR)).json()["avisos"]
+
+
 def test_unknown_data_version_answers_404(api, estado):
     estado["paquetes"].clear()
     assert ejecutar(api, esc()).status_code == 404

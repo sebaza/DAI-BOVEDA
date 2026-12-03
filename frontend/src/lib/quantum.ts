@@ -63,6 +63,8 @@ export interface ResultadoEjecucion {
   rango: "monte_carlo" | "ensanchado_backtest";
   /** Por indicador: ensanchado con su error de validación, rango de simulación validado, o solo simulación (sin validar). */
   rangos: Partial<Record<keyof Serie, RangoSerie>>;
+  /** Huella de los tramos de vacantes (D131) que usó la ejecución. */
+  huella_d131: string;
   titulacion_medible: boolean;
   avisos: string[];
   supuestos: string[];
@@ -111,6 +113,8 @@ export interface EscenarioGuardado {
   version_datos: string;
   version_motor: string;
   origen_id: string | null;
+  /** Tramos D131 que usa el escenario guardado (copia fija); `null` si se guardó antes de conservarlos. */
+  vacantes_d131: Record<string, { delta: number; vacantes_sin_llenar: number }[]> | null;
 }
 export interface Metricas { wape: number | null; mae: number | null; sesgo: number | null; cobertura_90: number | null }
 export interface SerieValidada {
@@ -185,7 +189,7 @@ export function formatoDiferencia(abs: number, pct: number | null): string {
 }
 
 // ---- Avisos ----
-export const AVISOS_CONOCIDOS = ["matricula_no_oficial", "titulacion_no_medible", "ensanchado_backtest", "extrapolado", "aviso_validacion", "supuesto_efecto"] as const;
+export const AVISOS_CONOCIDOS = ["matricula_no_oficial", "titulacion_no_medible", "ensanchado_backtest", "extrapolado", "aviso_validacion", "supuesto_efecto", "vacantes_d131_vigente"] as const;
 const PREFIJO_SATURADA = "saturada:";
 
 /** Texto en español de un código de aviso; `saturada:<cod>` lleva el código de la carrera. */
