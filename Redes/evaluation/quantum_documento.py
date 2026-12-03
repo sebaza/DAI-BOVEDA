@@ -144,7 +144,7 @@ def construir_con(entradas: Mapping[str, Any], oficial: Optional[Mapping[str, An
     """The document from the loaded inputs (no I/O)."""
     t3, traslados, titulos, matricula, dic = (entradas[k] for k in ("t3", "traslados", "titulos", "matricula", "programas"))
     expo, expo_causa = QT.exposicion(t3, *QT.VENTANA), QT.exposicion(t3, QT.VENTANA[0], QT.CAUSA_HASTA)
-    tasas = QT.tasas(expo, expo_causa, ultimo_periodo=QT.VENTANA[1])
+    tasas = QT.tasas(expo, expo_causa, ultimo_periodo=QT.periodo_incompleto(QT.VENTANA[1]))
     stock, interr = QT.stock_inicial(t3, QT.CORTE), QT.interrupcion(t3, QT.CORTE)
     entrantes = QT.ingresos(t3, traslados, ANIO_HASTA)
     dest = QT.destinos(traslados, *QT.VENTANA, t3["cod_programa"].astype(str).unique())

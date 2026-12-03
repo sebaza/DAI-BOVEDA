@@ -191,12 +191,31 @@ def test_min_risk_and_tail_rules_use_unweighted_counts():
     assert sum(t["alfa"][1]) - 30 < 3                                                 # n_eff of slot 2 is about 1 although 31 are at risk
 
 
-def test_backtest_passes_its_origin_as_last_period(monkeypatch):
+def test_last_period_is_left_out_only_at_the_real_cut():
+    assert QT.periodo_incompleto(QT.CORTE) == "202610"                  # production window: egreso recording of its last period is incomplete
+    assert QT.periodo_incompleto("202210") is None and QT.periodo_incompleto("202010") is None   # backtest origin: complete (final data)
+
+
+def test_backtest_keeps_the_origin_period(monkeypatch):
     vistos = []
     real = QT.tasas
     monkeypatch.setattr(QT, "tasas", lambda *a, **k: (vistos.append(k.get("ultimo_periodo")), real(*a, **k))[1])
     QT.entradas_backtest(_t3_backtest(), TR_VACIO, TIT_VACIO, MAT_VACIA, "202110")
-    assert vistos == ["202110"]
+    assert vistos == [None]
+
+
+def test_production_window_passes_the_cut_as_last_period(monkeypatch):
+    from evaluation import quantum_documento as QD
+    vistos = []
+    real = QT.tasas
+    monkeypatch.setattr(QT, "tasas", lambda *a, **k: (vistos.append(k.get("ultimo_periodo")), real(*a, **k))[1])
+    t3 = _t3_backtest().assign(facultad="F1")
+    entradas = {"t3": t3, "traslados": TR_VACIO, "titulos": TIT_VACIO, "matricula": MAT_VACIA, "programas": pd.DataFrame()}
+    try:
+        QD.construir_con(entradas, None)
+    except Exception:
+        pass                                                             # only the call to ``tasas`` matters here
+    assert vistos and vistos[0] == "202610"
 
 
 # ---------------------------------------------------------------------------------------------- task 2: stock, entrants, series

@@ -40,6 +40,12 @@ _I_EGRESO, _I_ELIM, _I_DEJO = EVENTOS.index("egreso"), EVENTOS.index("eliminacio
 _HORIZONTE_ABIERTO = 10 ** 6                      # ``clasificar`` without a horizon cut: every exit is classified
 
 
+def periodo_incompleto(hasta: str) -> Optional[str]:
+    """Period whose egreso recording is incomplete for a window ending at ``hasta``: ``hasta`` itself when it is the real data cut (``CORTE``),
+    else ``None``. A backtest origin lies before the cut and ``censurar_en`` works on final data, so its last period is complete."""
+    return hasta if hasta >= CORTE else None
+
+
 def periodo_de_slot(periodo_admision: str, j: int) -> str:
     """Regular period of slot ``j`` (slot 1 = the admission period; a non-regular admission maps to the semester it falls in)."""
     return _periodo(base_ordinal(periodo_admision) + j - 1)
@@ -437,7 +443,7 @@ def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.Dat
     por_prog = t3.assign(cod_programa=t3["cod_programa"].astype(str)).groupby("cod_programa")
     salida: Dict[str, Any] = {
         "origen": origen, "ventana": [desde, origen], "ventana_corta": corta, "causa_hasta": causa_hasta,
-        "tasas": tasas(expo, expo_causa, ultimo_periodo=origen), "stock": stock_inicial(conocido, origen),
+        "tasas": tasas(expo, expo_causa, ultimo_periodo=periodo_incompleto(origen)), "stock": stock_inicial(conocido, origen),
         "destinos": destinos(traslados, desde, origen, conocido["cod_programa"].astype(str).unique()),
         "titulacion": titulacion(conocido, titulos, hasta=origen),
         "facultad": por_prog["facultad"].first().to_dict(),
