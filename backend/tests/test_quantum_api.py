@@ -22,7 +22,8 @@ from app.services import auth as auth_service
 from app.services.accesos import InMemoryAccessRepository
 from app.services.neural.db import get_neural_conn
 from app.services.simulador import repository as sim_repo
-from app.services.simulador.quantum import datos, escenarios, validacion
+from app.routers import simulador as simulador_router
+from app.services.simulador.quantum import datos, escenarios, servicio, validacion
 from app.services.simulador.quantum.datos import Paquete, VersionNoEncontrada, armar_motor
 from app.services.simulador.quantum.escenarios import EscenariosEnMemoria
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, proyectar
@@ -120,8 +121,10 @@ def api(monkeypatch, estado, repo_esc):
     monkeypatch.setattr(datos, "cargar", cargar)
     monkeypatch.setattr(validacion, "cargar_backtest", lambda version, paquete, *a, **k: estado["backtest"])
     monkeypatch.setattr(sim_repo, "simulador_vacantes", lambda conn: estado["vacantes"])
+    servicio.limpiar_caches()
     with TestClient(app) as client:
         yield client
+    servicio.limpiar_caches()
     app.dependency_overrides.clear()
     accesos.reset()
     escenarios.reset()
@@ -476,6 +479,17 @@ def test_audit_failure_returns_503_and_no_result(api, repo_esc):
     for ruta in (f"/ejecutar", f"/exportar?formato=json", f"/exportar?formato=csv"):
         r = api.get(f"/simulador/quantum/escenarios/{g.id}{ruta}", headers=_h(LECTOR))
         assert r.status_code == 503 and "matricula_activa" not in r.text
+
+
+def test_run_abandoned_by_the_client_is_not_delivered_nor_audited(api, repo_esc, monkeypatch):
+    """A request whose client already closed the connection is dropped before computing (and before auditing)."""
+    real = simulador_router._cliente_se_fue
+    monkeypatch.setattr(simulador_router, "_cliente_se_fue", lambda request: True)
+    r = ejecutar(api, esc([palanca()]))
+    assert r.status_code == 499 and "matricula_activa" not in r.text and repo_esc.auditoria == []
+    g = repo_esc.crear(escenarios.Escenario.model_validate(esc()), LECTOR, "v1", VERSION_MOTOR)
+    assert api.get(f"/simulador/quantum/escenarios/{g.id}/ejecutar", headers=_h(LECTOR)).status_code == 499 and repo_esc.auditoria == []
+    assert real(object()) is False  # any doubt: the client is still there
 
 
 def test_missing_repository_answers_503(api):

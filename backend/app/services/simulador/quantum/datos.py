@@ -49,6 +49,21 @@ class CacheVersiones:
                 self._datos.popitem(last=False)
         return valor
 
+    def buscar(self, clave: Any) -> Any:
+        """The cached value (marked as recently used) or ``None``."""
+        with self._lock:
+            if clave not in self._datos:
+                return None
+            self._datos.move_to_end(clave)
+            return self._datos[clave]
+
+    def poner(self, clave: Any, valor: Any) -> None:
+        with self._lock:
+            self._datos[clave] = valor
+            self._datos.move_to_end(clave)
+            while len(self._datos) > self.maxsize:
+                self._datos.popitem(last=False)
+
     def limpiar(self) -> None:
         with self._lock:
             self._datos.clear()

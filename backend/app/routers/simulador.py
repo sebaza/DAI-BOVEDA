@@ -16,6 +16,7 @@ import logging
 from typing import Awaitable, Callable, Literal
 from uuid import UUID
 
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
 from sqlalchemy.engine import Connection
@@ -48,6 +49,8 @@ class _RutaSimulador(APIRoute):
         async def handler(request: Request) -> Response:
             try:
                 return await original(request)
+            except servicio.EjecucionCancelada as exc:
+                raise HTTPException(499, "La ejecución se canceló: el cliente cerró la conexión.") from exc
             except ErrorPalanca as exc:
                 raise HTTPException(422, {"campo": exc.campo, "mensaje": exc.mensaje}) from exc
             except NoAutorizado as exc:
@@ -92,6 +95,14 @@ def vacantes(conn: Connection = Depends(get_neural_conn)):
 Q = "/quantum"
 
 
+def _cliente_se_fue(request: Request) -> bool:
+    """Whether the client already closed the connection (asked from the worker thread of a sync route). Any doubt means it is still there."""
+    try:
+        return bool(anyio.from_thread.run(request.is_disconnected))
+    except Exception:  # noqa: BLE001 - not in a worker thread, no event loop, transport without disconnect: keep the run
+        return False
+
+
 @router.get(f"{Q}/base", response_model=qs.BaseQuantum)
 def quantum_base(tipo: Literal["ucn", "sede", "facultad", "carreras"] = "ucn", valor: str = Query("", max_length=2000),
                  conn: Connection = Depends(get_neural_conn)):
@@ -100,9 +111,10 @@ def quantum_base(tipo: Literal["ucn", "sede", "facultad", "carreras"] = "ucn", v
 
 
 @router.post(f"{Q}/ejecutar", response_model=qs.ResultadoEjecucion)
-def quantum_ejecutar(esc: Escenario, usuario: AuthUser = Depends(_usuario), conn: Connection = Depends(get_neural_conn)):
-    """Ejecuta un escenario sin guardarlo, sobre la versión de datos vigente."""
-    return servicio.ejecutar(esc, None, usuario, conn)
+def quantum_ejecutar(esc: Escenario, request: Request, usuario: AuthUser = Depends(_usuario), conn: Connection = Depends(get_neural_conn)):
+    """Ejecuta un escenario sin guardarlo, sobre la versión de datos vigente. Si el cliente ya cerró la conexión (p. ej. la vista canceló la
+    petición al mover otra palanca) no se calcula ni se audita (499)."""
+    return servicio.ejecutar(esc, None, usuario, conn, cancelada=lambda: _cliente_se_fue(request))
 
 
 @router.get(f"{Q}/escenarios", response_model=list[EscenarioGuardado])
@@ -141,9 +153,9 @@ def quantum_archivar(id: UUID, usuario: AuthUser = Depends(_usuario)):
 
 
 @router.get(f"{Q}/escenarios/{{id}}/ejecutar", response_model=qs.ResultadoEjecucion)
-def quantum_ejecutar_guardado(id: UUID, usuario: AuthUser = Depends(_usuario), conn: Connection = Depends(get_neural_conn)):
+def quantum_ejecutar_guardado(id: UUID, request: Request, usuario: AuthUser = Depends(_usuario), conn: Connection = Depends(get_neural_conn)):
     """Ejecuta un escenario guardado con su propia versión de datos (``version_vigente`` dice si sigue siendo la vigente)."""
-    return servicio.ejecutar_guardado(id, usuario, conn)[1]
+    return servicio.ejecutar_guardado(id, usuario, conn, cancelada=lambda: _cliente_se_fue(request))[1]
 
 
 @router.get(f"{Q}/escenarios/{{id}}/exportar")

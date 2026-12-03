@@ -1,15 +1,19 @@
 """Orchestration of the DAI Quantum API: load a data version, validate and resolve the scenario, run base and scenario with the same seed
-(common random numbers), aggregate the view scope, widen the bands with the backtest, audit (fail closed) and build the allow-listed response.
+(common random numbers, one set of parameter draws), aggregate the view scope, widen the bands with the backtest, audit (fail closed) and build
+the allow-listed response. In-memory caches per process (no shared infrastructure): engine runs by their inputs, results by their fingerprint
+(audited at every delivery); engine runs are serialized by a process-wide lock.
 
 Nothing here touches SQL directly: the mart goes through ``datos`` and the D131 vacancy steps through ``repository.simulador_vacantes``.
 """
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
+import threading
 from datetime import date
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from uuid import UUID
 
 import numpy as np
@@ -17,8 +21,9 @@ import numpy as np
 from app.schemas import AuthUser
 from app.services.simulador import repository as lectura
 from app.services.simulador.quantum import datos, escenarios, validacion
+from app.services.simulador.quantum.datos import CacheVersiones
 from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado, huella, huella_d131
-from app.services.simulador.quantum.motor import VERSION_MOTOR, agregar, proyectar
+from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, sortear_tasas
 from app.services.simulador.quantum.palancas import (
     _EFECTO, _UNIDADES, RANGOS, Alcance, ErrorPalanca, Escenario, _indices, _tramo, limite_absoluto, resolver, validar)
 from app.services.simulador.quantum.schemas import (
@@ -200,23 +205,108 @@ def _cohortes(agg: Mapping[str, np.ndarray], cohortes_anios: Sequence[int], anio
     return filas
 
 
+# ------------------------------------------------------------------------------------------------------ caches and the engine lock
+class EjecucionCancelada(Exception):
+    """The client went away before the run was delivered: nothing more is computed for it and nothing is audited."""
+
+
+# One engine run at a time in the process: each run already spreads its realizations over ``QUANTUM_HILOS`` threads, so concurrent runs (fast
+# edits, other users) would only fight for the same cores. Cache hits never take it.
+_CANDADO = threading.Lock()
+# Values are ``(owners, value)``: a hit counts only for the very objects it was computed from (a loaded data version is immutable and cached by
+# ``datos.cargar``, so in production the same version is the same object; a reloaded or replaced package never reuses a stale entry).
+_PROYECCIONES = CacheVersiones(3)  # (version, engine, S, R, seed, sha256 of the Ajustes) -> Proyeccion (~30 MB at UCN, H=10, R=500)
+_TASAS = CacheVersiones(2)  # (version, R, seed) -> parameter draws shared by base and scenario (~25 MB at UCN, R=500)
+_RESULTADOS = CacheVersiones(64)  # (huella, d131_vigente) -> ResultadoEjecucion (audited again at every delivery)
+
+
+def limpiar_caches() -> None:
+    for cache in (_PROYECCIONES, _TASAS, _RESULTADOS):
+        cache.limpiar()
+
+
+def _en_cache(cache: CacheVersiones, clave, *duenos):
+    valor = cache.buscar(clave)
+    if valor is not None and len(valor[0]) == len(duenos) and all(a is b for a, b in zip(valor[0], duenos)):
+        return valor[1]
+    return None
+
+
+def _firma(ajustes: Ajustes) -> str:
+    h = hashlib.sha256()
+    for x in (ajustes.ingresos, ajustes.mult):
+        x = np.ascontiguousarray(x, dtype=float)
+        h.update(repr(x.shape).encode())
+        h.update(x.tobytes())
+    return h.hexdigest()
+
+
+def _proyeccion(paquete: datos.Paquete, version: str, ajustes: Ajustes, esc: Escenario, cancelada: Callable[[], bool]):
+    """Engine run of ``ajustes`` (cached); misses run under the process-wide lock and reuse the seed's parameter draws."""
+    semestres, r, semilla = 2 * esc.horizonte_anios, esc.realizaciones, esc.semilla
+    clave = (version, VERSION_MOTOR, semestres, r, semilla, _firma(ajustes))
+    proy = _en_cache(_PROYECCIONES, clave, paquete.motor)
+    if proy is not None:
+        return proy
+    with _CANDADO:
+        proy = _en_cache(_PROYECCIONES, clave, paquete.motor)  # computed meanwhile by the run this one waited for
+        if proy is not None:
+            return proy
+        if cancelada():
+            raise EjecucionCancelada()
+        clave_tasas = (version, r, semilla)
+        tasas = _en_cache(_TASAS, clave_tasas, paquete.motor)
+        if tasas is None:
+            tasas = sortear_tasas(paquete.motor, r, semilla)
+            _TASAS.poner(clave_tasas, ((paquete.motor,), tasas))
+        proy = proyectar(paquete.motor, ajustes, semestres, r, semilla, semestral="esperanza", tasas=tasas)
+        _PROYECCIONES.poner(clave, ((paquete.motor,), proy))
+    return proy
+
+
+def _nunca() -> bool:
+    return False
+
+
+# ------------------------------------------------------------------------------------------------------ run
 def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, escenario_id: Optional[UUID] = None, *,
-             vacantes_d131: Optional[Mapping[str, List[dict]]] = None, d131_vigente: bool = False) -> ResultadoEjecucion:
+             vacantes_d131: Optional[Mapping[str, List[dict]]] = None, d131_vigente: bool = False,
+             cancelada: Callable[[], bool] = _nunca) -> ResultadoEjecucion:
     """Runs ``esc`` on ``version`` (``None``: the current one) with the D131 steps ``vacantes_d131`` (a saved snapshot; ``None``: the live
     mart; ``d131_vigente`` flags a saved scenario without snapshot that uses it). ``ErrorPalanca`` / ``VersionNoEncontrada`` before any work is
-    done; ``AuditoriaFallida`` when the run could not be audited (nothing is returned then)."""
+    done; ``AuditoriaFallida`` when the run could not be audited (nothing is returned then); ``EjecucionCancelada`` when ``cancelada()`` says
+    the client is gone (checked before computing and before delivering; a cancelled run is not audited).
+
+    The result is cached by its fingerprint (``huella``: scenario, data and engine versions, D131 inputs) and every delivery, cached or not,
+    is audited. Engine runs are cached by their inputs, so a lever edit reuses the base projection and a change of view scope only aggregates."""
     usada, vigente, paquete = _cargar(conn, version)
     motor = paquete.motor
     vacantes = dict(vacantes_d131) if vacantes_d131 is not None else _vacantes(conn)
     ajustes, avisos_palancas = resolver(esc, motor, vacantes, paquete.ingresos_base)
-    ajustes_base, _ = resolver(esc.model_copy(update={"palancas": []}), motor, vacantes, paquete.ingresos_base)
-    semestres = 2 * esc.horizonte_anios
-    proy_b = proyectar(motor, ajustes_base, semestres, esc.realizaciones, esc.semilla, semestral="esperanza")
-    proy_e = proyectar(motor, ajustes, semestres, esc.realizaciones, esc.semilla, semestral="esperanza") if esc.palancas else proy_b
+    d131 = huella_d131(_instantanea(esc, vacantes, motor))
+    firma = huella(esc, usada, d131)
+    bt = validacion.cargar_backtest(usada, paquete)
+    clave = (firma, bool(d131_vigente))
+    resultado = _en_cache(_RESULTADOS, clave, paquete, bt)
+    if resultado is None:
+        resultado = _calcular(esc, usada, paquete, bt, vacantes, ajustes, avisos_palancas, d131, d131_vigente, cancelada)
+        _RESULTADOS.poner(clave, ((paquete, bt), resultado))
+    if cancelada():
+        raise EjecucionCancelada()
+    resultado = resultado.model_copy(update={"version_vigente": usada == vigente})
+    escenarios.get_repository().auditar(usuario.email, firma, usada, escenario_id)  # fail closed: raises before anything is returned
+    return resultado
+
+
+def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[str, Any], vacantes: Mapping[str, List[dict]], ajustes: Ajustes,
+              avisos_palancas: Sequence[str], d131: str, d131_vigente: bool, cancelada: Callable[[], bool]) -> ResultadoEjecucion:
+    motor = paquete.motor
+    ajustes_base, _ = resolver(esc.model_copy(update={"palancas": []}), motor, dict(vacantes), paquete.ingresos_base)
+    proy_b = _proyeccion(paquete, usada, ajustes_base, esc, cancelada)
+    proy_e = _proyeccion(paquete, usada, ajustes, esc, cancelada) if esc.palancas else proy_b
 
     idx = _indices(esc.alcance_vista, motor, "alcance_vista")
     agg_b, agg_e = agregar(proy_b, idx), agregar(proy_e, idx)
-    bt = validacion.cargar_backtest(usada, paquete)
     medidas = _medidas(bt, esc.alcance_vista)
     medible = _titulacion_medible(proy_b, motor, idx)
     base, rangos_b = _serie(agg_b, medible, medidas)
@@ -240,20 +330,18 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
     usa_vacantes = any(p.tipo == "vacantes" for p in esc.palancas)
     if d131_vigente and usa_vacantes:
         avisos.append("vacantes_d131_vigente")
-    d131 = huella_d131(_instantanea(esc, vacantes, motor))
     supuestos = list(SUPUESTOS) + [SUPUESTO_SOLO_MONTE_CARLO]
     if usa_vacantes:
         supuestos.append(SUPUESTO_VACANTES)
     if any(p.tipo in _EFECTO for p in esc.palancas):
         supuestos.append(SUPUESTO_EFECTO)
 
-    resultado = ResultadoEjecucion(
-        version_datos=usada, version_vigente=usada == vigente, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
+    return ResultadoEjecucion(
+        version_datos=usada, version_vigente=True, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
         horizonte_anios=esc.horizonte_anios, anios=anios, base=base, escenario=escenario, diferencia=_diferencia(agg_b, agg_e, medible),
-        diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios), cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios),
-        rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible, avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
-    escenarios.get_repository().auditar(usuario.email, huella(esc, usada, d131), usada, escenario_id)  # fail closed: raises before anything is returned
-    return resultado
+        diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios),
+        cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios), rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible,
+        avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
 
 
 # ------------------------------------------------------------------------------------------------------ saved scenarios
@@ -299,12 +387,13 @@ def duplicar(id: UUID, usuario: AuthUser, conn) -> EscenarioGuardado:
                                              vacantes_d131=instantanea)
 
 
-def ejecutar_guardado(id: UUID, usuario: AuthUser, conn) -> Tuple[EscenarioGuardado, ResultadoEjecucion]:
+def ejecutar_guardado(id: UUID, usuario: AuthUser, conn, cancelada: Callable[[], bool] = _nunca) -> Tuple[EscenarioGuardado, ResultadoEjecucion]:
     """Runs a saved scenario on its OWN stored data version (``version_vigente`` of the result tells whether that is still the current one) and
     its own D131 snapshot (the live mart, with an aviso, for a scenario saved without one)."""
     g = _guardado(id, usuario)
     instantanea = _como_vacantes(g.vacantes_d131)
-    return g, ejecutar(g.escenario, g.version_datos, usuario, conn, escenario_id=id, vacantes_d131=instantanea, d131_vigente=instantanea is None)
+    return g, ejecutar(g.escenario, g.version_datos, usuario, conn, escenario_id=id, vacantes_d131=instantanea, d131_vigente=instantanea is None,
+                       cancelada=cancelada)
 
 
 # ------------------------------------------------------------------------------------------------------ exports

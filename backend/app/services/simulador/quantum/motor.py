@@ -339,18 +339,30 @@ def _titulados(egresos_sem: np.ndarray, rezago: np.ndarray, prop_titulo: np.ndar
     return _anual(por_semestre, cal.anio_sem, len(cal.anios))
 
 
+def sortear_tasas(datos: DatosMotor, realizaciones: int, semilla: int) -> np.ndarray:
+    """The ``(R, P, J, 5)`` parameter draws ``proyectar`` makes for ``semilla`` (they depend only on ``alfa``, the count and the seed, never on
+    the levers): pass them as ``tasas`` to run several scenarios of one seed without drawing them again."""
+    realizaciones = _entero("realizaciones", realizaciones, 0)
+    semilla_parametros, _ = np.random.SeedSequence(_entero("semilla", semilla, 0)).spawn(2)
+    return _sortear_parametros(np.asarray(datos.alfa, dtype=float), realizaciones, np.random.default_rng(semilla_parametros))
+
+
 def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones: int, semilla: int, *,
-              semestral: Union[bool, Literal["esperanza"]] = False) -> Proyeccion:
+              semestral: Union[bool, Literal["esperanza"]] = False, tasas: Optional[np.ndarray] = None) -> Proyeccion:
     """Projects ``semestres`` semesters after the cut: the expectation (index 0) and ``realizaciones`` seeded Monte Carlo paths. Whole floats
     (``2.0``) are accepted for the three counts; anything else that is not a non-negative integer raises ``ValueError``. ``semestral``: keep
-    the per-semester detail for every row (``True``) or for the expectation only (``"esperanza"``); it never changes the draws."""
+    the per-semester detail for every row (``True``) or for the expectation only (``"esperanza"``); it never changes the draws. ``tasas``: the
+    parameter draws of ``sortear_tasas(datos, realizaciones, semilla)`` (same result, bitwise; they are not drawn again)."""
     (semestres, realizaciones, semilla, cal, stock, alfa, destinos, rezago, prop_titulo, ingresos,
      mult) = _validar(datos, ajustes, semestres, realizaciones, semilla)
     p, j = stock.shape
     anios, filas, n_cohortes = len(cal.anios), realizaciones + 1, len(cal.cohortes_anios)
     aristas = np.argwhere(destinos > 0)  # (E, 2): origin, destination (P = out of scope), row-major order
     semilla_parametros, semilla_proceso = np.random.SeedSequence(semilla).spawn(2)
-    tasas = _sortear_parametros(alfa, realizaciones, np.random.default_rng(semilla_parametros))
+    if tasas is None:
+        tasas = _sortear_parametros(alfa, realizaciones, np.random.default_rng(semilla_parametros))
+    elif np.shape(tasas) != (realizaciones,) + alfa.shape:
+        raise ValueError(f"tasas must have shape {(realizaciones,) + alfa.shape}, got {np.shape(tasas)}")
 
     salida = {nombre: np.zeros((filas, anios, p)) for nombre in ("matricula_activa",) + _FLUJOS}
     salida["flujo_traslados"] = np.zeros((filas, anios, len(aristas)))
