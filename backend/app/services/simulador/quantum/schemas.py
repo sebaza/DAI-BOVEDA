@@ -50,10 +50,13 @@ class Flujo(BaseModel):
 
 
 class FilaCohorte(BaseModel):
-    """Expected active people of one entry cohort per year (``None`` before the cohort enters)."""
+    """Expected active people, egresses and titles of one entry cohort per year (``None`` before the cohort enters); ``titulados`` is ``None``
+    when graduation is not measurable for the scope."""
 
     cohorte: int
     activos: list[float | None]
+    egresos: list[float | None]
+    titulados: list[float | None] | None = None
 
 
 class ResultadoEjecucion(BaseModel):

@@ -196,12 +196,18 @@ def _flujos(agg: Mapping[str, np.ndarray], stock_sem: np.ndarray, anios: Sequenc
     return salida
 
 
-def _cohortes(agg: Mapping[str, np.ndarray], cohortes_anios: Sequence[int], anios: Sequence[int]) -> List[FilaCohorte]:
+def _cohortes(agg: Mapping[str, np.ndarray], cohortes_anios: Sequence[int], anios: Sequence[int], medible: bool) -> List[FilaCohorte]:
+    """Expected actives, egresses and titles (``None`` when graduation is not measurable) of each entry cohort per year; ``None`` before the
+    cohort enters. Cohorts with nothing in the horizon are left out."""
+    def fila(nombre: str, c: int, anio_c: int) -> List[Optional[float]]:
+        return [None if anio_c > y else float(v) for v, y in zip(agg[nombre][c], anios)]
+
     filas = []
     for c, anio_c in enumerate(cohortes_anios):
-        valores = [None if anio_c > y else float(v) for v, y in zip(agg["cohortes_activos"][c], anios)]
-        if any(v for v in valores):
-            filas.append(FilaCohorte(cohorte=int(anio_c), activos=valores))
+        activos, egresos = fila("cohortes_activos", c, anio_c), fila("cohortes_egresos", c, anio_c)
+        titulados = fila("cohortes_titulados", c, anio_c) if medible else None
+        if any(v for v in activos + egresos + (titulados or [])):
+            filas.append(FilaCohorte(cohorte=int(anio_c), activos=activos, egresos=egresos, titulados=titulados))
     return filas
 
 
@@ -340,7 +346,7 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         version_datos=usada, version_vigente=True, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
         horizonte_anios=esc.horizonte_anios, anios=anios, base=base, escenario=escenario, diferencia=_diferencia(agg_b, agg_e, medible),
         diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios),
-        cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios), rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible,
+        cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios, medible), rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible,
         avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
 
 

@@ -19,6 +19,11 @@ type S = { name?: string; type: string; stack?: string; data: unknown[]; lineSty
 
 describe("opcionMatricula", () => {
   const h = [hist(2023, 900), hist(2024, 950)];
+  it("draws the official (SIES) figure as points on the history years only", () => {
+    const o = opcionMatricula(h, serie([950, 960, 970]), serie([950, 1000, 1100]), [2024, 2025, 2026], [{ anio: 2023, matricula_oficial: 1000, programas: 2 }]) as { series: S[] };
+    const oficial = o.series.find((s) => s.name === "Cifra oficial (SIES)") as S;
+    assert.deepEqual(oficial.data, [1000, null, null, null]);
+  });
   const op = opcionMatricula(h, serie([950, 960, 970]), serie([950, 1000, 1100]), [2024, 2025, 2026]) as { series: S[]; xAxis: { data: string[] } };
   const por = (n: string) => op.series.find((s) => s.name === n) as S;
 
@@ -88,13 +93,25 @@ describe("opcionSankey", () => {
 });
 
 describe("opcionCohortes", () => {
-  const filas: FilaCohorte[] = [{ cohorte: 2024, activos: [100, 80, 60] }, { cohorte: 2026, activos: [null, null, 120] }];
+  const filas: FilaCohorte[] = [
+    { cohorte: 2024, activos: [100, 80, 60], egresos: [0, 5, 20], titulados: [0, 1, 9] },
+    { cohorte: 2026, activos: [null, null, 120], egresos: [null, null, 0], titulados: [null, null, 0] },
+  ];
   const op = opcionCohortes(filas, [2024, 2025, 2026]) as { series: { type: string; data: (number | null)[][] }[]; xAxis: { data: string[] }; yAxis: { data: string[] } };
 
   it("is a heatmap with year and cohort axes", () => {
     assert.equal(op.series[0].type, "heatmap");
     assert.deepEqual(op.xAxis.data, ["2024", "2025", "2026"]);
     assert.deepEqual(op.yAxis.data, ["2024", "2026"]);
+  });
+  it("switches between actives, egresses and titles", () => {
+    const eg = opcionCohortes(filas, [2024, 2025, 2026], "egresos") as { series: { data: number[][] }[]; tooltip: { formatter: (p: unknown) => string } };
+    assert.deepEqual(eg.series[0].data, [[0, 0, 0], [1, 0, 5], [2, 0, 20], [2, 1, 0]]);
+    assert.match(eg.tooltip.formatter({ data: [2, 0, 20] }), /egres/);
+    const ti = opcionCohortes(filas, [2024, 2025, 2026], "titulados") as { series: { data: number[][] }[] };
+    assert.deepEqual(ti.series[0].data.find((d) => d[0] === 2 && d[1] === 0), [2, 0, 9]);
+    const sinTit = opcionCohortes([{ ...filas[0], titulados: null }], [2024, 2025, 2026], "titulados") as { series: { data: number[][] }[] };
+    assert.deepEqual(sinTit.series[0].data, []);
   });
   it("cohort heatmap leaves null cells empty, never zero", () => {
     const data = op.series[0].data;

@@ -2,25 +2,26 @@
 
 // Resultados de DAI Quantum: gráfico de matrícula con su rango, impacto frente a la base y, para el año de la línea de tiempo, Sankey y matriz de
 // cohortes. Presentacional: cada gráfico lleva `ariaLabel` y su tabla de datos; cada aviso va junto a la cifra que califica.
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 
-import { formatoCifra, formatoDiferencia, textoAviso, type BaseQuantum, type ResultadoEjecucion } from "../lib/quantum";
+import { formatoCifra, formatoDiferencia, textoAviso, type BaseQuantum, type MedidaCohorte, type ResultadoEjecucion } from "../lib/quantum";
 import { opcionCohortes, opcionMatricula, opcionSankey, NODOS_SANKEY } from "../lib/quantumGraficos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { filasTablaMatricula, rangoFirmado, repartirAvisos } from "../lib/quantumVista";
+import { filasTablaMatricula, rangoFirmado, repartirAvisos, textoInterrupcion } from "../lib/quantumVista";
 import { PALETA } from "../lib/paleta";
 import { EChartsChart } from "./EChartsChart";
-import { Aviso, CARD, MarcoGrafico, Metrica, Titulo, type DatosGrafico } from "./NeuralUI";
+import { Aviso, CARD, MarcoGrafico, Metrica, Segmentado, Titulo, type DatosGrafico } from "./NeuralUI";
 
 const TX = QUANTUM_TEXTOS.resultados;
 const TF = QUANTUM_TEXTOS.flujos;
 
 export function QuantumResultados({ base, r, cargando }: { base: BaseQuantum; r: ResultadoEjecucion; cargando: boolean }) {
-  const opcion = useMemo(() => opcionMatricula(base.historico, r.base, r.escenario, r.anios), [base.historico, r]);
+  const opcion = useMemo(() => opcionMatricula(base.historico, r.base, r.escenario, r.anios, base.oficial), [base.historico, base.oficial, r]);
   const tabla: DatosGrafico = useMemo(() => ({
-    columnas: [TX.columnas.anio, TX.columnas.historico, TX.columnas.base, TX.columnas.escenario, TX.columnas.rango, TX.columnas.diferencia],
-    filas: filasTablaMatricula(base.historico, r),
-  }), [base.historico, r]);
+    columnas: [TX.columnas.anio, TX.columnas.historico, TX.columnas.oficial, TX.columnas.base, TX.columnas.escenario, TX.columnas.rango, TX.columnas.diferencia],
+    filas: filasTablaMatricula(base.historico, r, base.oficial),
+  }), [base.historico, base.oficial, r]);
+  const interrupcion = textoInterrupcion(base.interrupcion_pct);
   const avisos = repartirAvisos(r);
   const ultimo = r.anios.length - 1;
   const dif = r.diferencia.matricula_activa[ultimo];
@@ -30,10 +31,11 @@ export function QuantumResultados({ base, r, cargando }: { base: BaseQuantum; r:
     <div className="min-w-0 space-y-5" aria-busy={cargando}>
       {cargando ? <p role="status" className="text-sm font-medium text-[var(--ucn-azul-claro)]">{QUANTUM_TEXTOS.pagina.calculando} {QUANTUM_TEXTOS.pagina.desactualizado}</p> : null}
       <div className={`${CARD} space-y-3 ${cargando ? "opacity-50" : ""}`}>
-        <Titulo sub={TX.leyenda}>{TX.graficoTitulo}</Titulo>
+        <Titulo sub={base.oficial.length > 0 ? `${TX.leyenda} ${TX.oficialNota}` : TX.leyenda}>{TX.graficoTitulo}</Titulo>
         <MarcoGrafico descripcion={TX.graficoAria} datos={tabla}>
           <EChartsChart option={opcion} height={380} ariaLabel={TX.graficoAria} />
         </MarcoGrafico>
+        {interrupcion ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{interrupcion}</p> : null}
       </div>
       <div className={`${CARD} space-y-3 ${cargando ? "opacity-50" : ""}`}>
         <Titulo>{TX.impacto}</Titulo>
@@ -69,15 +71,19 @@ export function QuantumFlujos({ r, anio, cargando }: { r: ResultadoEjecucion; an
     ];
     return { opcion, tabla: { columnas: [TF.columnas.flujo, TF.columnas.personas], filas } satisfies DatosGrafico };
   }, [flujo]);
+  const [medida, setMedida] = useState<MedidaCohorte>("activos");
+  const medidaVista: MedidaCohorte = medida === "titulados" && !r.titulacion_medible ? "activos" : medida;
+  const medidas: MedidaCohorte[] = r.titulacion_medible ? ["activos", "egresos", "titulados"] : ["activos", "egresos"];
   const cohortes = useMemo(() => {
-    const opc = opcionCohortes(r.cohortes, r.anios) as Record<string, unknown> & { xAxis: Record<string, unknown> };
+    const opc = opcionCohortes(r.cohortes, r.anios, medidaVista) as Record<string, unknown> & { xAxis: Record<string, unknown> };
     const marcado = { ...opc, xAxis: { ...opc.xAxis, axisLabel: { color: PALETA.muted, formatter: (v: string) => (v === String(anio) ? `{sel|${v}}` : v), rich: { sel: { color: PALETA.fg, fontWeight: 700, fontSize: 13 } } } } };
     const tabla: DatosGrafico = {
       columnas: [TF.cohortesColumna, ...r.anios.map(String)],
-      filas: r.cohortes.map((f) => [String(f.cohorte), ...f.activos.map((v) => (v === null ? TF.sinDato : formatoCifra(v)))]),
+      filas: r.cohortes.map((f) => [String(f.cohorte), ...(f[medidaVista] ?? f.activos.map(() => null)).map((v) => (v === null ? TF.sinDato : formatoCifra(v)))]),
     };
     return { opcion: marcado, tabla, alto: Math.max(260, r.cohortes.length * 26 + 100) };
-  }, [r, anio]);
+  }, [r, anio, medidaVista]);
+  const ariaCohortes = TF.cohortesAria.replace("{medida}", TF.cohortesAriaMedida[medidaVista]);
   const titulo = TF.titulo.replace("{anio}", String(anio));
   return (
     <div className={`grid min-w-0 gap-5 lg:grid-cols-2 ${cargando ? "opacity-50" : ""}`} aria-busy={cargando}>
@@ -93,9 +99,10 @@ export function QuantumFlujos({ r, anio, cargando }: { r: ResultadoEjecucion; an
       </section>
       <section className={`${CARD} min-w-0 space-y-3`} aria-label={TF.cohortesTitulo}>
         <Titulo sub={TF.cohortesNota.replace("{anio}", String(anio))}>{TF.cohortesTitulo}</Titulo>
+        <Segmentado etiqueta={TF.cohortesMedida} valor={medidaVista} onCambio={setMedida} opciones={medidas.map((m) => ({ id: m, label: TF.cohortesMedidas[m] }))} />
         {r.cohortes.length === 0 ? <p className="text-sm text-[var(--portal-muted)]">{TF.sinCohortes}</p> : (
-          <MarcoGrafico descripcion={TF.cohortesAria} datos={cohortes.tabla}>
-            <EChartsChart option={cohortes.opcion} height={cohortes.alto} ariaLabel={TF.cohortesAria} />
+          <MarcoGrafico descripcion={ariaCohortes} datos={cohortes.tabla}>
+            <EChartsChart option={cohortes.opcion} height={cohortes.alto} ariaLabel={ariaCohortes} />
           </MarcoGrafico>
         )}
       </section>

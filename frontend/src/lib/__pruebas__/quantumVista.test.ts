@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { Banda, PuntoHistorico, ResultadoEjecucion, Serie } from "../quantum";
+import type { Banda, EscenarioGuardado, PuntoHistorico, ResultadoEjecucion, Serie } from "../quantum";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
-import { anioVigente, filasTablaMatricula, intervaloMs, moverAnio, rangoFirmado, rangosPorSerie, repartirAvisos } from "../quantumVista";
+import { anioVigente, filasTablaMatricula, intervaloMs, moverAnio, puedeModificar, rangoFirmado, rangosPorSerie, repartirAvisos, textoInterrupcion } from "../quantumVista";
 
 describe("línea de tiempo", () => {
   const anios = [2026, 2027, 2028, 2029];
@@ -50,12 +50,34 @@ describe("tabla de matrícula", () => {
   it("has one row per year, history and projection, in text", () => {
     const filas = filasTablaMatricula([hist(2025, 990), hist(2026, 1000)], r);
     assert.deepEqual(filas.map((f) => f[0]), ["2025", "2026", "2027"]);
-    assert.deepEqual(filas[0], ["2025", "990", "—", "—", "—", "—"]);
-    assert.deepEqual(filas[2], ["2027", "—", "1.010", "1.060", "1.050 a 1.070", "+50"]);
+    assert.deepEqual(filas[0], ["2025", "990", "—", "—", "—", "—", "—"]);
+    assert.deepEqual(filas[2], ["2027", "—", "—", "1.010", "1.060", "1.050 a 1.070", "+50"]);
+  });
+  it("shows the official (SIES) figure next to the history, never in projected years", () => {
+    const filas = filasTablaMatricula([hist(2025, 990), hist(2026, 1000)], r, [{ anio: 2025, matricula_oficial: 1100, programas: 3 }]);
+    assert.deepEqual(filas[0], ["2025", "990", "1.100", "—", "—", "—", "—"]);
+    assert.equal(filas[1][2], "—");
   });
   it("formats a signed range", () => {
     assert.equal(rangoFirmado(250, 580), "[+250 … +580]");
     assert.equal(rangoFirmado(-20, 30), "[−20 … +30]");
+  });
+});
+
+describe("escenarios guardados", () => {
+  const g = { autor_correo: "autora@ucn.cl" } as EscenarioGuardado;
+  it("only the author or an administrator may archive or edit", () => {
+    assert.equal(puedeModificar(g, { email: "Autora@UCN.cl ", is_admin: false }), true);
+    assert.equal(puedeModificar(g, { email: "otra@ucn.cl", is_admin: true }), true);
+    assert.equal(puedeModificar(g, { email: "otra@ucn.cl", is_admin: false }), false);
+    assert.equal(puedeModificar(g, null), false);
+  });
+});
+
+describe("interrupción", () => {
+  it("states the share on interruption as part of the active enrollment", () => {
+    assert.match(textoInterrupcion(3.04) ?? "", /3,0 %/);
+    assert.equal(textoInterrupcion(null), null);
   });
 });
 

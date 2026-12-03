@@ -191,7 +191,7 @@ def test_run_returns_base_scenario_and_difference(api):
     f = j["flujos"][0]
     assert set(f) == {"anio", "previo", "ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn", "siguen"}
     assert f["siguen"] >= 0 and f["previo"] >= 0
-    assert j["cohortes"] and all(len(c["activos"]) == 6 for c in j["cohortes"])
+    assert j["cohortes"] and all(len(c["activos"]) == len(c["egresos"]) == 6 for c in j["cohortes"])
     assert "matricula_no_oficial" in j["avisos"] and j["supuestos"]
 
 
@@ -215,6 +215,20 @@ def test_sankey_flows_balance_and_follow_the_engine_semester_stock(api, estado):
         assert f["previo"] + entra - sale == pytest.approx(f["siguen"])
     for antes, despues in zip(flujos, flujos[1:]):
         assert antes["siguen"] == pytest.approx(despues["previo"])
+
+
+def test_cohort_rows_serve_actives_egresses_and_titles(api, estado):
+    """Each cohort row serves its expected actives, egresses and titles per year; egresses and titles add up to the scenario's yearly series."""
+    j = ejecutar(api, esc([palanca(valor=20.0)])).json()
+    filas = j["cohortes"]
+    assert filas and all(set(f) == {"cohorte", "activos", "egresos", "titulados"} for f in filas)
+    for a in range(1, len(j["anios"])):
+        egresos = sum(f["egresos"][a] or 0.0 for f in filas)
+        titulados = sum(f["titulados"][a] or 0.0 for f in filas)
+        assert egresos == pytest.approx(j["escenario"]["egresos"][a]["esperado"])
+        assert titulados == pytest.approx(j["escenario"]["titulados"][a]["esperado"])
+    estado["paquetes"]["v1"] = hacer_paquete(prop_titulo=0.5)
+    assert all(f["titulados"] is None for f in ejecutar(api, esc(nombre="no medible")).json()["cohortes"])
 
 
 def test_base_scenario_with_no_levers_has_zero_difference(api):

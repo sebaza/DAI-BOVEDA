@@ -1,5 +1,5 @@
 // Lógica pura de la vista de DAI Quantum: línea de tiempo, reparto de avisos y filas de las tablas de datos. Sin React ni DOM.
-import type { PuntoHistorico, ResultadoEjecucion, Serie } from "./quantum";
+import type { EscenarioGuardado, PuntoHistorico, PuntoOficial, ResultadoEjecucion, Serie } from "./quantum";
 import { formatoCifra, formatoDiferencia } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
@@ -53,20 +53,34 @@ export function rangosPorSerie(r: Pick<ResultadoEjecucion, "rangos">): { serie: 
 // ---- Tabla de datos del gráfico de matrícula ----
 const firmado = (n: number): string => formatoDiferencia(n, null);
 
-/** Una fila por año (histórico y proyectado): lo mismo que dibuja el gráfico, en texto. */
-export function filasTablaMatricula(historico: readonly PuntoHistorico[], r: ResultadoEjecucion): string[][] {
+/** Una fila por año (histórico y proyectado): lo mismo que dibuja el gráfico, en texto, con la cifra oficial (SIES) junto al histórico. */
+export function filasTablaMatricula(historico: readonly PuntoHistorico[], r: ResultadoEjecucion, oficial: readonly PuntoOficial[] = []): string[][] {
   const T = QUANTUM_TEXTOS.flujos.sinDato;
   const hist = new Map(historico.map((h) => [h.anio, h.matricula_activa]));
+  const sies = new Map(oficial.map((o) => [o.anio, o.matricula_oficial]));
   const anios = [...new Set([...historico.map((h) => h.anio), ...r.anios])].sort((a, b) => a - b);
   return anios.map((anio) => {
     const i = r.anios.indexOf(anio);
     const h = hist.get(anio);
+    const o = sies.get(anio);
     const historicoTxt = h == null ? T : formatoCifra(h);
-    if (i < 0) return [String(anio), historicoTxt, T, T, T, T];
+    const oficialTxt = o == null ? T : formatoCifra(o);
+    if (i < 0) return [String(anio), historicoTxt, oficialTxt, T, T, T, T];
     const e = r.escenario.matricula_activa[i];
     const d = r.diferencia.matricula_activa[i];
-    return [String(anio), historicoTxt, formatoCifra(r.base.matricula_activa[i].esperado), formatoCifra(e.esperado), `${formatoCifra(e.p5)} a ${formatoCifra(e.p95)}`, firmado(d.esperado)];
+    return [String(anio), historicoTxt, oficialTxt, formatoCifra(r.base.matricula_activa[i].esperado), formatoCifra(e.esperado), `${formatoCifra(e.p5)} a ${formatoCifra(e.p95)}`, firmado(d.esperado)];
   });
+}
+
+/** Solo el autor (correo sin distinguir mayúsculas) o un administrador archiva o edita un escenario guardado; sin usuario, nadie. */
+export function puedeModificar(g: Pick<EscenarioGuardado, "autor_correo">, usuario: { email: string; is_admin: boolean } | null): boolean {
+  if (!usuario) return false;
+  return usuario.is_admin || g.autor_correo.trim().toLowerCase() === usuario.email.trim().toLowerCase();
+}
+
+/** Frase sobre la proporción de la matrícula en interrupción (en %, del alcance); `null` si no se informa. */
+export function textoInterrupcion(pct: number | null): string | null {
+  return pct === null ? null : QUANTUM_TEXTOS.resultados.interrupcion.replace("{pct}", pct.toFixed(1).replace(".", ","));
 }
 
 /** Cifra firmada con su rango, p. ej. «[+250 … +580]». */

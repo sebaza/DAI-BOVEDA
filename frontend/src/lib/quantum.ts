@@ -44,7 +44,9 @@ export interface Flujo {
   dejo_ucn: number;
   siguen: number;
 }
-export interface FilaCohorte { cohorte: number; activos: (number | null)[] }
+/** Por cohorte de ingreso y año: activos, egresos y titulados esperados (`null` antes de que ingrese; `titulados` es `null` si la titulación no es medible). */
+export interface FilaCohorte { cohorte: number; activos: (number | null)[]; egresos: (number | null)[]; titulados: (number | null)[] | null }
+export type MedidaCohorte = "activos" | "egresos" | "titulados";
 export interface ResultadoEjecucion {
   version_datos: string;
   version_vigente: boolean;

@@ -14,7 +14,8 @@ import {
 } from "../lib/quantumPalancas";
 import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fallo, type FalloBase } from "../lib/quantumEjecucion";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { anioVigente, repartirAvisos } from "../lib/quantumVista";
+import { anioVigente, puedeModificar, repartirAvisos } from "../lib/quantumVista";
+import { getStoredUser, type AuthUser } from "../lib/session";
 import { Aviso, ErrorCarga, Esqueleto } from "./NeuralUI";
 import { QuantumEscenarios } from "./QuantumEscenarios";
 import { QuantumLineaTiempo } from "./QuantumLineaTiempo";
@@ -70,6 +71,9 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
   const [reintentoBase, setReintentoBase] = useState(0);
   const [reintentoLista, setReintentoLista] = useState(0);
   const yaCalculo = useRef(false);
+  // Quién mira (solo para mostrar «Archivar»; el backend es quien autoriza). Se lee tras montar: en el servidor no hay sesión.
+  const [usuario, setUsuario] = useState<AuthUser | null>(null);
+  useEffect(() => setUsuario(getStoredUser()), []);
 
   const claveAlcance = `${alcance.tipo}|${alcance.valor}`;
   const alcanceCompleto = alcance.tipo === "ucn" || alcance.valor !== "";
@@ -200,6 +204,17 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
     cargarGuardado(g);
     return TX.filtros.duplicado;
   });
+  const archivar = () => {
+    if (!guardado || !window.confirm(TX.filtros.confirmarArchivar.replace("{nombre}", guardado.nombre))) return;
+    void accion(async () => {
+      await quantumApi.archivar(guardado.id);
+      await refrescarLista();
+      editado();
+      setSeleccionId("");
+      setEditable(true);
+      return TX.filtros.archivado;
+    });
+  };
   const exportar = (f: FormatoExportacion) => accion(async () => { await descargarExportacion(guardado!.id, f); return TX.filtros.descargado; }, true);
 
   const avisos = resultado ? repartirAvisos(resultado) : null;
@@ -208,7 +223,7 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
       <QuantumEscenarios
         catalogo={inicial.catalogo} alcance={alcance} onAlcance={cambiarAlcance} horizonte={horizonte} horizontes={inicial.horizontes} onHorizonte={(h) => { editado(); setHorizonte(h); }}
         nombre={nombre} onNombre={(n) => { editado(); setNombre(n); }} guardados={guardados} seleccionId={seleccionId} onSeleccion={seleccionar} sucio={sucio} ocupado={ocupado}
-        onGuardar={guardar} onDuplicar={duplicar} onExportar={exportar}
+        onGuardar={guardar} onDuplicar={duplicar} onExportar={exportar} puedeArchivar={guardado !== null && puedeModificar(guardado, usuario)} onArchivar={archivar}
       />
       {mensaje ? <p role={mensaje.ok ? "status" : "alert"} className={`text-sm font-medium ${mensaje.ok ? "text-[var(--ucn-azul-claro)]" : "text-ucn-tierra-clara"}`}>{mensaje.texto}</p> : null}
       {falloPagina ? <ErrorCarga mensaje={falloPagina.mensaje} status={falloPagina.status} titulo={falloPagina.titulo ?? undefined} /> : null}

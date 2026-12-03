@@ -37,6 +37,9 @@ export interface PropsEscenarios {
   onGuardar: () => void;
   onDuplicar: () => void;
   onExportar: (f: FormatoExportacion) => void;
+  /** El usuario es el autor del escenario elegido o un administrador: puede archivarlo. */
+  puedeArchivar: boolean;
+  onArchivar: () => void;
 }
 
 export function QuantumEscenarios(p: PropsEscenarios) {
@@ -85,6 +88,7 @@ export function QuantumEscenarios(p: PropsEscenarios) {
         </div>
         <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeGuardar} onClick={p.onGuardar} aria-describedby={`${id}-ayuda`}>{TX.guardar}</button>
         <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeUsarGuardado} onClick={p.onDuplicar}>{TX.duplicar}</button>
+        {hayGuardado && p.puedeArchivar ? <button type="button" className={`${BOTON} min-h-11`} disabled={p.ocupado} onClick={p.onArchivar}>{TX.archivar}</button> : null}
         <fieldset className="flex items-center gap-2 border-0 p-0" disabled={!puedeUsarGuardado} aria-label={TX.exportar}>
           <span className="text-sm font-semibold text-[var(--portal-fg)]" aria-hidden="true">{TX.exportar}</span>
           <button type="button" className={`${BOTON} min-h-11`} onClick={() => p.onExportar("csv")}>{TX.exportarCsv}</button>
