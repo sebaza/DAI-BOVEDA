@@ -1,10 +1,10 @@
 # DAI Quantum, fase 1 «Quantum Core»: método, supuestos y validación
 
-**Versión:** 0.1 · 02-12-2026 · Decisión D132 (`00_plan.md`). Diseño: `docs/superpowers/specs/2026-12-02-quantum-core-design.md`. Diagnóstico de la fase 0: `docs/quantum/fase0-diagnostico.md`. Cifras de validación medidas sobre la versión de datos de desarrollo `q202612022159`.
+**Versión:** 0.2 · 03-12-2026 (correcciones de la revisión final) · 0.1 · 02-12-2026 · Decisión D132 (`00_plan.md`). Diseño: `docs/superpowers/specs/2026-12-02-quantum-core-design.md`. Diagnóstico de la fase 0: `docs/quantum/fase0-diagnostico.md`. Cifras de validación medidas sobre la versión de datos de desarrollo `q202612022159`.
 
 ## 1. Qué responde
 
-Si una carrera, una facultad, una sede o la UCN cambia la matrícula nueva, las vacantes, la retención de primer año, la salida en años posteriores o el egreso oportuno, ¿cuántos estudiantes habría cada año (hasta 15 años), cuántos egresarían y titularían por año y por cohorte, y cuánto cambia frente al escenario base? Cada resultado lleva un rango y los supuestos a la vista. Solo agregados: ninguna cifra por estudiante.
+Si una carrera, una facultad, una sede o la UCN cambia la matrícula nueva, las vacantes, la retención de primer año, la salida en años posteriores o el egreso oportuno, ¿cuántos estudiantes habría cada año (hasta 15 años), cuántos egresarían y titularían por año y por cohorte, y cuánto cambia frente al escenario base? Cada resultado lleva un rango y los supuestos a la vista. Solo agregados: ninguna cifra por estudiante. En la fase 1 la página compara **un** escenario (el que se edita o uno guardado) con el escenario base; comparar varios escenarios guardados a la vez queda para la fase 2.
 
 DAI Quantum es una evolución del módulo DAI Simulador (ruta `/simulador`): la pestaña «Escenarios» va primera y «Vacantes» (D131) segunda. No está en el modo Pages.
 
@@ -30,9 +30,9 @@ Hay un solo motor: el backtest corre con el mismo código que se sirve, así que
 - **Población:** el pregrado de DAI Neural, es decir, las filas de `neural_mart.snapshot_t3` con `k = 0` (la misma de `vista_historica`). Postgrado, planes especiales y continuidad de estudios quedan fuera.
 - **Desenlaces:** cinco, mutuamente excluyentes: `egreso`, `cambio_programa`, `eliminacion`, `dejo_ucn` y `sigue`. Las clases de salida son exactamente las de `vista_historica.clasificar` (más la eliminación académica). Un traslado cuenta como cambio de programa solo donde `programa_traslados.cuenta_abandono`. La interrupción no es salida.
 - **Semestre desde el ingreso `j`:** semestres regulares desde la admisión; `j = 1` es el semestre de admisión.
-- **Matrícula activa anual:** el stock al primer semestre del año (`AAAA10`), después de que entra la cohorte nueva. Los flujos del año suman sus dos semestres. Es la definición de DAI Neural, **no** la cifra oficial (SIES), que se cuenta de otra forma.
+- **Matrícula activa anual:** el stock al primer semestre del año (`AAAA10`), después de que entra la cohorte nueva. Los flujos del año suman sus dos semestres proyectados. Hay dos años de medio año: el de corte (solo 202620) y el último del horizonte (el motor da `2H` pasos semestrales desde 202620, así que termina en el `AAAA10` del último año). La respuesta los informa en `periodos_por_anio`, el CSV en la columna `periodos` y la página los rotula («2026 (solo 2.º semestre)», «2036 (solo 1.er semestre)»). Es la definición de DAI Neural, **no** la cifra oficial (SIES), que se cuenta de otra forma.
 - **Cohortes nuevas:** entran solo en `AAAA10`, en `j = 1`.
-- **Titulación:** Redes mide por programa la proporción de egresos con fila enlazada en `neural_core.titulacion` y la distribución del rezago egreso → título. El motor convierte egresos en titulados por año y por cohorte sin restarlos del stock. Con una proporción enlazada menor a 0,80 la página muestra solo egresos y el aviso «titulación no medible con los datos actuales». En la UCN la proporción enlazada es 0,9254 (7.337 egresos).
+- **Titulación:** Redes mide por programa la proporción de egresos con fila enlazada en `neural_core.titulacion` y la distribución del rezago egreso → título. El motor convierte egresos en titulados por año y por cohorte sin restarlos del stock. Los egresos anteriores al corte no se convierten, así que la titulación de los primeros años proyectados queda subestimada (supuesto servido con cada resultado). Con una proporción enlazada menor a 0,80 la página muestra solo egresos y el aviso «titulación no medible con los datos actuales». En la UCN la proporción enlazada es 0,9254 (7.337 egresos).
 
 ## 4. Ventanas, contracción y stock
 
@@ -56,15 +56,19 @@ Paso semestral desde 202620 hasta el horizonte (1, 3, 5, 10 o 15 años; se muest
 
 **Conservación**, verificada en las pruebas: por carrera, activos(t+1) = activos(t) + ingresos + traslados entrantes − egresos − salidas por causa − traslados salientes. En la UCN los traslados internos suman cero. Nada es negativo, y las tasas están en [0, 1] con suma ≤ 1 en cada `j`.
 
-El valor central es determinista (valor esperado con las medias de la Dirichlet). El rango sale de **Monte Carlo** con semilla: en cada realización se sortea cada fila de tasas desde su Dirichlet (incertidumbre del parámetro) y luego los eventos como multinomiales sobre el stock (variación del proceso). Se informan los percentiles 5, 50 y 95. Por defecto son 500 realizaciones; el máximo es 1.000 con alcance UCN y 2.000 en otro caso. Base y escenario comparten los mismos sorteos (números aleatorios comunes), de modo que las diferencias son pareadas. El resultado depende solo de las entradas y de la semilla, nunca del número de hilos.
+El valor central es determinista (valor esperado con las medias de la Dirichlet). El rango sale de **Monte Carlo** con semilla: en cada realización se sortea cada fila de tasas desde su Dirichlet (incertidumbre del parámetro) y luego los eventos como multinomiales sobre el stock (variación del proceso). Se informan los percentiles 5, 50 y 95. Por defecto son 500 realizaciones; el máximo es 1.000 con alcance UCN y 2.000 en otro caso. Base y escenario comparten los mismos sorteos (números aleatorios comunes): los parámetros se sortean una sola vez por semilla y se pasan a ambas corridas, de modo que las diferencias son pareadas. El resultado depende solo de las entradas y de la semilla, nunca del número de hilos.
+
+**Flujos de un año (Sankey).** `previo` es el stock que llega al `AAAA10` antes de que entre la cohorte nueva, y `siguen` el stock después del último semestre proyectado del año (el `AAAA20`, o el `AAAA10` en el último año). Entradas y salidas cuadran exactamente: `previo + ingresos + traslados entrantes − egresos − cambios de programa − eliminación − dejó la UCN = siguen`, y `siguen` de un año es `previo` del siguiente.
+
+**Matriz de cohortes.** Por cohorte de ingreso y año se sirven los activos, los egresados y los titulados esperados (estos últimos solo si la titulación es medible); la página tiene un selector entre las tres.
 
 ## 6. Palancas
 
-Cada palanca se aplica **igual a cada carrera del grupo** (la misma variación en %, en pp o en pasos de vacantes; no se reparte un total). Puede aplicarse de inmediato, desde un año o gradualmente entre dos años.
+Cada palanca se aplica **igual a cada carrera del grupo** (la misma variación en %, en pp o en pasos de vacantes; no se reparte un total). Puede aplicarse de inmediato, desde un año o gradualmente entre dos años. En un alcance de grupo la interfaz muestra a cuántas carreras llega cada palanca («N carreras · por carrera») y la matrícula nueva parte en %. En personas, el valor se suma a **cada** carrera del grupo con ingresos base (las que no tienen ingresos no cambian) y el backend rechaza con 422 un valor mayor que el 50 % de los ingresos base de la carrera con menos ingresos del alcance; con los datos de desarrollo, en la UCN ese tope es ±1,5 personas por carrera (la carrera con menos ingresos tiene 3).
 
 | Palanca | Unidad | Rango | Cómo actúa | Tipo |
 |---|---|---|---|---|
-| Matrícula nueva | absoluto o % | −50 % a +50 %, y ≥ 0 | cambia el tamaño de la cohorte que entra | controlable |
+| Matrícula nueva | % o personas | en %: −50 % a +50 %; en personas: ± el 50 % de los ingresos base de la carrera con menos ingresos del alcance (por carrera) | cambia el tamaño de la cohorte que entra | controlable |
 | Vacantes | personas, pasos de 5 | solo los tramos que existen en D131 | matrícula esperada del tramo = vacantes − vacantes sin llenar; la curva se supone estable después de 2027 | controlable |
 | Retención de primer año | pp | −20 a +20 | escala `eliminacion` + `dejo_ucn` en `j = 1, 2` con un factor que se resuelve por carrera (bisección) para lograr el Δ pp sobre su retención base | supuesto de efecto |
 | Salida en años posteriores | % | −50 % a +50 % | multiplica `eliminacion` + `dejo_ucn` en `j ≥ 3` | supuesto de efecto |
@@ -78,7 +82,9 @@ Cada palanca se aplica **igual a cada carrera del grupo** (la misma variación e
 
 ## 7. Escenarios guardados
 
-Se crean, editan, duplican, archivan (no hay DELETE), comparan y exportan a CSV y JSON. Cada uno guarda palancas, alcance, horizonte, semilla, realizaciones, `version_datos` del mart y `version_motor`. Ejecutar dos veces el mismo escenario da el mismo resultado, porque el mart conserva las versiones anteriores y el resultado se recalcula (una caché en memoria indexa por la huella). El escenario base viene incluido: ingresos de 2026 constantes y tasas actuales constantes.
+Se crean, editan, duplican, archivan (botón «Archivar» con confirmación, visible solo para el autor o un administrador; no hay DELETE) y exportan a CSV y JSON. Cada uno guarda palancas, alcance, horizonte, semilla, realizaciones, `version_datos` del mart, `version_motor` y, si usa la palanca de vacantes, **una copia de los tramos D131 que usó** (cambio de vacantes y vacantes sin llenar por carrera, dentro de `parametros`): el mart de D131 se reescribe sin versiones, así que el escenario se ejecuta sobre su copia. Un escenario guardado antes de existir la copia usa los tramos vigentes y lo avisa. Las ejecuciones sin guardar incluyen en la huella (y en la respuesta, `huella_d131`) un hash de los tramos D131 que usaron; el CSV y el JSON exportados lo llevan. Ejecutar dos veces el mismo escenario da el mismo resultado, porque el mart conserva las versiones anteriores y el resultado se recalcula. Al editar un escenario guardado con una versión de datos anterior, la vista previa usa la vigente y la página avisa que al guardar conserva la suya. El escenario base viene incluido: ingresos de 2026 constantes y tasas actuales constantes.
+
+**Caché y latencia.** Cada proceso del backend guarda en memoria (sin infraestructura compartida) las corridas del motor, indexadas por sus entradas (versión de datos, versión del motor, horizonte, realizaciones, semilla y ajustes), los sorteos de parámetros de cada semilla y los resultados, indexados por la huella. Cada entrega, venga o no de la caché, se audita. Las corridas del motor se serializan con un candado por proceso, y una petición que el cliente ya canceló no se calcula ni se audita. Así, al mover una palanca se reutiliza la base y al cambiar solo el alcance de la vista no se vuelve a proyectar. Medido en desarrollo (UCN, `servicio.ejecutar` completo): 10 años y 500 realizaciones, 1,1–1,2 s la primera vez; 15 años y 500, 1,6–1,8 s; un cambio de palanca, 0,8–1,2 s; la misma petición repetida, 0,04 s. Con 15 años y 1.000 realizaciones la primera ejecución sigue en 3–4 s (dos corridas del motor; el Monte Carlo no escala más allá de unos 8 hilos). Una corrida en caché ocupa unos 30 MB con 10 años y 500 realizaciones y unos 95 MB con 15 años y 1.000; se guardan a lo más tres.
 
 Todo usuario con acceso al módulo ve y ejecuta los escenarios no archivados y puede duplicarlos; solo el autor o un administrador edita y archiva. Cada ejecución se audita en `boveda.simulador_ejecucion`; si no se puede registrar, la ejecución falla (falla cerrado). La persistencia exige la migración `backend/sql/010_simulador_escenarios.sql` (tablas `simulador_escenario` y `simulador_ejecucion`; `boveda_app` recibe SELECT, INSERT y UPDATE sobre la primera e INSERT sobre la segunda, sin DELETE).
 
@@ -108,7 +114,8 @@ Sesgo de la matrícula activa del motor (proyectado − observado): +1.361 en 20
 
 - **Puerta.** En el origen 202210, la UCN y a 2 o más años, el motor le gana a la persistencia: matrícula activa 0,0433 contra 0,0858 y egresos 0,2756 contra 0,3903. Resultado: `gana_a_persistencia = true` y `aviso_validacion = false`. La puerta solo se evalúa en 202210 porque la población de los orígenes anteriores está truncada por la izquierda y sesga las referencias. No bloquea: si falla, la página muestra un aviso destacado.
 - **La tendencia lineal le gana al motor en 202210** (0,015 contra 0,041). En 202110 y 202010 le gana la persistencia (0,045 contra 0,068 y 0,080 contra 0,130), con la población truncada antes de 2022. El motor sobreproyecta la matrícula en los tres orígenes (+3 % a +12 %).
-- **Cobertura.** El rango 5–95 % del Monte Carlo cubre 0 en todos los plazos (1 a 6 años): las bandas son demasiado angostas (≈ ±0,6 %) frente a un sesgo residual de ≈ 3 %. Por eso el rango se **ensancha**: donde la cobertura del backtest en el plazo es menor a 0,80, se suma linealmente `1,96 × escala(plazo) × esperado` a ambos lados (extremo inferior en 0), con la escala de error de nivel medida en el backtest, como en D129. La cobertura ensanchada es 1,0 en todos los plazos, pero es **dentro de la muestra**: la escala se calibra con los mismos tres orígenes, así que 1,0 es por construcción. Con tres orígenes la cobertura es además gruesa (pasos de 1/3). La página dice cuál de los dos rangos muestra.
+- **Cobertura.** El rango 5–95 % del Monte Carlo cubre 0 en todos los plazos (1 a 6 años): las bandas son demasiado angostas (≈ ±0,6 %) frente a un sesgo residual de ≈ 3 %. Por eso el rango se **ensancha**: donde la cobertura del backtest en el plazo es menor a 0,80, se suma linealmente `1,96 × escala(plazo) × esperado` a ambos lados (extremo inferior en 0), con la escala de error de nivel medida en el backtest, como en D129. La cobertura ensanchada es 1,0 en todos los plazos, pero es **dentro de la muestra**: la escala se calibra con los mismos tres orígenes, así que 1,0 es por construcción. Con tres orígenes la cobertura es además gruesa (pasos de 1/3).
+- **Rango por serie.** Cada serie se ensancha con su propia escala y su propia cobertura: la matrícula con las de matrícula, los egresos con las de egresos y cada salida por causa (cambio de programa, eliminación, dejó la UCN) con las de salidas. Ingresos, traslados entrantes y titulados no se validan con años pasados y muestran solo el rango del Monte Carlo. La respuesta dice el rango de cada serie (`rangos`: `ensanchado_backtest`, `monte_carlo` o `solo_monte_carlo`), el CSV lo trae por fila y la página lo explica en «Metodología y validación».
 
 ## 9. Conciliación con el dato oficial (SIES)
 
@@ -128,6 +135,8 @@ La matrícula activa de Quantum no es la oficial. En la UCN, frente a `mv_matric
 | 2025 | 11.505 | 11.645 | −1,2 % |
 | 2026 | 12.143 | 12.139 | 0,0 % |
 
+La página muestra la cifra oficial (SIES) del alcance como puntos en el gráfico de matrícula (sin unirlos a la proyección) y en su tabla de datos, y bajo el gráfico la proporción de la matrícula del alcance que está en interrupción al corte.
+
 La diferencia grande antes de 2022 se debe a la **truncación por la izquierda**: la población de `snapshot_t3` no incluye las cohortes anteriores a 2015, así que la matrícula previa a 2021 está subestimada. Por eso el backend sirve la historia desde 2022 y el documento trae la serie oficial como referencia. Cifras de la versión de desarrollo `q202612021944` (las de 2016–2026 no cambiaron en las versiones siguientes).
 
 ## 10. Lo que no considera y límites conocidos
@@ -140,7 +149,8 @@ La diferencia grande antes de 2022 se debe a la **truncación por la izquierda**
 - **Truncación por la izquierda:** la historia sirve desde 2022 (brecha con SIES de −58,7 % en 2016 a 0,0 % en 2026).
 - **Rezago de una casilla en los entrantes del segundo semestre:** quien entra en `AAAA20` aparece un semestre después en el flujo de entrantes.
 - **Salidas del backtest sin neteo de traslados internos:** se suman por programa, igual que lo observado, así que no descuentan los traslados que entran a otra carrera de la UCN.
-- **Egresos previos al corte no convertidos en titulados:** los egresos anteriores al corte no se traducen a titulaciones en el motor.
+- **Egresos previos al corte no convertidos en titulados:** los egresos anteriores al corte no se traducen a titulaciones en el motor (titulación subestimada en los primeros años).
+- **Flujos de medio año** en el año de corte y en el último año del horizonte (ver sección 3).
 - **Palancas de tasa apiladas** multiplican factores; no suman pp (ver sección 6).
 - **Umbral de titulación medible 0,80:** bajo él solo se muestran egresos.
 - **Matrícula de DAI Neural, no la oficial.** Quantum no produce la cifra SIES.
@@ -154,4 +164,4 @@ Solo agregados: ninguna fila por persona sale del backend y el mart no guarda cl
 
 Cómo construir y cargar el documento y cómo aplicar la migración 010 está en el `README.md` (sección «DAI Simulador»). Variables del backend: `QUANTUM_HILOS` (hilos del Monte Carlo; por defecto `min(8, núcleos)`) y `QUANTUM_SKIP_PERF=1` (omite la prueba de rendimiento en las pruebas).
 
-Pendiente: la verificación en navegador de la pestaña «Escenarios». La migración 010 no está aplicada en el esquema `boveda` local de desarrollo y aplicarla es decisión del dueño.
+La migración 010 está aplicada en el esquema `boveda` local de desarrollo (decisión del dueño, 03-12-2026). Pendientes: la verificación en navegador de la pestaña «Escenarios» y, para la fase 2, comparar varios escenarios guardados a la vez.
