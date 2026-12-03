@@ -25,6 +25,7 @@ CORTE = "202610"                                  # last closed regular period r
 VENTANA = ("202120", "202610")                    # rate window: the last 10 closed regular periods (5 years)
 CAUSA_HASTA = "202410"                            # the exit cause (state E) is incomplete after this period
 M_CONTRACCION = 30                                # prior weight (pseudo-people) of the faculty rates
+VIDA_MEDIA_EGRESO_SEM = 4                         # half-life, in regular semesters (2 years), of the recency weights of the egreso hazard
 MIN_RIESGO = 30                                   # people at risk for a slot to have its own rates
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 ORIGENES = ("202010", "202110", "202210")         # backtest origins
@@ -35,7 +36,7 @@ FUERA_ALCANCE = "fuera_alcance"                   # destination program outside 
 _SIN_EVENTO = 10 ** 9                             # ordinal "after everything": a censored episode has no event
 
 _CLASE_A_EVENTO = {"egresado": "egreso", "eliminado": "eliminacion", "cambio_programa": "cambio_programa", "dejo_ucn": "dejo_ucn"}
-_I_ELIM, _I_DEJO = EVENTOS.index("eliminacion"), EVENTOS.index("dejo_ucn")
+_I_EGRESO, _I_ELIM, _I_DEJO = EVENTOS.index("egreso"), EVENTOS.index("eliminacion"), EVENTOS.index("dejo_ucn")
 _HORIZONTE_ABIERTO = 10 ** 6                      # ``clasificar`` without a horizon cut: every exit is classified
 
 
@@ -86,6 +87,46 @@ def _conteos(expo: pd.DataFrame, por: str) -> Dict[Any, np.ndarray]:
     return salida
 
 
+def _pesos(expo: pd.DataFrame, por: str, ultimo_periodo: Optional[str], vida_media_sem: float) -> Dict[Any, np.ndarray]:
+    """``{key: (J, 3)}`` of the weighted exposure per slot for the egreso hazard: columns ``sum w``, ``sum w^2``, ``sum w * [egreso]``.
+
+    Rows of ``ultimo_periodo`` and later are dropped (numerator and denominator; its egreso recording is incomplete). Each remaining row weighs
+    ``0.5 ** (edad / vida_media_sem)``, ``edad`` being the number of regular semesters between its period and the last period retained.
+    Without ``ultimo_periodo`` nothing is dropped and the weights are relative to the last period present."""
+    d = expo if ultimo_periodo is None else expo[expo["periodo"] < ultimo_periodo]
+    if d.empty:
+        return {}
+    ordinal = d["periodo"].map({p: base_ordinal(p) for p in d["periodo"].unique()}).to_numpy(dtype=float)
+    w = 0.5 ** ((ordinal.max() - ordinal) / vida_media_sem)
+    tabla = pd.DataFrame({por: d[por].to_numpy(), "j": d["j"].to_numpy(), "w": w, "w2": w * w, "we": w * (d["evento"] == "egreso").to_numpy()})
+    salida = {}
+    for clave, g in tabla.groupby([por, "j"])[["w", "w2", "we"]].sum().groupby(level=0):
+        slots = g.index.get_level_values("j").to_numpy()
+        c = np.zeros((int(slots.max()), 3))
+        c[slots - 1] = g.to_numpy()
+        salida[clave] = c
+    return salida
+
+
+def _efectivos(c: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """Count vector the Dirichlet and the shrinkage consume: total = Kish effective size ``(sum w)^2 / sum w^2`` of the weighted exposure;
+    egreso = ``n_eff * p_e`` with ``p_e = sum w * [egreso] / sum w``; every other outcome = ``n_eff * (1 - p_e)`` times its share among the
+    non-egreso outcomes of the unweighted counts ``c`` (``(rows, 5)``); ``w`` is ``(rows, 3)`` as in ``_pesos`` (a missing row is zero weight)."""
+    if w.shape[0] < c.shape[0]:
+        w = np.vstack([w, np.zeros((c.shape[0] - w.shape[0], 3))])
+    w = w[:c.shape[0]]
+    w1, w2, we = w[:, 0], w[:, 1], w[:, 2]
+    n_eff = np.divide(w1 * w1, w2, out=np.zeros_like(w1), where=w2 > 0)
+    p_e = np.divide(we, w1, out=np.zeros_like(w1), where=w1 > 0)
+    otros = c.copy()
+    otros[:, _I_EGRESO] = 0.0
+    resto = otros.sum(1, keepdims=True)
+    parte = np.divide(otros, resto, out=np.zeros_like(otros), where=resto > 0)
+    salida = parte * (n_eff * (1 - p_e))[:, None]
+    salida[:, _I_EGRESO] = n_eff * p_e
+    return salida
+
+
 def _j_max(c: np.ndarray, min_riesgo: int) -> int:
     """Length of the leading run of slots with at least ``min_riesgo`` people at risk (0 when slot 1 already fails)."""
     ok = c.sum(1) >= min_riesgo
@@ -114,9 +155,12 @@ def _participacion(expo_causa: pd.DataFrame) -> Tuple[Dict[Any, Tuple[float, flo
     return por("cod_programa"), por("facultad"), (float(elim.sum()) / n if n else 0.5)
 
 
-def _prior(c: np.ndarray, s_elim: float, j_max: int) -> np.ndarray:
-    """``(j_max, 5)`` outcome proportions per slot of a pooled profile (last row pools the tail), exits split ``s_elim`` / ``1 - s_elim``."""
+def _prior(c: np.ndarray, s_elim: float, j_max: int, w: Optional[np.ndarray] = None) -> np.ndarray:
+    """``(j_max, 5)`` outcome proportions per slot of a pooled profile (last row pools the tail), exits split ``s_elim`` / ``1 - s_elim``.
+    With the weighted exposure ``w`` the egreso proportion is the weighted one and the others keep their unweighted relative shares."""
     filas = _con_cola(c, j_max)
+    if w is not None:
+        filas = _efectivos(filas, _con_cola(w, j_max))
     n = filas.sum(1, keepdims=True)
     p = np.divide(filas, n, out=np.full_like(filas, 1.0 / filas.shape[1]), where=n > 0)
     salida = p[:, _I_ELIM] + p[:, _I_DEJO]
@@ -124,7 +168,8 @@ def _prior(c: np.ndarray, s_elim: float, j_max: int) -> np.ndarray:
     return p
 
 
-def tasas(expo: pd.DataFrame, expo_causa: pd.DataFrame, m: int = M_CONTRACCION, min_riesgo: int = MIN_RIESGO) -> Dict[str, Dict[str, Any]]:
+def tasas(expo: pd.DataFrame, expo_causa: pd.DataFrame, m: int = M_CONTRACCION, min_riesgo: int = MIN_RIESGO,
+          ultimo_periodo: Optional[str] = None, vida_media_sem: float = VIDA_MEDIA_EGRESO_SEM) -> Dict[str, Dict[str, Any]]:
     """Dirichlet posterior parameters per program: ``{cod_programa: {"j_max", "alfa" (j_max x 5, ``EVENTOS`` order), "n_riesgo", "fuente"}}``.
 
     ``alfa[j] = counts[j] + m * p_facultad(j)``. The total exit (``eliminacion + dejo_ucn``) counts come from ``expo``; their split is the
@@ -132,18 +177,28 @@ def tasas(expo: pd.DataFrame, expo_causa: pd.DataFrame, m: int = M_CONTRACCION, 
     share). The last slot (``j_max``) pools every later slot of the program. ``n_riesgo`` is the raw number at risk of each slot. A program
     with fewer than ``min_riesgo`` at risk in slot 1 has ``fuente == "facultad"``: its ``alfa`` is exactly its faculty's posterior (faculty
     ``j_max``, counts, prior and cause split; own counts are not blended in). ``n_riesgo``'s last entry is the raw at-risk count of that
-    slot, not the tail row's pooled exposure. A faculty without enough people at risk borrows the university-wide profile."""
+    slot, not the tail row's pooled exposure. A faculty without enough people at risk borrows the university-wide profile.
+
+    Egreso hazard: the rows of ``ultimo_periodo`` (the last period of the window, whose egreso recording is incomplete) are left out of it and
+    the others are weighted by recency, ``0.5 ** (edad / vida_media_sem)`` (see ``_pesos``). The counts that feed ``alfa`` and the faculty
+    target are then ``_efectivos`` (Kish effective size, weighted egreso share, other outcomes with their unweighted relative shares). The
+    ``min_riesgo`` rule, ``j_max``, the tail and the faculty fallback decision, and ``n_riesgo``, stay on the unweighted counts of every row.
+    Without ``ultimo_periodo`` no row is left out; with equal weights ``_efectivos`` returns the raw counts."""
     if expo.empty:
         return {}
     por_prog, por_fac = _conteos(expo, "cod_programa"), _conteos(expo, "facultad")
     todos = _conteos(expo.assign(_todos="UCN"), "_todos")["UCN"]
+    w_prog, w_fac = _pesos(expo, "cod_programa", ultimo_periodo, vida_media_sem), _pesos(expo, "facultad", ultimo_periodo, vida_media_sem)
+    w_todos = _pesos(expo.assign(_todos="UCN"), "_todos", ultimo_periodo, vida_media_sem).get("UCN", np.zeros((0, 3)))
     fac_de = expo.drop_duplicates("cod_programa").set_index("cod_programa")["facultad"].to_dict()
     part_prog, part_fac, s_global = _participacion(expo_causa)
 
     resultado: Dict[str, Dict[str, Any]] = {}
     for prog, c in por_prog.items():
         fac = fac_de[prog]
-        base = por_fac[fac] if _j_max(por_fac[fac], min_riesgo) > 0 else todos
+        fac_propia = _j_max(por_fac[fac], min_riesgo) > 0
+        base = por_fac[fac] if fac_propia else todos
+        w_base = w_fac.get(fac, np.zeros((0, 3))) if fac_propia else w_todos
         jm_fac = max(1, _j_max(base, min_riesgo))
         jm_propio = _j_max(c, min_riesgo)
         jm = jm_propio if jm_propio > 0 else jm_fac
@@ -155,7 +210,9 @@ def tasas(expo: pd.DataFrame, expo_causa: pd.DataFrame, m: int = M_CONTRACCION, 
         cuentas = _con_cola(c if jm_propio > 0 else base, jm)
         salida = cuentas[:, _I_ELIM] + cuentas[:, _I_DEJO]
         cuentas[:, _I_ELIM], cuentas[:, _I_DEJO] = salida * s_prog, salida * (1 - s_prog)
-        prior = _prior(base, s_fac, jm_fac)[np.minimum(np.arange(jm), jm_fac - 1)]
+        w_cuentas = _con_cola(w_prog.get(prog, np.zeros((0, 3))) if jm_propio > 0 else w_base, jm)
+        cuentas = _efectivos(cuentas, w_cuentas)
+        prior = _prior(base, s_fac, jm_fac, w_base)[np.minimum(np.arange(jm), jm_fac - 1)]
         riesgo = np.zeros(jm, dtype=int)
         propios = c.sum(1).astype(int)[:jm]
         riesgo[:len(propios)] = propios
@@ -380,7 +437,7 @@ def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.Dat
     por_prog = t3.assign(cod_programa=t3["cod_programa"].astype(str)).groupby("cod_programa")
     salida: Dict[str, Any] = {
         "origen": origen, "ventana": [desde, origen], "ventana_corta": corta, "causa_hasta": causa_hasta,
-        "tasas": tasas(expo, expo_causa), "stock": stock_inicial(conocido, origen),
+        "tasas": tasas(expo, expo_causa, ultimo_periodo=origen), "stock": stock_inicial(conocido, origen),
         "destinos": destinos(traslados, desde, origen, conocido["cod_programa"].astype(str).unique()),
         "titulacion": titulacion(conocido, titulos, hasta=origen),
         "facultad": por_prog["facultad"].first().to_dict(),

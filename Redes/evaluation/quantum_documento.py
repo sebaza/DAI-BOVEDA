@@ -66,6 +66,7 @@ DEFINICIONES = [
 ]
 SUPUESTOS = [
     "Se supone que las tasas de los últimos 5 años se mantienen en el horizonte proyectado.",
+    "Las tasas de egreso dan más peso a los años recientes (vida media de 2 años) y dejan fuera el último periodo de la ventana, cuyo registro de egresos aún está incompleto.",
     "Se supone que los traslados se reparten entre programas de destino como en la ventana de tasas.",
     "Se supone que el rezago entre egreso y titulación es el observado entre los egresos ya enlazados a un título.",
     "En el backtest, cada origen se censura en su fecha: una salida explícita se conoce en su propio periodo, una salida por ausencia solo tras un periodo regular sin matrícula, y un traslado solo si su primer periodo de destino no es posterior al origen.",
@@ -143,7 +144,7 @@ def construir_con(entradas: Mapping[str, Any], oficial: Optional[Mapping[str, An
     """The document from the loaded inputs (no I/O)."""
     t3, traslados, titulos, matricula, dic = (entradas[k] for k in ("t3", "traslados", "titulos", "matricula", "programas"))
     expo, expo_causa = QT.exposicion(t3, *QT.VENTANA), QT.exposicion(t3, QT.VENTANA[0], QT.CAUSA_HASTA)
-    tasas = QT.tasas(expo, expo_causa)
+    tasas = QT.tasas(expo, expo_causa, ultimo_periodo=QT.VENTANA[1])
     stock, interr = QT.stock_inicial(t3, QT.CORTE), QT.interrupcion(t3, QT.CORTE)
     entrantes = QT.ingresos(t3, traslados, ANIO_HASTA)
     dest = QT.destinos(traslados, *QT.VENTANA, t3["cod_programa"].astype(str).unique())

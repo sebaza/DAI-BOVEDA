@@ -150,7 +150,7 @@ export const QUANTUM_TEXTOS = {
     titulo: "Metodología y validación",
     supuestos: "Supuestos",
     resumen: "Cómo se calcula",
-    texto: "La proyección repite las tasas observadas en los últimos cinco años cerrados y simula miles de trayectorias para obtener el rango de 5 a 95 %. Escenario y base comparten las mismas trayectorias aleatorias, por eso la diferencia es una comparación pareada.",
+    texto: "La proyección repite las tasas observadas en los últimos cinco años cerrados (las de egreso pesan más los años recientes y excluyen el último periodo, aún incompleto) y simula miles de trayectorias para obtener el rango de 5 a 95 %. Escenario y base comparten las mismas trayectorias aleatorias, por eso la diferencia es una comparación pareada.",
     versiones: "Versión de datos: {datos}. Versión del motor: {motor}. Semilla: {semilla}. Realizaciones: {realizaciones}.",
     versionAnterior: "Este escenario usa una versión de datos que ya no es la vigente.",
     backtest: "Validación con años pasados",

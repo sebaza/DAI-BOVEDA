@@ -39,6 +39,7 @@ MAX_NOMBRE = 120
 
 SUPUESTOS = [
     "Las tasas de egreso, cambio de programa y salida se estiman con los últimos cinco años cerrados y se suponen estables durante todo el horizonte.",
+    "Las tasas de egreso dan más peso a los años recientes (vida media de 2 años) y dejan fuera el último periodo de la ventana, cuyo registro de egresos aún está incompleto.",
     "La matrícula activa de cada año corresponde al primer semestre (AAAA10) y sigue las definiciones de DAI Neural; no es la cifra oficial.",
     "Los ingresos de cada año repiten los de la última cohorte observada, salvo que una palanca los modifique.",
     "Los egresos anteriores al corte no se convierten en titulados, así que la titulación de los primeros años proyectados queda subestimada.",

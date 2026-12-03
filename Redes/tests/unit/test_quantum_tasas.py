@@ -122,6 +122,83 @@ def test_cause_split_uses_its_own_window():
     assert a[0, 2] > 10 - 1e-9
 
 
+# ------------------------------------------------------------------------------- egreso hazard: recency weights, last period left out
+def _f(j, periodo, evento, n, prog="P1", fac="F1"):
+    return pd.DataFrame({"cod_programa": prog, "facultad": fac, "j": j, "periodo": periodo, "evento": evento}, index=range(n))
+
+
+def test_egreso_constants():
+    assert QT.VIDA_MEDIA_EGRESO_SEM == 4
+
+
+def test_egreso_hazard_leaves_out_the_last_period_of_the_window():
+    # 202420: 10 egresos / 10 stay; 202510 (last, incomplete egreso recording): 20 stay and no egreso
+    expo = pd.concat([_f(1, "202420", "egreso", 10), _f(1, "202420", "sigue", 10), _f(1, "202510", "sigue", 20)], ignore_index=True)
+    t = tasas(expo, expo, ultimo_periodo="202510")["P1"]
+    # retained rows: 10 egresos of 20 -> p_e = 0.5, n_eff = 20; counts [10, 0, 0, 0, 10] + 30 * prior [.5, 0, 0, 0, .5]
+    assert np.allclose(t["alfa"], [[25, 0, 0, 0, 25]])
+    assert t["n_riesgo"] == [40]                                        # the at-risk count is still the unweighted one, last period included
+    # without leaving it out the egreso rate is the diluted 10 / 40
+    assert np.allclose(tasas(expo, expo, vida_media_sem=float("inf"))["P1"]["alfa"], [[10 + 7.5, 0, 0, 0, 30 + 22.5]])
+
+
+def test_older_egreso_weighs_less_than_a_recent_one_exact_value():
+    # half-life of 1 semester: 202420 weighs 0.5 once 202510 is the last period used (202520 is left out)
+    expo = pd.concat([_f(1, "202420", "egreso", 12), _f(1, "202420", "sigue", 28), _f(1, "202510", "egreso", 4), _f(1, "202510", "sigue", 36),
+                      _f(1, "202520", "sigue", 50)], ignore_index=True)
+    t = tasas(expo, expo, ultimo_periodo="202520", vida_media_sem=1)["P1"]
+    # sum w = 0.5 * 40 + 40 = 60, sum w^2 = 0.25 * 40 + 40 = 50, sum w * egreso = 0.5 * 12 + 4 = 10
+    # n_eff = 60^2 / 50 = 72, p_e = 1 / 6: egreso 12, sigue 60; faculty prior = [1/6, 0, 0, 0, 5/6]
+    assert np.allclose(t["alfa"], [[12 + 5, 0, 0, 0, 60 + 25]])
+
+
+def test_recent_egresos_raise_the_rate_above_the_same_egresos_long_ago():
+    def alfa_egreso(periodo_egreso, periodo_sigue):
+        expo = pd.concat([_f(1, periodo_egreso, "egreso", 20), _f(1, periodo_egreso, "sigue", 20), _f(1, periodo_sigue, "sigue", 40),
+                          _f(1, "202520", "sigue", 5)], ignore_index=True)
+        t = tasas(expo, expo, ultimo_periodo="202520")["P1"]
+        a = np.array(t["alfa"][0])
+        return a[0] / a.sum()
+    assert alfa_egreso("202510", "202220") > 0.25 > alfa_egreso("202220", "202510")
+
+
+def test_effective_total_equals_the_unweighted_count_when_all_weights_are_equal():
+    expo = pd.concat([_f(1, "202410", "egreso", 6), _f(1, "202420", "cambio_programa", 4), _f(1, "202420", "dejo_ucn", 10),
+                      _f(1, "202510", "sigue", 30)], ignore_index=True)
+    sin_pesos = tasas(expo, expo, vida_media_sem=float("inf"))["P1"]
+    cuentas = np.array([[6, 4, 0, 10, 30]], dtype=float)
+    assert np.allclose(sin_pesos["alfa"], cuentas + 30 * cuentas / 50)       # n_eff = 50 = n, nothing re-scaled
+    assert np.allclose(tasas(expo.assign(periodo="202510"), expo.assign(periodo="202510"))["P1"]["alfa"], sin_pesos["alfa"])   # one period: equal weights too
+
+
+def test_non_egreso_outcomes_keep_their_relative_shares():
+    expo = pd.concat([_f(1, "202220", "egreso", 30), _f(1, "202220", "cambio_programa", 4), _f(1, "202220", "dejo_ucn", 4), _f(1, "202220", "sigue", 22),
+                      _f(1, "202510", "egreso", 5), _f(1, "202510", "cambio_programa", 6), _f(1, "202510", "dejo_ucn", 16), _f(1, "202510", "sigue", 48),
+                      _f(1, "202520", "sigue", 10)], ignore_index=True)
+    a = np.array(tasas(expo, expo, ultimo_periodo="202520")["P1"]["alfa"][0])
+    # unweighted non-egreso counts: cambio 10, dejo 20, sigue 80 -> 1 : 2 : 8, both in the counts and in the faculty target
+    assert a[2] == pytest.approx(0)
+    assert a[3] / a[1] == pytest.approx(2.0) and a[4] / a[1] == pytest.approx(8.0)
+    assert a[0] / a.sum() < 35 / 145                                                  # the old egresos weigh less than their raw share
+
+
+def test_min_risk_and_tail_rules_use_unweighted_counts():
+    # slot 1: 45 at risk; slot 2: 31 (30 old + 1 recent); slot 3: 29. The weights make slot 2 almost empty, but 31 >= 30 raw
+    expo = pd.concat([_f(1, "202020", "sigue", 40), _f(1, "202510", "egreso", 5), _f(2, "202110", "sigue", 30), _f(2, "202510", "sigue", 1),
+                      _f(3, "202110", "sigue", 29)], ignore_index=True)
+    t = tasas(expo, expo, ultimo_periodo="202520", vida_media_sem=0.1)["P1"]
+    assert t["fuente"] == "propia" and t["j_max"] == 2 and t["n_riesgo"] == [45, 31]
+    assert sum(t["alfa"][1]) - 30 < 3                                                 # n_eff of slot 2 is about 1 although 31 are at risk
+
+
+def test_backtest_passes_its_origin_as_last_period(monkeypatch):
+    vistos = []
+    real = QT.tasas
+    monkeypatch.setattr(QT, "tasas", lambda *a, **k: (vistos.append(k.get("ultimo_periodo")), real(*a, **k))[1])
+    QT.entradas_backtest(_t3_backtest(), TR_VACIO, TIT_VACIO, MAT_VACIA, "202110")
+    assert vistos == ["202110"]
+
+
 # ---------------------------------------------------------------------------------------------- task 2: stock, entrants, series
 def _e2(i, adm, tiempo, causa, prog="P1", persona=None, matriculado_actual=True, **kw):
     tipo = kw.pop("salida_tipo", None)
