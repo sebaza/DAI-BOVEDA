@@ -2,10 +2,11 @@
 
 // Panel de palancas de DAI Quantum: una fila por palanca con su unidad, rango y momento de aplicación. Presentacional.
 // Cada campo es un control nativo (número, lista), así que Tab y las flechas del teclado funcionan sin código aparte.
-import { useId } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { formatoCifra, textoAviso, type PalancaDescriptor, type TipoPalanca, type UnidadPalanca } from "../lib/quantum";
 import { ORDEN_PALANCAS, ajustarAnio, alcanceDeLaPalanca, limitesValor, type EstadoPalanca } from "../lib/quantumPalancas";
+import { useMovimiento } from "../lib/useMovimiento";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { Aviso, CARD, ETIQUETA_CAMPO, INPUT, SELECT, Titulo } from "./NeuralUI";
 
@@ -110,11 +111,24 @@ function FilaPalanca({ d, e, dAlcance, grupal, anios, pasos, error, deshabilitad
         </div>
         {rango ? <p id={`${id}-rango`} className="text-sm text-[var(--portal-muted)]">{rango}</p> : null}
         {sinVacantes ? <p id={`${id}-nodisp`} className="text-sm text-[var(--portal-muted)]">{TX.vacantesNoDisponible}</p> : null}
-        {activa && !sinVacantes ? <Aplicacion id={id} e={e} anios={anios} deshabilitado={deshabilitado} onCambio={onCambio} /> : null}
+        <Plegable abierto={activa && !sinVacantes}><Aplicacion id={id} e={e} anios={anios} deshabilitado={deshabilitado} onCambio={onCambio} /></Plegable>
         {error ? <p id={`${id}-error`} role="alert" className="text-sm font-medium text-ucn-tierra-clara">{error}</p> : null}
       </div>
     </li>
   );
+}
+
+/** Despliega su contenido al abrirse y lo pliega al cerrarse; sigue montado durante el pliegue para que no haya salto. */
+function Plegable({ abierto, children }: { abierto: boolean; children: ReactNode }) {
+  const m = useMovimiento();
+  const ref = useRef<HTMLDivElement>(null);
+  const primera = useRef(true);
+  const [montado, setMontado] = useState(abierto);
+  useEffect(() => {
+    if (primera.current) { primera.current = false; return; }
+    if (abierto) { setMontado(true); m.expandir(ref.current); } else m.colapsar(ref.current, () => setMontado(false));
+  }, [abierto, m]);
+  return abierto || montado ? <div ref={ref}>{children}</div> : null;
 }
 
 function Aplicacion({ id, e, anios, deshabilitado, onCambio }: { id: string; e: EstadoPalanca; anios: readonly number[]; deshabilitado: boolean; onCambio: (p: Parche) => void }) {

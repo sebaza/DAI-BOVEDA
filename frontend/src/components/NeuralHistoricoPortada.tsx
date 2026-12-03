@@ -14,6 +14,7 @@ import { HISTORICO_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
 import { PALETA } from "../lib/paleta";
 import { COLORES_EMBUDO, COLOR_NEURAL } from "../lib/paletaHistorico";
 import { EChartsChart } from "./EChartsChart";
+import { RellenoAnimado } from "./RellenoAnimado";
 import { MarcoGrafico, POCOS_CASOS, PocosCasos, entero, pct, useAncho, type DatosGrafico } from "./NeuralUI";
 
 const P = TX.secciones.portada;
@@ -120,7 +121,7 @@ function BarrasAlcance({ conModelo, alAzar, alcanzados, eventos }: { conModelo: 
           <div key={f.clave} title={`${f.etiqueta}: ${pct(f.v, 0)}`} className="grid grid-cols-[5.5rem_minmax(0,1fr)_3rem] items-center gap-2 text-sm">
             <span className="text-[var(--portal-muted)]">{f.etiqueta}</span>
             <span className="h-4 rounded-sm bg-[var(--boveda-linea)]">
-              <span className="block h-full rounded-sm" style={{ width: `${Math.max(0, Math.min(1, f.v)) * 100}%`, minWidth: 2, background: f.color }} />
+              <RellenoAnimado ancho={Math.max(0, Math.min(1, f.v)) * 100} className="block h-full rounded-sm" style={{ minWidth: 2, background: f.color }} />
             </span>
             <span className="text-right font-semibold tabular-nums text-[var(--portal-fg)]">{pct(f.v, 0)}</span>
           </div>

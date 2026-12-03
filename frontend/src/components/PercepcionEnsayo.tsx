@@ -32,6 +32,7 @@ import { useSolicitudVigente } from "../lib/solicitud";
 
 import type { EnsayoResponse } from "../lib/percepcion";
 import { esCancelacion, percepcionApi } from "../lib/percepcion";
+import { RellenoAnimado } from "./RellenoAnimado";
 import { CARD, COLOR_COPPER, COLOR_POS, TituloBloque, fmt, nro } from "./PercepcionUI";
 
 export function PercepcionEnsayo() {
@@ -167,12 +168,10 @@ export function PercepcionEnsayo() {
                 si es bueno o malo. */}
             {p !== null ? (
               <div className="relative mt-3 h-2.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{
-                    width: `${Math.max(0, Math.min(100, p))}%`,
-                    background: p >= base ? COLOR_POS : COLOR_COPPER,
-                  }}
+                <RellenoAnimado
+                  ancho={Math.max(0, Math.min(100, p))}
+                  className="block h-full rounded-full"
+                  style={{ background: p >= base ? COLOR_POS : COLOR_COPPER }}
                 />
                 <span
                   className="absolute top-0 h-full border-l border-dashed border-white/50"

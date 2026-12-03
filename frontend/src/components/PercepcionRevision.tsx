@@ -18,6 +18,7 @@
 // más aburrida: sin aciertos anotados no hay accuracy, solo un log de defectos.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSolicitudVigente } from "../lib/solicitud";
+import { useMovimiento } from "../lib/useMovimiento";
 
 import {
   esCancelacion,
@@ -28,6 +29,7 @@ import {
   type TemaAsignable,
 } from "../lib/percepcion";
 import { CARD, SELECT, TituloBloque, labelEmocion, nro } from "./PercepcionUI";
+import { RellenoAnimado } from "./RellenoAnimado";
 
 // Espejo de `calidad.MIN_ANCLA`. Es el piso para que una muestra CUENTE como ancla;
 // el objetivo práctico de una tanda de anotación es ~150.
@@ -102,11 +104,11 @@ function Barra({ hecho, meta }: { hecho: number; meta: number }) {
   const pct = Math.min(100, (hecho / meta) * 100);
   return (
     <span className="h-1.5 w-24 overflow-hidden rounded-full bg-white/[0.08]">
-      <span
+      <RellenoAnimado
         className={`block h-full rounded-full ${
           hecho >= meta ? "bg-[var(--dato-favorable)]" : "bg-[color-mix(in_srgb,var(--portal-cyan)_70%,transparent)]"
         }`}
-        style={{ width: `${pct}%` }}
+        ancho={pct}
       />
     </span>
   );
@@ -133,6 +135,8 @@ function Ficha({
   const [postura, setPostura] = useState(posturaIngenua);
   const [just, setJust] = useState("");
   const [guardando, setGuardando] = useState(false);
+  // La ficha se pliega antes de salir de la lista, para que las demás suban sin salto.
+  const mov = useMovimiento<HTMLLIElement>();
 
   const cambioSent = sent !== c.sentimiento;
   const cambioEmo = emo !== emocionActual;
@@ -178,16 +182,17 @@ function Ficha({
         if (tema) await percepcionApi.corregirTema(c.id, tema, just.trim(), orden);
         await percepcionApi.corregirPostura(c.id, postura, just.trim(), orden);
       }
-      onListo(c.id, confirmar);
+      // Sigue en «guardando» mientras se pliega, para que no se pueda enviar dos veces.
+      mov.colapsar(mov.raiz.current, () => onListo(c.id, confirmar));
+      return;
     } catch (e) {
       onError(e instanceof Error ? e.message : "No se pudo guardar");
-    } finally {
-      setGuardando(false);
     }
+    setGuardando(false);
   };
 
   return (
-    <li className="rounded-md border border-white/5 bg-white/[0.02] p-3">
+    <li ref={mov.raiz} className="rounded-md border border-white/5 bg-white/[0.02] p-3">
       {/* EL CAPTION VA PRIMERO, y no es decoración: la mediana del corpus es de 3
           palabras. "Q paso con los de geología" no se puede clasificar sin saber que
           responde a una convocatoria a pleno extraordinario. */}

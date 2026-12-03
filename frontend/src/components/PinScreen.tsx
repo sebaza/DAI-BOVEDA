@@ -1,15 +1,18 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 
 import { BovedaEmblema } from "./BovedaEmblema";
 import { ingresarConPin } from "../lib/accesoPages";
+import { useMovimiento } from "../lib/useMovimiento";
 
 /** Pantalla de acceso por PIN (modo Pages). El PIN nunca se guarda ni se registra. */
 export function PinScreen({ aviso }: { aviso?: string }) {
   const [pin, setPin] = useState("");
   const [mensaje, setMensaje] = useState<string | null>(aviso ?? null);
   const [trabajando, setTrabajando] = useState(false);
+  const m = useMovimiento();
+  const tarjeta = useRef<HTMLDivElement>(null);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -22,13 +25,13 @@ export function PinScreen({ aviso }: { aviso?: string }) {
       setPin(""); // the parent swaps to the dashboard on the access-change event
     } else {
       setMensaje(r.mensaje);
-      if (r.motivo === "pin") setPin("");
+      if (r.motivo === "pin") { setPin(""); m.sacudida(tarjeta.current); } // the error text is already in state: it shows at once, the shake is extra
     }
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center px-4 py-10 sm:px-6">
-      <div className="boveda-madera w-full max-w-md overflow-hidden">
+      <div ref={tarjeta} className="boveda-madera w-full max-w-md overflow-hidden">
         <div className="p-6 md:p-8">
           <BovedaEmblema size={48} />
           <p className="mt-4 text-sm font-medium text-[var(--portal-muted)]">Acceso restringido</p>

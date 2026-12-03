@@ -17,8 +17,9 @@
 // el 93% cae en dos colores y la nube queda plana. Por eso el criterio por defecto
 // es SENTIMIENTO con los neutrales en gris tenue: el color solo "grita" donde hay
 // polaridad real (~40% del corpus). Igual se puede cambiar desde el selector.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useSolicitudVigente } from "../lib/solicitud";
+import { useMovimiento } from "../lib/useMovimiento";
 import { PALETA } from "@/lib/paleta";
 
 import type { Filtro, NubeResponse, PalabraNube } from "../lib/percepcion";
@@ -175,13 +176,18 @@ function Palabra({
   verConteo: boolean;
   corregirLargo: boolean;
   barraProporcion: boolean;
-  onExcluir: () => void;
+  onExcluir: (el: HTMLElement) => void;
 }) {
   const tam = tamanoDe(p.n, minN, maxN, corregirLargo ? p.texto.length : undefined);
   return (
     <button
       type="button"
-      onClick={onExcluir}
+      data-flip={p.texto}
+      onClick={(e) => {
+        // Mientras se desvanece no debe poder excluirse de nuevo.
+        e.currentTarget.style.pointerEvents = "none";
+        onExcluir(e.currentTarget);
+      }}
       title={
         `“${p.texto}” · ${p.n} comentarios\n` +
         `${p.pos} positivos · ${p.neu} neutrales · ${p.neg} negativos\n` +
@@ -191,7 +197,7 @@ function Palabra({
         (p.variantes.length > 0 ? `Incluye: ${p.variantes.join(", ")}\n` : "") +
         "Clic para quitarla de la nube"
       }
-      className="group cursor-pointer rounded px-1 font-semibold leading-tight transition hover:bg-white/[0.08]"
+      className="group cursor-pointer rounded px-1 font-semibold leading-tight transition-colors hover:bg-white/[0.08]"
       style={{ opacity: opacidadDe(p, criterio) }}
     >
       <span
@@ -381,6 +387,12 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
     const ns = data.palabras.map((p) => p.n);
     return [Math.min(...ns), Math.max(...ns)];
   }, [data]);
+
+  // Las palabras se reacomodan (FLIP) cuando cambia lo que se muestra: exclusión, mínimo, límite, disposición o tamaños.
+  const mov = useMovimiento<HTMLDivElement>();
+  useLayoutEffect(() => {
+    mov.reacomodar(mov.raiz.current);
+  }, [mov, nube, bloques, layout, criterio, verConteo, corregirLargo, barraProporcion]);
 
   if (!data && cargando) {
     return (
@@ -583,7 +595,7 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
       </div>
 
       {/* La nube. */}
-      <div className={CARD}>
+      <div ref={mov.raiz} className={CARD}>
         {nube.length === 0 ? (
           <p className="py-10 text-center text-sm text-slate-500">
             No hay palabras que aparezcan en al menos {minFrecuencia} comentarios con este filtro.
@@ -600,7 +612,7 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
                 verConteo={verConteo}
                 corregirLargo={corregirLargo}
                 barraProporcion={barraProporcion}
-                onExcluir={() => setExcluidas((prev) => [...prev, p.texto])}
+                onExcluir={(el) => mov.desvanecer(el, () => setExcluidas((prev) => (prev.includes(p.texto) ? prev : [...prev, p.texto])))}
               />
             ))}
           </div>
@@ -631,7 +643,7 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
                       verConteo={verConteo}
                       corregirLargo={corregirLargo}
                       barraProporcion={barraProporcion}
-                      onExcluir={() => setExcluidas((prev) => [...prev, p.texto])}
+                      onExcluir={(el) => mov.desvanecer(el, () => setExcluidas((prev) => (prev.includes(p.texto) ? prev : [...prev, p.texto])))}
                     />
                   ))}
                 </div>

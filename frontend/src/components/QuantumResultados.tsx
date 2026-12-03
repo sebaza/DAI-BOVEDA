@@ -2,18 +2,22 @@
 
 // Resultados de DAI Quantum: gráfico de matrícula con su rango, impacto frente a la base y, para el año de la línea de tiempo, Sankey y matriz de
 // cohortes. Presentacional: cada gráfico lleva `ariaLabel` y su tabla de datos; cada aviso va junto a la cifra que califica.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { formatoCifra, formatoDiferencia, textoAviso, type BaseQuantum, type MedidaCohorte, type ResultadoEjecucion } from "../lib/quantum";
 import { opcionCohortes, opcionMatricula, opcionSankey, NODOS_SANKEY } from "../lib/quantumGraficos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { etiquetaAnio, filasTablaMatricula, rangoFirmado, repartirAvisos, textoAcumulado, textoInterrupcion } from "../lib/quantumVista";
 import { PALETA } from "../lib/paleta";
+import { cambioDeResultado } from "../lib/movimiento";
+import { useMovimiento } from "../lib/useMovimiento";
 import { EChartsChart } from "./EChartsChart";
 import { Aviso, CARD, MarcoGrafico, Metrica, Segmentado, Titulo, type DatosGrafico } from "./NeuralUI";
 
 const TX = QUANTUM_TEXTOS.resultados;
 const TF = QUANTUM_TEXTOS.flujos;
+/** Rampa de opacidad al recalcular (sin salto); se detiene con movimiento reducido. */
+const opacidadCarga = (cargando: boolean): string => `${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`;
 
 export function QuantumResultados({ base, r, cargando }: { base: BaseQuantum; r: ResultadoEjecucion; cargando: boolean }) {
   const opcion = useMemo(() => opcionMatricula(base.historico, r.base, r.escenario, r.anios, base.oficial), [base.historico, base.oficial, r]);
@@ -27,19 +31,26 @@ export function QuantumResultados({ base, r, cargando }: { base: BaseQuantum; r:
   const dif = r.diferencia.matricula_activa[ultimo];
   const acumulado = textoAcumulado(r.anios);
   const cifra = (n: number | undefined) => (n === undefined ? "—" : formatoDiferencia(n, null));
+  // Destello del fondo de las métricas solo cuando llega un resultado nuevo (no en cada cambio de `cargando`); el texto no se anima.
+  const m = useMovimiento<HTMLDivElement>();
+  const anterior = useRef(r);
+  useEffect(() => {
+    if (cambioDeResultado(anterior.current, r)) for (const el of Array.from(m.raiz.current?.children ?? [])) m.destello(el as HTMLElement);
+    anterior.current = r;
+  }, [r, m]);
   return (
     <div className="min-w-0 space-y-5" aria-busy={cargando}>
       {cargando ? <p role="status" className="text-sm font-medium text-[var(--ucn-azul-claro)]">{QUANTUM_TEXTOS.pagina.calculando} {QUANTUM_TEXTOS.pagina.desactualizado}</p> : null}
-      <div className={`${CARD} space-y-3 ${cargando ? "opacity-50" : ""}`}>
+      <div className={`${CARD} space-y-3 ${opacidadCarga(cargando)}`}>
         <Titulo sub={base.oficial.length > 0 ? `${TX.leyenda} ${TX.oficialNota}` : TX.leyenda}>{TX.graficoTitulo}</Titulo>
         <MarcoGrafico descripcion={TX.graficoAria} datos={tabla}>
           <EChartsChart option={opcion} height={380} ariaLabel={TX.graficoAria} />
         </MarcoGrafico>
         {interrupcion ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{interrupcion}</p> : null}
       </div>
-      <div className={`${CARD} space-y-3 ${cargando ? "opacity-50" : ""}`}>
+      <div className={`${CARD} space-y-3 ${opacidadCarga(cargando)}`}>
         <Titulo>{TX.impacto}</Titulo>
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div ref={m.raiz} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Metrica etiqueta={TX.matricula.replace("{anio}", String(r.anios[ultimo]))} valor={formatoDiferencia(dif.esperado, r.diferencia_pct[ultimo])} detalle={`${rangoFirmado(dif.p5, dif.p95)} · ${TX.rango}`} />
           <Metrica etiqueta={TX.ingresos} valor={cifra(r.acumulado.ingresos)} detalle={acumulado} />
           <Metrica etiqueta={TX.egresos} valor={cifra(r.acumulado.egresos)} detalle={acumulado} />
@@ -86,7 +97,7 @@ export function QuantumFlujos({ r, anio, cargando }: { r: ResultadoEjecucion; an
   const ariaCohortes = TF.cohortesAria.replace("{medida}", TF.cohortesAriaMedida[medidaVista]);
   const titulo = TF.titulo.replace("{anio}", etiquetaAnio(anio, r.periodos_por_anio[r.anios.indexOf(anio)]));
   return (
-    <div className={`grid min-w-0 gap-5 lg:grid-cols-2 ${cargando ? "opacity-50" : ""}`} aria-busy={cargando}>
+    <div className={`grid min-w-0 gap-5 lg:grid-cols-2 ${opacidadCarga(cargando)}`} aria-busy={cargando}>
       <section className={`${CARD} min-w-0 space-y-3`} aria-label={titulo}>
         <Titulo>{titulo}</Titulo>
         {sankey ? (

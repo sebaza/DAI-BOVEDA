@@ -3,13 +3,14 @@
 // «Simulador de vacantes» (DAI Simulador, parte 1): la persona elige carreras y mueve sus vacantes de admisión 2027 en pasos de 5; la página suma los
 // tramos precalculados por Redes y muestra, año a año, cuántos estudiantes más (o menos) seguirían, egresarían y saldrían, siempre con su rango y con lo
 // que el simulador no considera. Solo agregados: nunca una cifra ni una lista por postulante o estudiante.
-import { useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   CANTIDADES, combinarTramos, pasosDisponibles, textoCambio, textoRango,
   type FilaAnio, type ResultadoPrograma, type Seleccion, type SimPerfil, type SimPrograma, type SimuladorVacantes,
 } from "../lib/simulador";
 import { simuladorApi } from "../lib/simuladorApi";
+import { useMovimiento } from "../lib/useMovimiento";
 import { NOMBRES_CANTIDAD, opcionSimulacion } from "../lib/simuladorGraficos";
 import { SIMULADOR_TEXTOS as TX, llenarTexto } from "../lib/simuladorTextos";
 import { EChartsChart } from "./EChartsChart";
@@ -125,8 +126,14 @@ function FilaPrograma({ p, delta, onMover, onQuitar }: { p: SimPrograma; delta: 
   const ops = opcionesDe(p);
   const i = ops.indexOf(delta);
   const sinPostulantes = p.nota === "sin_postulantes";
+  // Entra y sale con alto + opacidad (las demás filas suben al plegarse); la fila no se desmonta hasta terminar el pliegue.
+  const m = useMovimiento();
+  const ref = useRef<HTMLLIElement>(null);
+  const saliendo = useRef(false);
+  useEffect(() => { m.expandir(ref.current); }, [m]);
+  const quitar = () => { if (saliendo.current) return; saliendo.current = true; m.colapsar(ref.current, onQuitar); };
   return (
-    <li className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--boveda-linea)] px-3 py-2">
+    <li ref={ref} className="flex flex-wrap items-center gap-3 rounded-md border border-[var(--boveda-linea)] px-3 py-2">
       <div className="min-w-0 flex-1 basis-56">
         <p className="truncate text-sm font-semibold text-[var(--portal-fg)]">{p.nombre}</p>
         <p className="truncate text-xs text-[var(--portal-muted)]">{p.facultad} · {llenarTexto(TX.baseMatriculados, { n: entero(p.base_matriculados) })}</p>
@@ -137,7 +144,7 @@ function FilaPrograma({ p, delta, onMover, onQuitar }: { p: SimPrograma; delta: 
         <output className="min-w-28 text-center text-sm font-semibold tabular-nums text-[var(--portal-fg)]" aria-live="polite">{textoDelta(delta)}</output>
         <button type="button" className={`${BOTON} min-h-11 w-11 px-0`} onClick={() => onMover(1)} disabled={i < 0 || i >= ops.length - 1} aria-label={`Agregar 5 vacantes a ${p.nombre}`}>+5</button>
       </div>
-      <button type="button" className={`${BOTON} min-h-11`} onClick={onQuitar}>{TX.quitar}</button>
+      <button type="button" className={`${BOTON} min-h-11`} onClick={quitar}>{TX.quitar}</button>
     </li>
   );
 }
