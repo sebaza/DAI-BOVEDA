@@ -1,0 +1,252 @@
+"""Publishes the DAI Simulador public-route responses to the institutional warehouse (for the GitHub Pages site).
+
+WHAT IT DOES
+------------
+Calls `GET /simulador/vacantes` of the Boveda app in process (TestClient, no server), against the local database that holds the
+`simulador_vacantes` mart (`--origen`, READ ONLY; it is the same database DAI Neural reads), and stores the JSON body byte for
+byte in `<esquema>.simulador_respuesta` with `(ruta, consulta) = ('/simulador/vacantes', '')`. One row in
+`simulador_publicacion` records when, how many and how big. Only the aggregate response leaves the machine: the identity-key gate
+(`revisar_identidad`, shared with the Neural publisher) aborts the whole publication, naming only the offending JSON paths, if the
+body carries an identity key. DAI Quantum is not published (it needs the local API: scenarios, audit, execution).
+
+The access gate is overridden with a fixed user without personal data (`exportador@local`).
+
+WRITING
+-------
+One transaction: DDL (`backend/sql/011_simulador_publicacion_warehouse.sql`), grant copy (the SELECT grants of
+`<esquema>.percepcion_hecho_diario`; none if that table does not exist), DELETE of both tables, insert, publication row. Any
+failure rolls everything back. Origin and destination must not be the same database.
+
+URLs come from `--origen` / `--destino` or `SIMULADOR_DATABASE_URL` (else `NEURAL_DATABASE_URL`) / `SIMULADOR_WH_DATABASE_URL` and
+are NEVER printed.
+
+Exit code: 0 ok; 1 failure; 2 usage/configuration. `--dry-run` collects and checks, then stops (no `--destino` needed).
+
+Usage:
+    backend\\.venv\\Scripts\\python.exe -I scripts/publicar_warehouse_simulador.py --dry-run
+    backend\\.venv\\Scripts\\python.exe -I scripts/publicar_warehouse_simulador.py --destino <url>
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parents[1]
+BACKEND = RAIZ / "backend"
+# `python -I` adds neither the script directory nor the cwd to sys.path.
+for _p in (str(BACKEND), str(Path(__file__).resolve().parent)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from sqlalchemy import create_engine, text  # noqa: E402
+
+from _neural_publicacion import revisar_identidad  # noqa: E402
+# Shared with the Neural publisher: same-database guard, schema-name rule and the ACL reference table.
+from publicar_warehouse_neural import (  # noqa: E402
+    _NOMBRE_ESQUEMA, TABLA_REFERENCIA, PublicacionError, _extremo, _misma_instancia)
+
+VAR_ORIGEN = "SIMULADOR_DATABASE_URL"
+VAR_ORIGEN_ALTERNA = "NEURAL_DATABASE_URL"   # the simulator reads the Neural database
+VAR_DESTINO = "SIMULADOR_WH_DATABASE_URL"
+VERSION_EXPORTADOR = "2026-12-04"
+RUTAS = ("/simulador/vacantes",)
+DDL = BACKEND / "sql" / "011_simulador_publicacion_warehouse.sql"
+TABLAS = ("simulador_respuesta", "simulador_publicacion")
+
+
+# ---------------------------------------------------------------------------
+# Collection
+# ---------------------------------------------------------------------------
+def recolectar(origen: str, salida=print) -> list[tuple[str, str, bytes]]:
+    """GET of every published route, in process, against `origen` (READ ONLY). Returns (ruta, consulta, body bytes).
+
+    Any non-200 aborts naming the URL and the status."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.routers import simulador as router_simulador
+    from app.schemas import AuthUser
+    from app.services.neural.db import crear_engine, get_neural_conn
+
+    usuario = AuthUser(email="exportador@local", name="exportador", auth_mode="session")
+    engine = crear_engine(origen)
+
+    def _conn():
+        with engine.connect() as con:
+            yield con
+
+    app.dependency_overrides[router_simulador._usuario] = lambda: usuario
+    app.dependency_overrides[get_neural_conn] = _conn
+    try:
+        cliente = TestClient(app)   # no lifespan: the routes need no startup work
+        respuestas: list[tuple[str, str, bytes]] = []
+        for ruta in RUTAS:
+            r = cliente.get(ruta)
+            if r.status_code != 200:
+                raise PublicacionError(f"{ruta} answered {r.status_code}: nothing was published.")
+            respuestas.append((ruta, "", r.content))
+        salida(f"Routes collected: {len(respuestas)}")
+        return respuestas
+    finally:
+        app.dependency_overrides.pop(router_simulador._usuario, None)
+        app.dependency_overrides.pop(get_neural_conn, None)
+        engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Writing
+# ---------------------------------------------------------------------------
+def _sentencias(esquema: str) -> list[str]:
+    """The DDL file with the schema substituted, split into statements (no comments, no blanks)."""
+    sql = "\n".join(ln for ln in DDL.read_text(encoding="utf-8").splitlines() if not ln.lstrip().startswith("--"))
+    return [s.strip() for s in sql.replace("__ESQUEMA__", esquema).split(";") if s.strip()]
+
+
+def _copiar_grants(con, esquema: str, salida) -> None:
+    """SELECT grants of `<esquema>.percepcion_hecho_diario` copied onto both Simulador tables (SELECT only)."""
+    if con.execute(text("SELECT to_regclass(:t)"), {"t": f'"{esquema}".{TABLA_REFERENCIA}'}).scalar() is None:
+        salida(f"Grants: {esquema}.{TABLA_REFERENCIA} does not exist; nothing granted.")
+        return
+    roles = con.execute(text(
+        "SELECT DISTINCT CASE WHEN a.grantee = 0 THEN 'PUBLIC' "
+        "ELSE (SELECT rolname FROM pg_roles r WHERE r.oid = a.grantee) END "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "CROSS JOIN LATERAL aclexplode(c.relacl) a "
+        "WHERE n.nspname = :e AND c.relname = :t AND a.privilege_type = 'SELECT'"),
+        {"e": esquema, "t": TABLA_REFERENCIA}).scalars().all()
+    roles = sorted(r for r in roles if r)
+    for rol in roles:
+        destino = "PUBLIC" if rol == "PUBLIC" else '"' + rol.replace('"', '""') + '"'
+        for tabla in TABLAS:
+            con.execute(text(f'GRANT SELECT ON TABLE "{esquema}".{tabla} TO {destino}'))
+    salida(f"Grants: SELECT copied for {len(roles)} role(s).")
+
+
+def publicar(destino_url: str | None, esquema: str, respuestas: list[tuple[str, str, bytes]], dry_run: bool,
+             salida=print) -> int:
+    """Checks the responses and (unless `dry_run`) replaces the published set in one transaction. Exit code (0 ok, 1 failure).
+
+    The identity gate runs first on every body: any offender aborts before the destination is touched."""
+    t0 = time.monotonic()
+    if not _NOMBRE_ESQUEMA.fullmatch(esquema):
+        salida("Invalid schema name (lowercase letters, digits and underscore only).")
+        return 1
+    for ruta, consulta, cuerpo in respuestas:
+        try:
+            ofensores = revisar_identidad(json.loads(cuerpo))
+        except ValueError:
+            salida(f"Body of {ruta} is not valid JSON: nothing was published.")
+            return 1
+        if ofensores:
+            salida(f"Identity keys found in {ruta}{'?' + consulta if consulta else ''}: " + ", ".join(ofensores[:10])
+                   + ". Nothing was published.")
+            return 1
+    vistas: set[tuple[str, str]] = set()
+    repetidas: list[str] = []
+    for ruta, consulta, _ in respuestas:
+        if (ruta, consulta) in vistas:
+            repetidas.append(ruta)
+        vistas.add((ruta, consulta))
+    if repetidas:
+        salida(f"Duplicate (ruta, consulta) keys: {len(repetidas)}; first ruta: {repetidas[0]}. Nothing was published.")
+        return 1
+    total = sum(len(c) for _, _, c in respuestas)
+    mayor = max(respuestas, key=lambda r: len(r[2]), default=None)
+    salida(f"Responses: {len(respuestas)}; total bytes: {total}"
+           + (f"; largest: {mayor[0]}{'?' + mayor[1] if mayor[1] else ''} ({len(mayor[2])} bytes)" if mayor else ""))
+    if dry_run:
+        salida(f"Dry run: nothing written ({time.monotonic() - t0:.1f}s).")
+        return 0
+    if not destino_url:
+        salida("Missing destination.")
+        return 1
+    ahora = datetime.now(timezone.utc)
+    eng = create_engine(destino_url, future=True)
+    try:
+        with eng.begin() as con:   # one transaction: any failure rolls everything back
+            for sentencia in _sentencias(esquema):
+                con.execute(text(sentencia))
+            _copiar_grants(con, esquema, salida)
+            con.execute(text(f'DELETE FROM "{esquema}".simulador_respuesta'))
+            con.execute(text(f'DELETE FROM "{esquema}".simulador_publicacion'))
+            insert = text(f'INSERT INTO "{esquema}".simulador_respuesta (ruta, consulta, contenido, generado_en) '
+                          "VALUES (:ruta, :consulta, CAST(:contenido AS jsonb), :ahora)")
+            con.execute(insert, [{"ruta": r, "consulta": q, "contenido": c.decode("utf-8"), "ahora": ahora}
+                                 for r, q, c in respuestas])
+            con.execute(text(f'INSERT INTO "{esquema}".simulador_publicacion '
+                             "(id, publicado_en, version_exportador, respuestas, bytes) "
+                             "VALUES (1, :ahora, :v, :n, :b)"),
+                        {"ahora": ahora, "v": VERSION_EXPORTADOR, "n": len(respuestas), "b": total})
+    except Exception as exc:   # noqa: BLE001 - the driver message may carry the URL or values
+        salida(f"Write failed ({type(exc).__name__}). Nothing was published.")
+        return 1
+    finally:
+        eng.dispose()
+    salida(f"Published in {time.monotonic() - t0:.1f}s.")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description="Publishes the DAI Simulador public responses to the institutional warehouse.")
+    ap.add_argument("--origen", default=None,
+                    help=f"local database URL with the simulador mart (or {VAR_ORIGEN} / {VAR_ORIGEN_ALTERNA}); never printed")
+    ap.add_argument("--destino", default=None, help=f"warehouse URL (or {VAR_DESTINO}); never printed")
+    ap.add_argument("--esquema", default="percepcion", help="destination schema (default percepcion)")
+    ap.add_argument("--dry-run", action="store_true", help="collect and check; write nothing")
+    args = ap.parse_args(argv)
+
+    for flujo in (sys.stdout, sys.stderr):
+        try:
+            flujo.reconfigure(encoding="utf-8")
+        except Exception:   # noqa: BLE001
+            pass
+
+    origen = (args.origen or os.environ.get(VAR_ORIGEN, "") or os.environ.get(VAR_ORIGEN_ALTERNA, "")).strip()
+    destino = (args.destino or os.environ.get(VAR_DESTINO, "")).strip()
+    if not origen:
+        print(f"Missing origin: pass --origen or set {VAR_ORIGEN}.", file=sys.stderr)
+        return 2
+    if not destino and not args.dry_run:
+        print(f"Missing destination: pass --destino or set {VAR_DESTINO}.", file=sys.stderr)
+        return 2
+    if not _NOMBRE_ESQUEMA.fullmatch(args.esquema):
+        print("Invalid schema name (lowercase letters, digits and underscore only).", file=sys.stderr)
+        return 2
+    for url in (origen, destino):
+        if url and not url.startswith("postgresql"):
+            print("URLs must be PostgreSQL URLs (postgresql+psycopg://...).", file=sys.stderr)
+            return 2
+
+    try:
+        if destino:
+            if _extremo(origen) == _extremo(destino):
+                print("Origin and destination are the same host, port and database: refused.", file=sys.stderr)
+                return 2
+            eng_o, eng_d = create_engine(origen, future=True), create_engine(destino, future=True)
+            try:
+                if _misma_instancia(eng_o, eng_d):
+                    print("The server confirms origin and destination are the same database: refused.", file=sys.stderr)
+                    return 1
+            finally:
+                eng_o.dispose()
+                eng_d.dispose()
+        respuestas = recolectar(origen)
+        return publicar(destino or None, args.esquema, respuestas, args.dry_run)
+    except PublicacionError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:   # noqa: BLE001 - the driver message may carry a URL or rows
+        print(f"Unexpected error ({type(exc).__name__}). Nothing was published.", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
