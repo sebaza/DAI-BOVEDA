@@ -17,6 +17,41 @@ const ANIOS = aniosProyectados(2026, 10);
 const UCN = alcanceDe("ucn", "");
 const prog = (cod: string, facultad: string, sede: string): CatalogoPrograma => ({ cod_programa: cod, nombre: cod, facultad, sede, duracion_nominal_sem: 10, fuente: null });
 
+describe("palancas contables", () => {
+  const CONTABLES = [desc("arancel", ["porcentaje"], { minimo: -30, maximo: 30 }), desc("cobertura_gratuidad", ["pp"], { minimo: -20, maximo: 20 }),
+    desc("becas_propias", ["porcentaje"], { minimo: -50, maximo: 50 })];
+  it("are absent from the form when the backend does not offer them (finanzas_disponible false)", () => {
+    assert.deepEqual(estadosIniciales(DESCRIPTORES).map((e) => e.tipo), ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"]);
+  });
+  it("are listed after the others, in a fixed order, when offered", () => {
+    const e = estadosIniciales([...CONTABLES.slice().reverse(), ...DESCRIPTORES]);
+    assert.deepEqual(e.slice(5).map((x) => x.tipo), ["arancel", "cobertura_gratuidad", "becas_propias"]);
+    assert.deepEqual(e.slice(5).map((x) => x.unidad), ["porcentaje", "pp", "porcentaje"]);
+  });
+  it("bound their fields by the range of the lever", () => {
+    assert.deepEqual(limitesValor(CONTABLES[0], "porcentaje"), { min: -30, max: 30 });
+    assert.deepEqual(limitesValor(CONTABLES[1], "pp"), { min: -20, max: 20 });
+    assert.deepEqual(limitesValor(CONTABLES[2], "porcentaje"), { min: -50, max: 50 });
+  });
+  it("serializes cobertura_gratuidad with unit pp and the other two in %", () => {
+    const estados = estadosIniciales([...DESCRIPTORES, ...CONTABLES]).map((e) => (e.tipo === "cobertura_gratuidad" ? { ...e, valor: "5" } : e.tipo === "arancel" ? { ...e, valor: "-10,5" } : e));
+    const esc = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados, aniosProyectados: ANIOS });
+    assert.deepEqual(esc.palancas.map((p) => [p.tipo, p.valor, p.unidad]), [["arancel", -10.5, "porcentaje"], ["cobertura_gratuidad", 5, "pp"]]);
+  });
+  it("reads them back from a saved scenario, or marks it as not editable when they are not offered", () => {
+    const estados = estadosIniciales([...DESCRIPTORES, ...CONTABLES]).map((e) => (e.tipo === "becas_propias" ? { ...e, valor: "20" } : e));
+    const esc = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados, aniosProyectados: ANIOS });
+    const con = desdeEscenario(esc, [...DESCRIPTORES, ...CONTABLES]);
+    assert.equal(con.exacto, true);
+    assert.equal(con.estados.find((e) => e.tipo === "becas_propias")?.valor, "20");
+    assert.equal(desdeEscenario(esc, DESCRIPTORES).exacto, false);
+  });
+  it("points a 422 at the lever the message names, and the missing-data error stays general", () => {
+    assert.deepEqual(palancasDelError("palancas", "El valor de «arancel» debe estar entre -30 y 30.", ["arancel", "becas_propias"]), ["arancel"]);
+    assert.deepEqual(palancasDelError("palancas", "No hay datos de ingresos cargados.", ["arancel"]), []);
+  });
+});
+
 describe("estado y escenario", () => {
   it("starts with the five levers at 0 in their first unit", () => {
     const e = estadosIniciales(DESCRIPTORES);

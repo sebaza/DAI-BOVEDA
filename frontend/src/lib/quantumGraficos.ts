@@ -1,5 +1,5 @@
 // Opciones de ECharts de DAI Quantum (funciones puras: datos -> opción). Sin DOM; los datos ya vienen calculados por el backend.
-import type { FilaCohorte, Flujo, MedidaCohorte, PuntoHistorico, PuntoOficial, Serie } from "./quantum";
+import type { FilaCohorte, Flujo, MedidaCohorte, PuntoHistorico, PuntoOficial, ResultadoFinanzas, Serie } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 import { formatoCifra } from "./quantum";
 import { PALETA, SUPERFICIE } from "./paleta";
@@ -115,5 +115,33 @@ export function opcionCohortes(filas: readonly FilaCohorte[], anios: readonly nu
     yAxis: { type: "category", data: filas.map((f) => String(f.cohorte)), inverse: true },
     visualMap: { min: 0, max, calculable: false, orient: "horizontal", left: "center", bottom: 0, textStyle: { color: PALETA.muted }, inRange: { color: [SUPERFICIE, PALETA.azul, PALETA.azulClaro] } },
     series: [{ type: "heatmap", data, label: { show: false }, emphasis: { itemStyle: { borderColor: PALETA.fg, borderWidth: 1 } } }],
+  };
+}
+
+/** Color de cada pagador de ingreso (orden fijo del backend); el texto nunca usa estos colores. */
+const COLOR_PAGADOR: Record<string, string> = {
+  gratuidad: PALETA.azul, cae: PALETA.azulClaro, fscu: PALETA.serie3, becas_externas: PALETA.tierraClara, otros_beneficios: PALETA.neutro, saldo: PALETA.tierra,
+};
+
+/** Nombre en español del pagador (el del texto de la interfaz; el del backend si apareciera uno nuevo). */
+const nombrePagador = (p: { pagador: string; etiqueta: string }): string => (QUANTUM_TEXTOS.ingresos.pagadores as Record<string, string>)[p.pagador] ?? p.etiqueta;
+
+/**
+ * Ingreso por año apilado por quién paga (solo los pagadores de ingreso, en el orden servido), en millones de pesos, de la base o del escenario.
+ * Lo que la UCN deja de percibir no se apila: va aparte, como texto.
+ */
+export function opcionIngresos(fin: ResultadoFinanzas, anios: readonly number[], vista: "base" | "escenario"): Record<string, unknown> {
+  const pagadores = fin.por_pagador.filter((p) => p.tipo === "ingreso");
+  return {
+    animation: false,
+    grid: { left: 8, right: 16, top: 84, bottom: 8, containLabel: true },
+    legend: { top: 0, data: pagadores.map(nombrePagador), textStyle: { color: PALETA.muted, fontSize: 13 } },
+    tooltip: { trigger: "axis", valueFormatter: (v: unknown) => (v == null ? "—" : `${formatoCifra(Number(v))} M$`) },
+    xAxis: { type: "category", data: anios.map(String), boundaryGap: false },
+    yAxis: { type: "value", name: QUANTUM_TEXTOS.ingresos.unidad, nameTextStyle: { color: PALETA.muted, align: "left" }, axisLabel: { formatter: (v: number) => formatoCifra(v) }, splitLine: { lineStyle: { color: PALETA.linea } } },
+    series: pagadores.map((p) => ({
+      name: nombrePagador(p), type: "line", stack: "ingreso", data: p[vista].map((v) => v / 1e6), showSymbol: false,
+      lineStyle: { width: 1, color: COLOR_PAGADOR[p.pagador] ?? PALETA.neutro }, itemStyle: { color: COLOR_PAGADOR[p.pagador] ?? PALETA.neutro }, areaStyle: { color: COLOR_PAGADOR[p.pagador] ?? PALETA.neutro, opacity: 0.55 },
+    })),
   };
 }

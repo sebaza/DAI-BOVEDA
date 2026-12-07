@@ -23,7 +23,7 @@ from app.services.accesos import InMemoryAccessRepository
 from app.services.neural.db import get_neural_conn
 from app.services.simulador import repository as sim_repo
 from app.routers import simulador as simulador_router
-from app.services.simulador.quantum import datos, escenarios, servicio, validacion
+from app.services.simulador.quantum import datos, escenarios, finanzas as modulo_finanzas, servicio, validacion
 from app.services.simulador.quantum.datos import Paquete, VersionNoEncontrada, armar_motor
 from app.services.simulador.quantum.escenarios import EscenariosEnMemoria
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, proyectar
@@ -90,7 +90,7 @@ def _conexion_falsa():
 def estado():
     """Mutable fake of the mart: current version, packages by version and the backtest in force."""
     return {"vigente": "v1", "paquetes": {"v1": hacer_paquete(), "v2": hacer_paquete(ingresos=600.0)}, "backtest": backtest_falso(),
-            "vacantes": vacantes_falsas()}
+            "vacantes": vacantes_falsas(), "finanzas": None}
 
 
 @pytest.fixture()
@@ -119,6 +119,7 @@ def api(monkeypatch, estado, repo_esc):
         return estado["paquetes"][version]
 
     monkeypatch.setattr(datos, "cargar", cargar)
+    monkeypatch.setattr(datos, "cargar_finanzas", lambda conn, motor: estado["finanzas"])
     monkeypatch.setattr(validacion, "cargar_backtest", lambda version, paquete, *a, **k: estado["backtest"])
     monkeypatch.setattr(sim_repo, "simulador_vacantes", lambda conn: estado["vacantes"])
     servicio.limpiar_caches()
@@ -615,3 +616,203 @@ def test_history_is_served_from_2022_only(api, estado):
         filas.insert(0, {"anio": 2016, "matricula_activa": 1.0})  # a package that still held earlier years
     j = api.get("/simulador/quantum/base", headers=_h(LECTOR)).json()
     assert min(h["anio"] for h in j["historico"]) >= 2022
+
+
+# --------------------------------------------------------------------------- #
+# Revenue layer (finanzas)
+# --------------------------------------------------------------------------- #
+PAGADORES = modulo_finanzas.PAGADORES
+
+
+def _pagos(**montos) -> dict:
+    return {p: float(montos.get(p, 0.0)) for p in PAGADORES}
+
+
+def _doc_programa(cod, facultad, n=100, n_con=40, canario=False) -> dict:
+    con = _pagos(gratuidad=3_000_000, gratuidad_ucn=900_000, saldo=100_000)
+    sin = _pagos(cae=1_000_000, fscu=300_000, becas_externas=20_000, otros_beneficios=100_000, becas_internas=150_000, posicionamiento=100_000,
+                 decil=50_000, saldo=2_300_000)
+    anio = {"anio": 2024, "n": n, "n_con": n_con, "n_sin": n - n_con, "prop_gratuidad": n_con / n, "prop_cae": 0.2, "prop_fscu": 0.1,
+            "con_gratuidad": con, "sin_gratuidad": sin, "arancel_con": sum(con.values()), "arancel_sin": sum(sin.values()),
+            "fuente_con": "programa", "fuente_sin": "programa"}
+    if canario:
+        anio["secreto"] = "NO-DEBE-SALIR"
+        anio["persona_key"] = "NO-DEBE-SALIR"
+    return {"cod_programa": cod, "facultad": facultad, "anios": [anio], **({"secreto": "NO-DEBE-SALIR"} if canario else {})}
+
+
+def hacer_finanzas(paquete, codigos=("A", "B", "C"), version="f1", canario=False):
+    docs = [_doc_programa(c, f, canario=canario) for c, f in (("A", "Ingenieria"), ("B", "Ingenieria"), ("C", "Ciencias")) if c in codigos]
+    meta = {"version_datos": version, "anio_base": 2024, "totales": {"2024": {"n": 300, "arancel": 1.0, **({"secreto": "NO-DEBE-SALIR"} if canario else {})}}}
+    if canario:
+        meta["secreto"] = "NO-DEBE-SALIR"
+    return modulo_finanzas.alinear(docs, meta, paquete.motor)
+
+
+@pytest.fixture()
+def con_finanzas(estado):
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"])
+    return estado
+
+
+def test_ejecutar_without_finanzas_returns_null_block(api):
+    j = ejecutar(api, esc([palanca()])).json()
+    assert j["finanzas"] is None
+    assert not [a for a in j["avisos"] if a.startswith(("finanzas", "cobertura", "contable"))]
+
+
+@pytest.mark.parametrize("tipo,valor,unidad", [("arancel", 10.0, "porcentaje"), ("cobertura_gratuidad", 5.0, "pp"), ("becas_propias", 10.0, "porcentaje")])
+def test_finance_lever_without_data_is_422(api, tipo, valor, unidad):
+    r = ejecutar(api, esc([palanca(tipo, valor, unidad)]))
+    assert r.status_code == 422 and r.json()["detail"]["campo"] == "palancas"
+    assert "No hay datos de ingresos cargados" in r.json()["detail"]["mensaje"]
+    assert guardar(api, esc([palanca(tipo, valor, unidad)])).status_code == 422
+
+
+def test_finance_lever_validates_unit_and_range(api, con_finanzas):
+    assert ejecutar(api, esc([palanca("arancel", 31.0, "porcentaje")])).status_code == 422
+    assert ejecutar(api, esc([palanca("arancel", 10.0, "pp")])).status_code == 422
+    assert ejecutar(api, esc([palanca("cobertura_gratuidad", 5.0, "porcentaje")])).status_code == 422
+    assert ejecutar(api, esc([palanca("becas_propias", -51.0, "porcentaje")])).status_code == 422
+    assert ejecutar(api, esc([palanca("arancel", 30.0, "porcentaje")])).status_code == 200
+
+
+def test_base_offers_finance_levers_only_with_data(api, estado):
+    sin = api.get("/simulador/quantum/base", headers=_h(LECTOR)).json()
+    assert sin["finanzas_disponible"] is False and not {"arancel", "cobertura_gratuidad", "becas_propias"} & {p["tipo"] for p in sin["palancas"]}
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"])
+    con = api.get("/simulador/quantum/base", headers=_h(LECTOR)).json()
+    assert con["finanzas_disponible"] is True
+    por_tipo = {p["tipo"]: p for p in con["palancas"]}
+    assert por_tipo["arancel"]["unidades"] == ["porcentaje"] and (por_tipo["arancel"]["minimo"], por_tipo["arancel"]["maximo"]) == (-30.0, 30.0)
+    assert por_tipo["cobertura_gratuidad"]["unidades"] == ["pp"] and por_tipo["cobertura_gratuidad"]["maximo"] == 20.0
+    assert por_tipo["becas_propias"]["unidades"] == ["porcentaje"] and por_tipo["becas_propias"]["minimo"] == -50.0
+    assert not any(por_tipo[t]["supuesto_efecto"] for t in ("arancel", "cobertura_gratuidad", "becas_propias"))
+
+
+def test_finanzas_block_matches_the_stock_times_the_amounts(api, con_finanzas):
+    j = ejecutar(api, esc()).json()
+    f = j["finanzas"]
+    assert f["version_finanzas"] == "f1" and f["anio_base"] == 2024 and "Monto facturado, no recaudado" in f["nota"] and "2024" in f["nota"]
+    ingreso_por_alumno = 3_000_000 * 0.4 + 0 + 100_000 * 0.4 + 0.6 * (1_000_000 + 300_000 + 20_000 + 100_000 + 2_300_000) + 0.6 * 0.0
+    assert ingreso_por_alumno == pytest.approx(0.4 * 3_100_000 + 0.6 * 3_720_000)
+    matricula = [b["esperado"] for b in j["base"]["matricula_activa"]]
+    assert [b["esperado"] for b in f["ingreso_base"]] == pytest.approx([m * ingreso_por_alumno for m in matricula])
+    assert [p["pagador"] for p in f["por_pagador"]] == list(PAGADORES) and [p["tipo"] for p in f["por_pagador"]][:6] == ["ingreso"] * 6
+    assert f["rango"] == "solo_monte_carlo" and all(b["p5"] <= b["p50"] <= b["p95"] for b in f["ingreso_base"])
+    assert f["conciliacion"]["total_reconstruido_anio_base"] == pytest.approx(300 * ingreso_por_alumno)
+    total_pagadores = [sum(p["base"][i] for p in f["por_pagador"] if p["tipo"] == "ingreso") for i in range(6)]
+    assert total_pagadores == pytest.approx([b["esperado"] for b in f["ingreso_base"]])
+
+
+def test_arancel_lever_changes_income_not_stock(api, con_finanzas):
+    j = ejecutar(api, esc([palanca("arancel", 10.0, "porcentaje")])).json()
+    assert j["base"]["matricula_activa"] == j["escenario"]["matricula_activa"] and j["base"] == j["escenario"]
+    f = j["finanzas"]
+    assert f["ingreso_diferencia"][0]["esperado"] == 0 and f["ingreso_diferencia"][-1]["esperado"] > 0
+    assert f["ingreso_diferencia"][-1]["p5"] > 0
+    assert f["no_percibido_escenario"][-1] > f["no_percibido_base"][-1]
+    assert "contable_sin_efecto_matricula" in j["avisos"] and any("reglas contables" in t for t in j["supuestos"])
+
+
+def test_scenario_minus_base_is_zero_without_finance_levers_or_stock_change(api, con_finanzas):
+    f = ejecutar(api, esc()).json()["finanzas"]
+    for b in f["ingreso_diferencia"]:
+        assert b["esperado"] == b["p5"] == b["p50"] == b["p95"] == 0
+    assert f["ingreso_base"] == f["ingreso_escenario"]
+    assert all(p["base"] == p["escenario"] for p in f["por_pagador"])
+
+
+def test_stock_levers_move_income_through_the_stock(api, con_finanzas):
+    f = ejecutar(api, esc([palanca(valor=20.0)])).json()["finanzas"]
+    assert f["ingreso_diferencia"][-1]["esperado"] > 0
+
+
+def test_scope_total_equals_sum_of_programs(api, con_finanzas):
+    for vista in ({"tipo": "ucn", "valores": []}, {"tipo": "facultad", "valores": ["Ingenieria"]}, {"tipo": "carreras", "valores": ["A", "C"]}):
+        f = ejecutar(api, esc([palanca("arancel", 10.0, "porcentaje")], vista=vista)).json()["finanzas"]
+        carreras = [u for u in f["unidades"] if u["tipo"] == "carrera"]
+        for campo, banda in (("base", "ingreso_base"), ("escenario", "ingreso_escenario")):
+            assert sum(u[campo] for u in carreras) == pytest.approx(f[banda][-1]["esperado"]), (vista, campo)
+            assert sum(u[campo] for u in f["unidades"] if u["tipo"] == "facultad") == pytest.approx(f[banda][-1]["esperado"])
+    una = ejecutar(api, esc(vista={"tipo": "carreras", "valores": ["A"]})).json()["finanzas"]
+    assert [u["codigo"] for u in una["unidades"] if u["tipo"] == "carrera"] == ["A"]
+    assert una["unidades"][-1]["nombre"] == "Carrera A"
+
+
+def test_scope_bands_come_from_summing_realizations_not_percentiles(api, con_finanzas):
+    j = ejecutar(api, esc(vista={"tipo": "ucn", "valores": []}, realizaciones=60)).json()
+    f = j["finanzas"]
+    ancho_ingreso = (f["ingreso_base"][-1]["p95"] - f["ingreso_base"][-1]["p5"]) / f["ingreso_base"][-1]["esperado"]
+    ancho_stock = (j["base"]["matricula_activa"][-1]["p95"] - j["base"]["matricula_activa"][-1]["p5"]) / j["base"]["matricula_activa"][-1]["esperado"]
+    assert ancho_ingreso == pytest.approx(ancho_stock, rel=0.25)  # same realizations, so the same relative spread
+
+
+def test_with_zero_realizations_every_band_value_is_equal(estado):
+    paquete = estado["paquetes"]["v1"]
+    fin = hacer_finanzas(paquete)
+    e = servicio.Escenario.model_validate(esc([palanca("arancel", 10.0, "porcentaje")], realizaciones=1))
+    n, slots = paquete.motor.stock.shape
+    ajustes = Ajustes(ingresos=np.tile(paquete.ingresos_base, (6, 1)), mult=np.ones((11, n, slots, 5)))
+    proy = proyectar(paquete.motor, ajustes, 11, 0, 7)
+    f, _ = servicio._finanzas(e, paquete.motor, paquete, fin, proy, proy, np.arange(n), proy.anios)
+    for banda in f.ingreso_base + f.ingreso_escenario + f.ingreso_diferencia:
+        assert banda.esperado == banda.p5 == banda.p50 == banda.p95
+
+
+def test_missing_program_notice_goes_to_avisos_only_for_programs_in_the_view(api, estado):
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"], codigos=("A", "B"))
+    j = ejecutar(api, esc()).json()
+    assert "finanzas_sin_datos:C" in j["avisos"]
+    assert j["finanzas"]["unidades"] and sum(u["base"] for u in j["finanzas"]["unidades"] if u["tipo"] == "carrera") > 0
+    assert "finanzas_sin_datos:C" not in ejecutar(api, esc(vista={"tipo": "carreras", "valores": ["A"]})).json()["avisos"]
+
+
+def test_clipped_coverage_notice_goes_to_avisos(api, estado):
+    fin = hacer_finanzas(estado["paquetes"]["v1"])
+    fin.prop_gratuidad[2] = 0.95  # program C
+    estado["finanzas"] = fin
+    lever = palanca("cobertura_gratuidad", 20.0, "pp")
+    j = ejecutar(api, esc([lever])).json()
+    assert j["avisos"].count("cobertura_recortada:C") == 1 and not any(a.startswith("cobertura_recortada:") and a[-1] in "AB" for a in j["avisos"])
+    assert "cobertura_recortada:C" not in ejecutar(api, esc([lever], vista={"tipo": "carreras", "valores": ["A"]})).json()["avisos"]
+
+
+def test_finanzas_block_has_no_leak_canaries(api, estado):
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"], canario=True)
+    g = guardar(api, esc([palanca("arancel", 10.0, "porcentaje")])).json()
+    base = f"/simulador/quantum/escenarios/{g['id']}"
+    respuestas = [ejecutar(api, esc([palanca("arancel", 10.0, "porcentaje")])), api.get("/simulador/quantum/base", headers=_h(LECTOR)),
+                  api.get(base + "/ejecutar", headers=_h(LECTOR)), api.get(base + "/exportar", params={"formato": "json"}, headers=_h(LECTOR)),
+                  api.get(base + "/exportar", params={"formato": "csv"}, headers=_h(LECTOR))]
+    for r in respuestas:
+        assert r.status_code == 200, r.url
+        for prohibido in ("NO-DEBE-SALIR", "persona_key", "secreto", "totales_fuente"):
+            assert prohibido not in r.text, (r.url, prohibido)
+    assert ejecutar(api, esc()).json()["finanzas"] is not None
+
+
+def test_huella_changes_with_version_finanzas(api, estado):
+    e = servicio.Escenario.model_validate(esc([palanca("arancel", 10.0, "porcentaje")]))
+    assert escenarios.huella(e, "v1", "", "f1") != escenarios.huella(e, "v1")
+    assert escenarios.huella(e, "v1", "", "f1") != escenarios.huella(e, "v1", "", "f2")
+    assert escenarios.huella(e, "v1", "", None) == escenarios.huella(e, "v1")  # no finance data: the fingerprint is the one of before
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"], version="f1")
+    a = ejecutar(api, esc([palanca("arancel", 10.0, "porcentaje")])).json()["finanzas"]["version_finanzas"]
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"], version="f2")
+    assert a == "f1" and ejecutar(api, esc([palanca("arancel", 10.0, "porcentaje")])).json()["finanzas"]["version_finanzas"] == "f2"
+
+
+def test_csv_export_includes_income_rows(api, con_finanzas):
+    g = guardar(api, esc([palanca("arancel", 10.0, "porcentaje")])).json()
+    r = api.get(f"/simulador/quantum/escenarios/{g['id']}/exportar", params={"formato": "csv"}, headers=_h(LECTOR))
+    filas = list(csv.DictReader(io.StringIO("\n".join(x for x in r.text.splitlines() if not x.startswith("#")))))
+    indicadores = {f["indicador"] for f in filas}
+    assert {"ingreso_arancel", "ingreso_saldo", "no_percibido_gratuidad_ucn"} <= indicadores
+    assert {f["rango"] for f in filas if f["indicador"] == "ingreso_arancel"} == {"solo_monte_carlo"}
+
+
+def test_saved_scenario_with_finance_levers_runs_with_the_finance_block(api, con_finanzas):
+    g = guardar(api, esc([palanca("becas_propias", 20.0, "porcentaje")])).json()
+    j = api.get(f"/simulador/quantum/escenarios/{g['id']}/ejecutar", headers=_h(LECTOR)).json()
+    assert j["finanzas"] is not None and j["finanzas"]["ingreso_diferencia"][-1]["esperado"] != 0

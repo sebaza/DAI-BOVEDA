@@ -3,7 +3,7 @@ import type { Alcance, Aplicacion, CatalogoPrograma, Escenario, PalancaDescripto
 import { escenarioBase } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
-export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"];
+export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "arancel", "cobertura_gratuidad", "becas_propias"];
 export const NOMBRE_SIN_TITULO = "Escenario";
 const MAX_NOMBRE = 120;
 

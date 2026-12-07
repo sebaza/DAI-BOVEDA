@@ -22,6 +22,7 @@ import { QuantumLineaTiempo } from "./QuantumLineaTiempo";
 import { QuantumMetodologia } from "./QuantumMetodologia";
 import { QuantumPalancas } from "./QuantumPalancas";
 import { QuantumFlujos, QuantumResultados } from "./QuantumResultados";
+import { QuantumIngresos } from "./QuantumIngresos";
 
 const TX = QUANTUM_TEXTOS;
 const ESPERA_MS = 400;
@@ -247,7 +248,12 @@ function Escenarios({ inicial }: { inicial: BaseQuantum }) {
               ? <Aviso tono="tierra" titulo={TX.pagina.sinResultado}>{TX.pagina.corrijaPalancas}</Aviso>
               : <ErrorCarga mensaje={ejec.fallo.mensaje} status={ejec.fallo.status} titulo={ejec.fallo.titulo ?? undefined} onReintentar={() => setReintento((n) => n + 1)} />
           ) : falloBaseActual ? <ErrorCarga mensaje={falloBaseActual.mensaje} status={falloBaseActual.status} onReintentar={() => setReintentoBase((n) => n + 1)} />
-          : resultado && baseVigente ? <QuantumResultados base={baseVigente} r={resultado} cargando={cargando} /> : <Esqueleto filas={8} alto="h-10" />}
+          : resultado && baseVigente ? (
+            <div className="min-w-0 space-y-5">
+              <QuantumResultados base={baseVigente} r={resultado} cargando={cargando} />
+              {resultado.finanzas ? <QuantumIngresos fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /> : null}
+            </div>
+          ) : <Esqueleto filas={8} alto="h-10" />}
         </div>
       </div>
       {resultado && anio !== null && ejec.fase !== "error" ? (

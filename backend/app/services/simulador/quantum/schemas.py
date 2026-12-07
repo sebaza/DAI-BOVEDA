@@ -59,6 +59,48 @@ class FilaCohorte(BaseModel):
     titulados: list[float | None] | None = None
 
 
+class IngresoPagador(BaseModel):
+    """Expected annual amount of one payer in the view scope, by year (``anios`` order): ``ingreso`` payers are income, ``no_percibido`` ones are
+    billed amounts the UCN forgoes."""
+
+    pagador: str
+    etiqueta: str
+    tipo: Literal["ingreso", "no_percibido"]
+    base: list[float]
+    escenario: list[float]
+
+
+class FilaIngresoUnidad(BaseModel):
+    """Expected income of a faculty or program of the view scope in the last projected year."""
+
+    tipo: Literal["facultad", "carrera"]
+    codigo: str
+    nombre: str
+    facultad: str
+    base: float
+    escenario: float
+
+
+class ResultadoFinanzas(BaseModel):
+    """Revenue layer of a run (billed, not collected; pesos of ``anio_base``). Bands are per year (``anios`` order) and come from the sum of each
+    realization over the view scope, never from adding percentiles; they are Monte Carlo only (``rango``), with no backtest widening."""
+
+    version_finanzas: str
+    anio_base: int
+    nota: str
+    rango: Literal["solo_monte_carlo"] = "solo_monte_carlo"
+    ingreso_base: list[Banda]
+    ingreso_escenario: list[Banda]
+    ingreso_diferencia: list[Banda]
+    no_percibido_base: list[float]
+    no_percibido_escenario: list[float]
+    por_pagador: list[IngresoPagador]
+    unidades: list[FilaIngresoUnidad]
+    # Whole-UCN base-year reconciliation (pesos): ``total_fuente_anio_base`` is the income of ``meta.totales`` and ``total_reconstruido_anio_base``
+    # the sum over the aligned programs of students x mean income per student.
+    conciliacion: dict[str, float]
+
+
 class ResultadoEjecucion(BaseModel):
     version_datos: str
     version_vigente: bool
@@ -85,6 +127,8 @@ class ResultadoEjecucion(BaseModel):
     avisos: list[str]
     supuestos: list[str]
     aviso_validacion: bool
+    # Revenue layer; ``None`` when no finance data is loaded (Quantum then works exactly as before).
+    finanzas: ResultadoFinanzas | None = None
 
 
 class CatalogoPrograma(BaseModel):
@@ -137,6 +181,8 @@ class BaseQuantum(BaseModel):
     oficial: list[PuntoOficial]
     interrupcion_pct: float | None = None
     horizontes: list[int]
+    # Whether the finance mart is loaded: only then are the accounting levers offered and ``ejecutar`` returns ``finanzas``.
+    finanzas_disponible: bool = False
 
 
 # --------------------------------------------------------------------------- backtest (UCN scope only)

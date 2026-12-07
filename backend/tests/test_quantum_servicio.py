@@ -49,6 +49,7 @@ def entorno(monkeypatch):
     escenarios.configure(repo)
     monkeypatch.setattr(datos, "version_vigente", lambda conn: "v1")
     monkeypatch.setattr(datos, "cargar", lambda conn, version: estado["paquete"])
+    monkeypatch.setattr(datos, "cargar_finanzas", lambda conn, motor: None)
     monkeypatch.setattr(validacion, "cargar_backtest", lambda version, paquete, *a, **k: estado["backtest"])
     monkeypatch.setattr(sim_repo, "simulador_vacantes", lambda conn: None)
     servicio.limpiar_caches()

@@ -93,12 +93,13 @@ class EscenarioRepository(Protocol):
     def auditar(self, correo: str, huella: str, version_datos: str, escenario_id: UUID | None) -> None: ...
 
 
-def huella(esc: Escenario, version_datos: str, d131: str = "") -> str:
-    """sha256 of the canonical JSON of scenario + data version + engine version + content hash of the D131 steps used (``d131``)."""
-    canon = json.dumps(
-        {"escenario": esc.model_dump(mode="json"), "version_datos": version_datos, "version_motor": VERSION_MOTOR, "d131": d131},
-        sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-    )
+def huella(esc: Escenario, version_datos: str, d131: str = "", version_finanzas: str | None = None) -> str:
+    """sha256 of the canonical JSON of scenario + data version + engine version + content hash of the D131 steps used (``d131``) + the finance
+    version used (``version_finanzas``; left out of the document when there is none, so runs without finance data keep their fingerprint)."""
+    doc = {"escenario": esc.model_dump(mode="json"), "version_datos": version_datos, "version_motor": VERSION_MOTOR, "d131": d131}
+    if version_finanzas:
+        doc["version_finanzas"] = version_finanzas
+    canon = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 

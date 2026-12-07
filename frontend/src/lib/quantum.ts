@@ -4,7 +4,9 @@ import { QUANTUM_TEXTOS } from "./quantumTextos";
 // ---- Escenario (cuerpo de POST/PUT, espejo de palancas.py) ----
 export type TipoAlcance = "ucn" | "sede" | "facultad" | "carreras";
 export interface Alcance { tipo: TipoAlcance; valores: string[] }
-export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_anio" | "salida_posterior" | "egreso_oportuno";
+export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_anio" | "salida_posterior" | "egreso_oportuno" | "arancel" | "cobertura_gratuidad" | "becas_propias";
+/** Palancas contables de los ingresos: no cambian la matrícula; solo existen cuando hay datos de ingresos cargados (`finanzas_disponible`). */
+export const PALANCAS_CONTABLES: readonly TipoPalanca[] = ["arancel", "cobertura_gratuidad", "becas_propias"];
 export type UnidadPalanca = "absoluto" | "porcentaje" | "pp" | "personas";
 export interface Aplicacion { modo: "inmediata" | "desde" | "gradual"; desde?: number | null; hasta?: number | null }
 export interface Palanca { tipo: TipoPalanca; alcance: Alcance; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion }
@@ -44,6 +46,25 @@ export interface Flujo {
   dejo_ucn: number;
   siguen: number;
 }
+/** Monto esperado de un pagador por año (orden de `anios`); `ingreso` es lo que la UCN percibe y `no_percibido` lo facturado que deja de percibir. */
+export interface IngresoPagador { pagador: string; etiqueta: string; tipo: "ingreso" | "no_percibido"; base: number[]; escenario: number[] }
+/** Ingreso esperado de una facultad o carrera del alcance en el último año proyectado. */
+export interface FilaIngresoUnidad { tipo: "facultad" | "carrera"; codigo: string; nombre: string; facultad: string; base: number; escenario: number }
+/** Capa de ingresos por arancel: monto facturado (no recaudado) en pesos del año base, con rango solo de la simulación (Monte Carlo). */
+export interface ResultadoFinanzas {
+  version_finanzas: string;
+  anio_base: number;
+  nota: string;
+  rango: "solo_monte_carlo";
+  ingreso_base: Banda[];
+  ingreso_escenario: Banda[];
+  ingreso_diferencia: Banda[];
+  no_percibido_base: number[];
+  no_percibido_escenario: number[];
+  por_pagador: IngresoPagador[];
+  unidades: FilaIngresoUnidad[];
+  conciliacion: Record<string, number>;
+}
 /** Por cohorte de ingreso y año: activos, egresos y titulados esperados (`null` antes de que ingrese; `titulados` es `null` si la titulación no es medible). */
 export interface FilaCohorte { cohorte: number; activos: (number | null)[]; egresos: (number | null)[]; titulados: (number | null)[] | null }
 export type MedidaCohorte = "activos" | "egresos" | "titulados";
@@ -73,6 +94,8 @@ export interface ResultadoEjecucion {
   avisos: string[];
   supuestos: string[];
   aviso_validacion: boolean;
+  /** `null` cuando no hay datos de ingresos cargados. */
+  finanzas: ResultadoFinanzas | null;
 }
 export interface CatalogoPrograma { cod_programa: string; nombre: string | null; facultad: string | null; sede: string | null; duracion_nominal_sem: number | null; fuente: string | null }
 export interface PalancaDescriptor {
@@ -108,6 +131,8 @@ export interface BaseQuantum {
   oficial: PuntoOficial[];
   interrupcion_pct: number | null;
   horizontes: number[];
+  /** Hay datos de ingresos cargados: solo entonces se ofrecen las palancas contables y la ejecución trae `finanzas`. */
+  finanzas_disponible: boolean;
 }
 export interface EscenarioGuardado {
   id: string;
@@ -189,6 +214,11 @@ export function formatoCifra(n: number): string {
   return conSigno(n, numeroAbs(Math.abs(n), 1, false), false);
 }
 
+/** Pesos en millones con coma decimal: «12.345,6 M$». */
+export function formatoMillones(pesos: number): string {
+  return `${formatoCifra(pesos / 1e6)} M$`;
+}
+
 /** «+412 (+3,1 %)»; sin porcentaje cuando no está definido. */
 export function formatoDiferencia(abs: number, pct: number | null): string {
   const principal = conSigno(abs, numeroAbs(Math.abs(abs), 1, false), true);
@@ -197,12 +227,15 @@ export function formatoDiferencia(abs: number, pct: number | null): string {
 }
 
 // ---- Avisos ----
-export const AVISOS_CONOCIDOS = ["matricula_no_oficial", "titulacion_no_medible", "ensanchado_backtest", "extrapolado", "aviso_validacion", "supuesto_efecto", "vacantes_d131_vigente"] as const;
+export const AVISOS_CONOCIDOS = ["matricula_no_oficial", "titulacion_no_medible", "ensanchado_backtest", "extrapolado", "aviso_validacion", "supuesto_efecto", "vacantes_d131_vigente", "contable_sin_efecto_matricula"] as const;
 const PREFIJO_SATURADA = "saturada:";
+/** Avisos de ingresos que llevan el código de la carrera: `finanzas_sin_datos:<cod>` y `cobertura_recortada:<cod>`. */
+const PREFIJOS_CON_CARRERA: readonly (readonly [string, "finanzasSinDatos" | "coberturaRecortada"])[] = [["finanzas_sin_datos:", "finanzasSinDatos"], ["cobertura_recortada:", "coberturaRecortada"]];
 
 /** Texto en español de un código de aviso; `saturada:<cod>` lleva el código de la carrera. */
 export function textoAviso(codigo: string): string {
   const A = QUANTUM_TEXTOS.avisos;
   if (codigo.startsWith(PREFIJO_SATURADA)) return A.saturada.replace("{cod}", codigo.slice(PREFIJO_SATURADA.length));
+  for (const [prefijo, clave] of PREFIJOS_CON_CARRERA) if (codigo.startsWith(prefijo)) return A[clave].replace("{cod}", codigo.slice(prefijo.length));
   return (A as Record<string, string>)[codigo] ?? A.desconocido;
 }

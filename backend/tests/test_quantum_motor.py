@@ -64,7 +64,7 @@ def sistema_aleatorio(semilla=7, p=4, j=5, semestres=6):
 
 def test_events_order_and_version():
     assert EVENTOS == ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
-    assert motor.VERSION_MOTOR == "1.2.0"
+    assert motor.VERSION_MOTOR == "1.3.0"
 
 
 @pytest.mark.parametrize("horizonte", [1, 3, 5, 10, 15])

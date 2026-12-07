@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { escenarioBase, formatoCifra, formatoDiferencia, textoAviso, AVISOS_CONOCIDOS } from "../quantum";
+import { escenarioBase, formatoCifra, formatoDiferencia, formatoMillones, textoAviso, AVISOS_CONOCIDOS } from "../quantum";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 
 describe("number format", () => {
@@ -54,6 +54,17 @@ describe("avisos", () => {
   it("explains that a saved scenario without D131 snapshot uses the current vacancy steps", () => {
     assert.ok((AVISOS_CONOCIDOS as readonly string[]).includes("vacantes_d131_vigente"));
     assert.notEqual(textoAviso("vacantes_d131_vigente"), QUANTUM_TEXTOS.avisos.desconocido);
+  });
+  it("explains the finance notices, with the program code where there is one", () => {
+    assert.notEqual(textoAviso("contable_sin_efecto_matricula"), QUANTUM_TEXTOS.avisos.desconocido);
+    assert.match(textoAviso("finanzas_sin_datos:8616"), /8616/);
+    assert.match(textoAviso("cobertura_recortada:8616"), /8616/);
+    assert.notEqual(textoAviso("finanzas_sin_datos:8616"), QUANTUM_TEXTOS.avisos.desconocido);
+  });
+  it("formats pesos in millions with the comma decimal", () => {
+    assert.equal(formatoMillones(12_345_600_000), "12.345,6 M$");
+    assert.equal(formatoMillones(0), "0 M$");
+    assert.equal(formatoMillones(-1_500_000), "−1,5 M$");
   });
   it("falls back to a neutral text for an unknown code", () => {
     assert.ok(textoAviso("otro").length > 0);

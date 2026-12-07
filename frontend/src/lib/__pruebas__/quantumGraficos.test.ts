@@ -2,8 +2,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { Banda, FilaCohorte, Flujo, PuntoHistorico, Serie } from "../quantum";
-import { NODOS_SANKEY, opcionCohortes, opcionMatricula, opcionSankey } from "../quantumGraficos";
+import type { Banda, FilaCohorte, Flujo, IngresoPagador, PuntoHistorico, ResultadoFinanzas, Serie } from "../quantum";
+import { NODOS_SANKEY, opcionCohortes, opcionIngresos, opcionMatricula, opcionSankey } from "../quantumGraficos";
 
 const banda = (e: number, d = 10): Banda => ({ esperado: e, p5: e - d, p50: e, p95: e + d, extrapolado: false });
 const bandas = (xs: number[]) => xs.map((x) => banda(x));
@@ -118,5 +118,37 @@ describe("opcionCohortes", () => {
     assert.equal(data.length, 4);
     assert.ok(data.every((d) => typeof d[2] === "number" && d[2] > 0));
     assert.ok(!data.some((d) => d[0] === 0 && d[1] === 1));
+  });
+});
+
+describe("opcionIngresos", () => {
+  const PAGADORES = ["gratuidad", "cae", "fscu", "becas_externas", "otros_beneficios", "saldo"];
+  const NO_PERCIBIDOS = ["gratuidad_ucn", "rebaja_gratuidad", "becas_internas", "posicionamiento", "decil"];
+  const pagador = (p: string, tipo: IngresoPagador["tipo"], base: number[], escenario: number[]): IngresoPagador => ({ pagador: p, etiqueta: `E-${p}`, tipo, base, escenario });
+  const fin: ResultadoFinanzas = {
+    version_finanzas: "f1", anio_base: 2024, nota: "Monto facturado, no recaudado.", rango: "solo_monte_carlo",
+    ingreso_base: bandas([10, 20]), ingreso_escenario: bandas([10, 21]), ingreso_diferencia: bandas([0, 1]), no_percibido_base: [1, 1], no_percibido_escenario: [1, 2],
+    por_pagador: [
+      ...PAGADORES.map((p, i) => pagador(p, "ingreso", [(i + 1) * 1e6, (i + 1) * 2e6], [(i + 1) * 1.5e6, (i + 1) * 3e6])),
+      ...NO_PERCIBIDOS.map((p) => pagador(p, "no_percibido", [5, 5], [6, 6])),
+    ],
+    unidades: [], conciliacion: {},
+  };
+  const op = opcionIngresos(fin, [2026, 2027], "base") as { series: { name: string; type: string; stack: string; data: number[] }[]; xAxis: { data: string[] }; legend: { data: string[] } };
+  it("builds one stacked series per income payer, in the fixed order", () => {
+    assert.equal(op.series.length, 6);
+    assert.deepEqual(op.series.map((s) => s.name), ["Gratuidad (Estado)", "CAE", "FSCU", "Becas externas", "Otros beneficios sin desglose", "Pago del estudiante"]);
+    assert.deepEqual(op.legend.data, op.series.map((s) => s.name));
+    assert.ok(op.series.every((s) => s.stack === "ingreso" && s.type === "line"));
+    assert.deepEqual(op.xAxis.data, ["2026", "2027"]);
+  });
+  it("shows millions of pesos and never stacks what the UCN forgoes", () => {
+    assert.deepEqual(op.series[0].data, [1, 2]);
+    assert.deepEqual(op.series[5].data, [6, 12]);
+    assert.ok(!op.series.some((s) => /gratuidad_ucn|Brecha/.test(s.name)));
+  });
+  it("switches between the base and the scenario", () => {
+    const e = opcionIngresos(fin, [2026, 2027], "escenario") as { series: { data: number[] }[] };
+    assert.deepEqual(e.series[0].data, [1.5, 3]);
   });
 });

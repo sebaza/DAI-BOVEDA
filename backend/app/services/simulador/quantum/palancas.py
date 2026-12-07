@@ -23,18 +23,23 @@ from pydantic import BaseModel, Field
 
 from .motor import Ajustes, DatosMotor, semestres_del_horizonte
 
-TipoPalanca = Literal["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"]
+TipoPalanca = Literal["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "arancel",
+                      "cobertura_gratuidad", "becas_propias"]
 
 # Allowed value of each lever that has a numeric range; ``vacantes`` only accepts the steps present in D131 for the program. The absolute
 # intake lever (``matricula_nueva`` in ``absoluto``) adds its value to EACH program of the group with base entrants, bounded per program by
 # ``TOPE_ABSOLUTO`` of that program's base entrants (see ``limite_absoluto``).
 RANGOS: Dict[str, Tuple[float, float]] = {
     "matricula_nueva": (-50.0, 50.0), "salida_posterior": (-50.0, 50.0),
-    "retencion_primer_anio": (-20.0, 20.0), "egreso_oportuno": (-20.0, 20.0)}
+    "retencion_primer_anio": (-20.0, 20.0), "egreso_oportuno": (-20.0, 20.0),
+    "arancel": (-30.0, 30.0), "cobertura_gratuidad": (-20.0, 20.0), "becas_propias": (-50.0, 50.0)}
 _UNIDADES: Dict[str, Tuple[str, ...]] = {
     "matricula_nueva": ("absoluto", "porcentaje"), "vacantes": ("personas",), "retencion_primer_anio": ("pp",),
-    "salida_posterior": ("porcentaje",), "egreso_oportuno": ("pp",)}
+    "salida_posterior": ("porcentaje",), "egreso_oportuno": ("pp",), "arancel": ("porcentaje",), "cobertura_gratuidad": ("pp",),
+    "becas_propias": ("porcentaje",)}
 _EFECTO = ("retencion_primer_anio", "salida_posterior", "egreso_oportuno")
+# Accounting levers of the revenue layer (``finanzas``): they never reach ``Ajustes`` nor the stock; they need the finance mart (stage 1).
+CONTABLES = ("arancel", "cobertura_gratuidad", "becas_propias")
 TOPE_ABSOLUTO = 0.5
 MAX_PALANCAS = 50
 MAX_SEMILLA = 2 ** 63 - 1
@@ -322,6 +327,8 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
     saturadas: set = set()
 
     for lever in esc.palancas:
+        if lever.tipo in CONTABLES:
+            continue
         idx = _indices(lever.alcance, datos, "palancas")
         fr = _fracciones(lever.aplicacion, anios)
         if lever.tipo in ("matricula_nueva", "vacantes"):
@@ -352,4 +359,6 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
     avisos = {f"saturada:{cod}" for cod in saturadas}
     if any(lever.tipo in _EFECTO for lever in esc.palancas):
         avisos.add("supuesto_efecto")
+    if any(lever.tipo in CONTABLES for lever in esc.palancas):
+        avisos.add("contable_sin_efecto_matricula")
     return Ajustes(ingresos=ingresos, mult=mult), sorted(avisos)
