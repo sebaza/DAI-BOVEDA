@@ -136,6 +136,11 @@ export const QUANTUM_TEXTOS = {
     supuestoEfecto: "Supuesto de efecto",
     notaSupuesto: "ⓘ Supuesto de efecto: el simulador no sabe qué acción logra este cambio.",
     vacantesNoDisponible: "Ninguna carrera del alcance tiene tramos de vacantes definidos.",
+    bloqueoIngreso: {
+      vacantes: "Bloqueada mientras matrícula nueva tenga un cambio: déjela en 0 para usar vacantes.",
+      matricula_nueva: "Bloqueada mientras vacantes tenga un cambio: déjela en «Sin cambio» para usar matrícula nueva.",
+    },
+    bloqueoIngresoMotivo: "Las dos cambian cuántas personas entran a la carrera, y el motor no las combina en el mismo año.",
     sinCambio: "Sin cambio",
     vacantesUnidad: "{signo}{n} vacantes",
     errorGeneral: "Hay un problema con el escenario",

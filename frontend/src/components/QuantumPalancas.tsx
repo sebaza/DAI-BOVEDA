@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { formatoCifra, type PalancaDescriptor, type ReferenciaHistorica, type TipoPalanca, type UnidadPalanca } from "../lib/quantum";
 import {
-  admiteReferencia, ajustarAnio, alcanceDeLaPalanca, bandaObservada, configDeslizador, estaActiva, indiceTramo, limitesValor, opcionesReferencia, textoBandaObservada, textoLectura,
+  admiteReferencia, ajustarAnio, alcanceDeLaPalanca, bandaObservada, bloqueoIngreso, configDeslizador, estaActiva, indiceTramo, limitesValor, opcionesReferencia, textoBandaObservada, textoLectura,
   textoPromedioReferencia, textoReferenciaActiva, textoTasaResultante, tramosVacantes, valorDeTramo, valorDeslizador, valorNumerico, type EstadoPalanca,
 } from "../lib/quantumPalancas";
 import { GRUPOS_PALANCAS } from "../lib/quantumTablero";
@@ -67,7 +67,7 @@ export function QuantumPalancas(p: PropsPalancas) {
               <ul className="space-y-2">
                 {filas.map(({ tipo, d, e }) => (
                   <FilaPalanca key={tipo} d={d} e={e} dAlcance={p.descriptoresAlcance?.find((x) => x.tipo === tipo) ?? null} grupal={p.grupal} anios={p.anios} nombreAlcance={p.nombreAlcance ?? TX.alcanceNombre.ucn}
-                    pasos={p.pasosVacantes} error={p.errores.porTipo[tipo] ?? null} deshabilitado={p.deshabilitado} onCambio={(parche) => p.onCambio(tipo, parche)} />
+                    pasos={p.pasosVacantes} error={p.errores.porTipo[tipo] ?? null} deshabilitado={p.deshabilitado} bloqueadaPor={bloqueoIngreso(p.estados, tipo)} onCambio={(parche) => p.onCambio(tipo, parche)} />
                 ))}
               </ul>
             </div>
@@ -80,9 +80,9 @@ export function QuantumPalancas(p: PropsPalancas) {
   );
 }
 
-function FilaPalanca({ d, e, dAlcance, grupal, anios, nombreAlcance, pasos, error, deshabilitado, onCambio }: {
+function FilaPalanca({ d, e, dAlcance, grupal, anios, nombreAlcance, pasos, error, deshabilitado, bloqueadaPor, onCambio }: {
   d: PalancaDescriptor; e: EstadoPalanca; dAlcance: PalancaDescriptor | null; grupal: boolean; anios: readonly number[]; nombreAlcance: string; pasos: readonly number[] | null; error: string | null;
-  deshabilitado: boolean; onCambio: (p: Parche) => void;
+  deshabilitado: boolean; bloqueadaPor: TipoPalanca | null; onCambio: (p: Parche) => void;
 }) {
   const id = useId();
   const nombre = TX.nombres[e.tipo];
@@ -98,12 +98,14 @@ function FilaPalanca({ d, e, dAlcance, grupal, anios, nombreAlcance, pasos, erro
   const limites = e.unidad === "absoluto" ? (dAlcance ? limitesValor(dAlcance, e.unidad) : null) : limitesValor(d, e.unidad);
   const rango = esVacantes ? null : rangoTexto(limites, e.unidad);
   const alcance = dAlcance ? alcanceDeLaPalanca(dAlcance, grupal) : null;
-  const desactivado = deshabilitado || sinVacantes;
+  // Vacantes y matrícula nueva no se combinan (`bloqueoIngreso`): con la otra activa, esta queda inactiva y lo dice.
+  const bloqueada = bloqueadaPor !== null && (e.tipo === "vacantes" || e.tipo === "matricula_nueva");
+  const desactivado = deshabilitado || sinVacantes || bloqueada;
   // Con una referencia elegida, el valor lo fija la historia: el campo y el deslizador quedan inactivos.
   const sinEditar = desactivado || referencia !== null;
   const tasa = referencia ? null : textoTasaResultante(dv, numero, nombreAlcance);
   const promedio = referencia ? textoPromedioReferencia(dv, referencia, nombreAlcance) : null;
-  const descrito = [error ? `${id}-error` : "", alcance ? `${id}-alc` : "", rango ? `${id}-rango` : "", sinVacantes ? `${id}-nodisp` : "", tasa || promedio ? `${id}-tasa` : "", historico ? `${id}-banda` : "",
+  const descrito = [error ? `${id}-error` : "", alcance ? `${id}-alc` : "", rango ? `${id}-rango` : "", sinVacantes ? `${id}-nodisp` : "", bloqueada ? `${id}-bloq` : "", tasa || promedio ? `${id}-tasa` : "", historico ? `${id}-banda` : "",
     conSelector ? `${id}-refayuda` : ""].filter(Boolean).join(" ") || undefined;
   // Deslizador: el mismo rango y paso que el campo numérico; en vacantes recorre el índice de sus tramos.
   const tramos = esVacantes && pasos ? tramosVacantes(pasos) : null;
@@ -179,6 +181,8 @@ function FilaPalanca({ d, e, dAlcance, grupal, anios, nombreAlcance, pasos, erro
         ) : null}
         {rango ? <p id={`${id}-rango`} className="text-sm text-[var(--portal-muted)]">{rango}</p> : null}
         {sinVacantes ? <p id={`${id}-nodisp`} className="text-sm text-[var(--portal-muted)]">{TX.vacantesNoDisponible}</p> : null}
+        {bloqueada && (e.tipo === "vacantes" || e.tipo === "matricula_nueva")
+          ? <p id={`${id}-bloq`} title={TX.bloqueoIngresoMotivo} className="text-sm text-[var(--portal-muted)]">{TX.bloqueoIngreso[e.tipo]}<span className="sr-only"> {TX.bloqueoIngresoMotivo}</span></p> : null}
         <Plegable abierto={activa && !sinVacantes}><Aplicacion id={id} e={e} anios={anios} deshabilitado={deshabilitado} onCambio={onCambio} /></Plegable>
         {error ? <p id={`${id}-error`} role="alert" className="text-sm font-medium text-ucn-tierra-clara">{error}</p> : null}
       </div>
