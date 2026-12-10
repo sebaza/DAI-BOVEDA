@@ -22,6 +22,16 @@ export interface EstadoPalanca {
 /** La variable cuenta como activa con un valor distinto de 0 o con una referencia histórica. */
 export const estaActiva = (e: Pick<EstadoPalanca, "valor" | "referencia">): boolean => !!e.referencia || valorNumerico(e.valor) !== 0;
 
+/** Vacantes y matrícula nueva cambian el mismo número (ingresos de la carrera en el año) y el motor no las combina: mientras una está activa,
+ * la otra se bloquea. Devuelve la variable que bloquea a `tipo`, o `null`. Con las dos activas (escenario guardado antes) no bloquea ninguna,
+ * para que se pueda corregir. */
+export function bloqueoIngreso(estados: readonly Pick<EstadoPalanca, "tipo" | "valor" | "referencia">[], tipo: TipoPalanca): TipoPalanca | null {
+  if (tipo !== "vacantes" && tipo !== "matricula_nueva") return null;
+  const otra: TipoPalanca = tipo === "vacantes" ? "matricula_nueva" : "vacantes";
+  const activa = (t: TipoPalanca) => estados.some((e) => e.tipo === t && estaActiva(e));
+  return activa(otra) && !activa(tipo) ? otra : null;
+}
+
 /** El alcance reúne más de una carrera: una palanca se aplica a cada carrera del grupo con el valor completo. */
 export const esGrupal = (alcance: Alcance): boolean => alcance.tipo !== "carreras" || alcance.valores.length > 1;
 
