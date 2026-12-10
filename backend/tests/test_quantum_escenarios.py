@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from app.services.simulador.quantum import escenarios as esc
+from app.services.simulador.quantum import escenarios as esc, identidad
 from app.services.simulador.quantum.escenarios import (
     AuditoriaFallida,
     EscenariosEnMemoria,
@@ -112,7 +112,7 @@ def test_fingerprint_changes_with_any_parameter_or_version(monkeypatch):
     assert huella(escenario(), "v1") != huella(escenario().model_copy(update={"horizonte_anios": 3}), "v1")
     assert huella(escenario(), "v1", d131="otro") != base  # the D131 inputs used are part of the fingerprint
     assert huella(escenario(), "v1", d131="otro") == huella(escenario(), "v1", d131="otro")
-    monkeypatch.setattr(esc, "VERSION_MOTOR", "9.9.9")
+    monkeypatch.setattr(identidad, "VERSION_MOTOR", "9.9.9")  # the fingerprint now lives in ``identidad``
     assert huella(escenario(), "v1") != base
 
 

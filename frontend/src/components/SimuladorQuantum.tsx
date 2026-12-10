@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 
 import { esCancelacion } from "../lib/neural";
 import type { BaseQuantum, EscenarioGuardado, FormatoExportacion, TipoAlcance, TipoPalanca } from "../lib/quantum";
-import { descargarExportacion, ErrorValidacion, quantumApi } from "../lib/quantumApi";
+import { descargarExportacion, ErrorValidacion, exportarEscenariosLocales, importarEscenariosLocales, quantumApi, USA_MOTOR_NAVEGADOR } from "../lib/quantumApi";
 import {
   alcanceDe, aniosProyectados, codigosDelAlcance, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo, huellaCompleta,
   palancasDelError, pasosComunes, unidadInicial, valorNumerico, type EstadoPalanca,
@@ -17,7 +17,7 @@ import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fal
 import { agruparAvisos, contextoAvisos, separarNotas } from "../lib/quantumTablero";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { anioVigente, avisoMotorGuardado, avisoVersionGuardado, puedeModificar, repartirAvisos } from "../lib/quantumVista";
-import { getStoredUser, type AuthUser } from "../lib/session";
+import { usuarioDeEscenarios, type UsuarioEscenarios } from "../lib/quantumUsuario";
 import { Aviso, BOTON, ErrorCarga, Esqueleto } from "./NeuralUI";
 import { ChipAvisos, ChipNotas, ListaAvisos } from "./QuantumAvisos";
 import { QuantumDetalle } from "./QuantumDetalle";
@@ -25,6 +25,7 @@ import { QuantumEscenarios } from "./QuantumEscenarios";
 import { QuantumIngresosGrafico } from "./QuantumIngresos";
 import { QuantumMetodologia } from "./QuantumMetodologia";
 import { QuantumPalancas } from "./QuantumPalancas";
+import { QuantumPreparandoMotor } from "./QuantumPreparandoMotor";
 import { MODO_COHORTE_INICIAL, escalarRadiografia, type ModoCohorte } from "../lib/quantumRadiografia";
 import { QuantumRadiografia } from "./QuantumRadiografia";
 import { QuantumRadiografiaIngresos } from "./QuantumRadiografiaIngresos";
@@ -34,6 +35,8 @@ import { QuantumResumen } from "./QuantumResumen";
 const TX = QUANTUM_TEXTOS;
 const RIEL = TX.tablero.riel;
 const ESPERA_MS = 400;
+/** Tope del archivo de escenarios que se importa (cada escenario pesa pocos KB). */
+const MAX_ARCHIVO_BYTES = 5_000_000;
 type Alcance = { tipo: TipoAlcance; valor: string };
 export function SimuladorQuantum() {
   const [intento, setIntento] = useState(0);
@@ -55,6 +58,7 @@ export function SimuladorQuantum() {
         <div ref={setRanuraAvisos} className="contents" />
         <p className="basis-full text-base leading-7 text-[var(--portal-fg)]">{TX.pagina.intro}</p>
       </header>
+      {inicial.fase === "cargando" && USA_MOTOR_NAVEGADOR ? <QuantumPreparandoMotor /> : null}
       {inicial.fase === "cargando" ? <Esqueleto filas={6} alto="h-10" /> : null}
       {inicial.fase === "error" ? <ErrorCarga mensaje={inicial.fallo.mensaje} status={inicial.fallo.status} onReintentar={() => setIntento((n) => n + 1)} /> : null}
       {inicial.fase === "ok" ? <Escenarios inicial={inicial.base} ranuraAvisos={ranuraAvisos} /> : null}
@@ -87,9 +91,9 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const [reintentoBase, setReintentoBase] = useState(0);
   const [reintentoLista, setReintentoLista] = useState(0);
   const yaCalculo = useRef(false);
-  // Quién mira (solo para mostrar «Archivar»; el backend es quien autoriza). Se lee tras montar: en el servidor no hay sesión.
-  const [usuario, setUsuario] = useState<AuthUser | null>(null);
-  useEffect(() => setUsuario(getStoredUser()), []);
+  // Quién mira (solo para mostrar «Archivar»; el backend es quien autoriza). Se lee tras montar: en el servidor no hay sesión. Con el motor en el navegador, quien lo usa es dueño de sus escenarios.
+  const [usuario, setUsuario] = useState<UsuarioEscenarios | null>(null);
+  useEffect(() => setUsuario(usuarioDeEscenarios(USA_MOTOR_NAVEGADOR)), []);
 
   const claveAlcance = `${alcance.tipo}|${alcance.valor}`;
   const alcanceCompleto = alcance.tipo === "ucn" || alcance.valor !== "";
@@ -232,6 +236,13 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
       return TX.filtros.archivado;
     });
   };
+  const exportarTodos = () => accion(async () => { await exportarEscenariosLocales(); return TX.filtros.descargado; });
+  const importarTodos = (archivo: File) => accion(async () => {
+    if (archivo.size > MAX_ARCHIVO_BYTES) throw new ErrorValidacion("", TX.filtros.archivoGrande);
+    const r = await importarEscenariosLocales(await archivo.text());
+    await refrescarLista();
+    return TX.filtros.importado.replace("{nuevos}", String(r.nuevos)).replace("{actualizados}", String(r.actualizados)).replace("{omitidos}", String(r.omitidos));
+  });
   const exportar = (f: FormatoExportacion) => accion(async () => { await descargarExportacion(guardado!.id, f); return TX.filtros.descargado; }, true);
 
   const avisos = resultado ? repartirAvisos(resultado) : null;
@@ -240,7 +251,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const palancasActivas = estados.filter((e) => valorNumerico(e.valor) !== 0).length;
   const hayDetalle = resultado !== null && anio !== null && ejec.fase !== "error";
   // Editar un escenario guardado con una versión anterior: la vista previa usa la vigente, pero al guardar conserva la suya (PUT).
-  const avisoVersion = avisoVersionGuardado(guardado, inicial.version_datos, usaGuardado);
+  const avisoVersion = avisoVersionGuardado(guardado, inicial.version_datos, usaGuardado, USA_MOTOR_NAVEGADOR);
   // El escenario guardado conserva su versión del motor, pero se calcula con la vigente: sus cifras pueden diferir de las que tenía al guardarlo.
   const avisoMotor = avisoMotorGuardado(guardado, resultado);
   return (
@@ -248,7 +259,8 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
       <QuantumEscenarios
         catalogo={inicial.catalogo} alcance={alcance} onAlcance={cambiarAlcance} horizonte={horizonte} horizontes={inicial.horizontes} onHorizonte={(h) => { editado(); setHorizonte(h); }}
         nombre={nombre} onNombre={(n) => { editado(); setNombre(n); }} guardados={guardados} seleccionId={seleccionId} onSeleccion={seleccionar} sucio={sucio} ocupado={ocupado}
-        onGuardar={guardar} onDuplicar={duplicar} onExportar={exportar} puedeArchivar={guardado !== null && puedeModificar(guardado, usuario)} onArchivar={archivar}
+        onGuardar={guardar} onDuplicar={duplicar} onExportar={exportar}
+        compartir={USA_MOTOR_NAVEGADOR ? { onExportarTodos: exportarTodos, onImportar: importarTodos } : undefined} puedeArchivar={guardado !== null && puedeModificar(guardado, usuario)} onArchivar={archivar}
       />
       {ranuraAvisos && avisosGenerales && (avisosGenerales.grupos.length > 0 || (notasMetodo?.notas.length ?? 0) > 0)
         ? createPortal(

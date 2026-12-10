@@ -12,7 +12,6 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Sequence, TypeVar
 
 import numpy as np
-from sqlalchemy import text
 
 from app.services.simulador.quantum import finanzas as modulo_finanzas
 from app.services.simulador.quantum.finanzas import Finanzas
@@ -143,6 +142,14 @@ def armar_motor(programas: Sequence[Mapping[str, Any]], corte: str) -> DatosMoto
 
 
 # ------------------------------------------------------------------------------------------------------ SQL
+def text(sql: str):
+    """``sqlalchemy.text`` imported on first use: the readers below are the only part of this module that needs a database, and the browser
+    (Pyodide, no SQLAlchemy) imports the rest."""
+    from sqlalchemy import text as _text
+
+    return _text(sql)
+
+
 def _json(valor: Any) -> Any:
     return json.loads(valor) if isinstance(valor, (str, bytes)) else valor
 

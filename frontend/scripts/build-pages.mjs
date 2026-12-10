@@ -33,6 +33,9 @@ if (url.protocol !== "https:" && !(permitirLocal && esLoopback && url.protocol =
 console.log(`build:pages: API origin = ${url.origin}`);
 
 const require = createRequire(import.meta.url);
+// Núcleo Python de DAI Quantum para Pyodide (public/quantum-py): se regenera siempre antes de exportar.
+const copia = spawnSync(process.execPath, [require.resolve("./copiar-quantum-py.mjs")], { stdio: "inherit" });
+if (copia.status !== 0) fallar("no se pudo copiar el núcleo de Quantum (public/quantum-py).");
 const nextBin = require.resolve("next/dist/bin/next");
 const r = spawnSync(process.execPath, [nextBin, "build", "--webpack"], {
   stdio: "inherit",

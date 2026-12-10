@@ -6,7 +6,6 @@ logged by class name only: a driver message can echo connection details.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import re
@@ -22,7 +21,7 @@ from sqlalchemy.engine import Connection, make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.config import get_settings
-from app.services.simulador.quantum.motor import VERSION_MOTOR
+from app.services.simulador.quantum.identidad import InstantaneaD131, TramoD131, huella, huella_d131  # noqa: F401 - re-exported
 from app.services.simulador.quantum.palancas import Escenario
 
 logger = logging.getLogger("boveda")
@@ -46,17 +45,6 @@ class AuditoriaFallida(EscenarioError):
 
 class RepositorioNoDisponible(EscenarioError):
     """No usable database (503)."""
-
-
-class TramoD131(BaseModel):
-    """One D131 vacancy step a saved scenario used: the change of vacancies and the expected vacancies left unfilled for that program."""
-
-    delta: float
-    vacantes_sin_llenar: float
-
-
-# D131 steps used by a scenario, by program code (only the steps its ``vacantes`` levers use; ``{}`` when it has none).
-InstantaneaD131 = dict[str, list[TramoD131]]
 
 
 class EscenarioGuardado(BaseModel):
@@ -92,22 +80,6 @@ class EscenarioRepository(Protocol):
 
     def auditar(self, correo: str, huella: str, version_datos: str, escenario_id: UUID | None) -> None: ...
 
-
-def huella(esc: Escenario, version_datos: str, d131: str = "", version_finanzas: str | None = None) -> str:
-    """sha256 of the canonical JSON of scenario + data version + engine version + content hash of the D131 steps used (``d131``) + the finance
-    version used (``version_finanzas``; left out of the document when there is none, so runs without finance data keep their fingerprint)."""
-    doc = {"escenario": esc.model_dump(mode="json"), "version_datos": version_datos, "version_motor": VERSION_MOTOR, "d131": d131}
-    if version_finanzas:
-        doc["version_finanzas"] = version_finanzas
-    canon = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
-
-
-def huella_d131(instantanea: dict | None) -> str:
-    """sha256 of the canonical JSON of the D131 steps a run used (``{}`` when it used none)."""
-    canon = json.dumps({str(c): [TramoD131.model_validate(t).model_dump() for t in tramos] for c, tramos in (instantanea or {}).items()},
-                       sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
 def _instantanea(vacantes_d131: dict | None) -> InstantaneaD131 | None:

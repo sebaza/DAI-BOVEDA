@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BovedaCabecera } from "./BovedaCabecera";
 import { NeuralPanel } from "./NeuralPanel";
 import { PercepcionPanel } from "./PercepcionPanel";
-import { SimuladorVacantes } from "./SimuladorVacantes";
+import { SimuladorContenido } from "./SimuladorContenido";
 import { PinScreen } from "./PinScreen";
 import { Recibidor } from "./Recibidor";
 import { ACCESO_CAMBIO_EVENT, limpiarToken, obtenerToken, vencimientoToken } from "../lib/accesoPages";
@@ -109,7 +109,7 @@ export function PaginaPages({ modulo }: { modulo?: "percepcion" | "neural" | "si
               </li>
             </ol>
           </nav>
-          <SimuladorVacantes />
+          <SimuladorContenido />
         </main>
       </div>
     );

@@ -102,6 +102,11 @@ describe("versión de un escenario guardado", () => {
     assert.equal(avisoVersionGuardado(g, "v2", true), QUANTUM_TEXTOS.filtros.versionAnterior.replace("{version}", "v2"));
     assert.equal(avisoVersionGuardado(g, "v1", false), null);
     assert.equal(avisoVersionGuardado(null, "v2", false), null);
+    // Con el motor en el navegador, un escenario de otra versión se calcula con la vigente: el aviso lo dice en vez de hablar de «una versión anterior».
+    const enNavegador = avisoVersionGuardado(g, "v2", true, true);
+    assert.match(enNavegador ?? "", /solo tiene la vigente \(v2\)/);
+    assert.match(enNavegador ?? "", new RegExp(g.version_datos));
+    assert.equal(avisoVersionGuardado(g, "v2", false, true), avisoVersionGuardado(g, "v2", false));
   });
   it("warns when the saved scenario's engine version differs from the one that computed the result", () => {
     const viejo = { version_motor: "1.1.0" } as EscenarioGuardado;

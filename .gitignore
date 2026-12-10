@@ -43,6 +43,8 @@ Redes/artefactos/
 node_modules/
 .next/
 out/
+# Fuentes Python de DAI Quantum copiadas por frontend/scripts/copiar-quantum-py.mjs (se regeneran en dev/build)
+frontend/public/quantum-py/
 next-env.d.ts
 *.tsbuildinfo
 

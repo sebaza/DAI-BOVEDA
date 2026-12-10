@@ -159,7 +159,8 @@ def guardar(api, cuerpo, email=LECTOR):
 # --------------------------------------------------------------------------- #
 RUTAS = [("get", "/simulador/quantum/base"), ("post", "/simulador/quantum/ejecutar"), ("get", "/simulador/quantum/escenarios"),
          ("post", "/simulador/quantum/escenarios"), ("get", f"/simulador/quantum/escenarios/{uuid.uuid4()}"),
-         ("get", f"/simulador/quantum/escenarios/{uuid.uuid4()}/ejecutar"), ("get", "/simulador/quantum/validacion")]
+         ("get", f"/simulador/quantum/escenarios/{uuid.uuid4()}/ejecutar"), ("get", "/simulador/quantum/validacion"),
+         ("get", "/simulador/quantum/paquete")]
 
 
 @pytest.mark.parametrize("metodo,ruta", RUTAS)
@@ -918,3 +919,31 @@ def test_radiografia_goes_into_the_json_export_and_the_cached_run_is_audited(api
     exportado = api.get(url + "/exportar", params={"formato": "json"}, headers=_h(LECTOR)).json()
     assert exportado["resultado"]["radiografia"] == corrida["radiografia"] and corrida["radiografia"]["palancas_ingreso"] == ["matricula_nueva"]
     assert corrida["radiografia"]["tamano_cohorte_escenario"] == pytest.approx(110.0)
+
+
+# --------------------------------------------------------------------------- #
+# JSON package of the inputs (browser engine, published to the warehouse)
+# --------------------------------------------------------------------------- #
+def test_paquete_route_serves_the_inputs_of_the_current_version_as_strict_json(api, con_finanzas):
+    from app.services.simulador.quantum import nucleo, serializacion
+
+    r = api.get("/simulador/quantum/paquete", headers=_h(LECTOR))
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
+    assert r.headers["cache-control"] == "private, no-cache" and r.headers["etag"]
+    doc = json.loads(r.content, parse_constant=lambda c: pytest.fail(f"non-strict JSON constant {c}"))
+    assert doc["formato"] == serializacion.FORMATO and doc["version_motor"] == VERSION_MOTOR and doc["version_datos"] == "v1"
+    assert set(doc) == {"formato", "version_motor", "version_datos", "paquete", "vacantes", "finanzas", "backtest"}
+    ins = serializacion.insumos_de_json(doc)
+    e = esc([palanca("arancel", 10.0, "porcentaje"), palanca("matricula_nueva", 10.0, "porcentaje")])
+    servidor = ejecutar(api, e).json()
+    local = nucleo.ejecutar(ins, simulador_router.Escenario.model_validate(e)).model_dump(mode="json")
+    assert {**local, "version_vigente": True} == servidor
+
+
+def test_paquete_route_revalidates_with_the_etag_and_follows_the_data_version(api, estado):
+    primera = api.get("/simulador/quantum/paquete", headers=_h(LECTOR))
+    again = api.get("/simulador/quantum/paquete", headers={**_h(LECTOR), "If-None-Match": primera.headers["etag"]})
+    assert again.status_code == 304 and again.content == b""
+    estado["vigente"] = "v2"
+    otra = api.get("/simulador/quantum/paquete", headers={**_h(LECTOR), "If-None-Match": primera.headers["etag"]})
+    assert otra.status_code == 200 and otra.json()["version_datos"] == "v2" and otra.headers["etag"] != primera.headers["etag"]

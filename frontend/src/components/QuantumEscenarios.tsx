@@ -2,7 +2,7 @@
 
 // Barra de alcance y escenario de DAI Quantum: alcance, horizonte, escenario guardado a comparar con la base y guardar/duplicar/exportar.
 // Presentacional: el estado y las llamadas a la API viven en SimuladorQuantum.
-import { useId, useMemo } from "react";
+import { useId, useMemo, useRef } from "react";
 
 import type { CatalogoPrograma, EscenarioGuardado, FormatoExportacion, TipoAlcance } from "../lib/quantum";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
@@ -40,10 +40,13 @@ export interface PropsEscenarios {
   /** El usuario es el autor del escenario elegido o un administrador: puede archivarlo. */
   puedeArchivar: boolean;
   onArchivar: () => void;
+  /** Solo con el motor en el navegador: los escenarios viven en este navegador y se comparten con un archivo. */
+  compartir?: { onExportarTodos: () => void; onImportar: (archivo: File) => void };
 }
 
 export function QuantumEscenarios(p: PropsEscenarios) {
   const id = useId();
+  const entradaArchivo = useRef<HTMLInputElement>(null);
   const valores = useMemo(() => opcionesDe(p.alcance.tipo, p.catalogo), [p.alcance.tipo, p.catalogo]);
   const hayGuardado = p.seleccionId !== "";
   const puedeGuardar = !p.ocupado && p.nombre.trim() !== "" && (!hayGuardado || p.sucio);
@@ -104,7 +107,18 @@ export function QuantumEscenarios(p: PropsEscenarios) {
           </fieldset>
         </span>
         {ayudaDuplicar ? <span id={`${id}-ayuda-u`} className="sr-only">{ayudaDuplicar}</span> : null}
+        {p.compartir ? (
+          <div className="flex items-center gap-2" role="group" aria-label={TX.compartir}>
+            <button type="button" className={`${BOTON} min-h-11`} disabled={p.ocupado} title={TX.exportarEscenariosAyuda} onClick={p.compartir.onExportarTodos}>{TX.exportarEscenarios}</button>
+            <button type="button" className={`${BOTON} min-h-11`} disabled={p.ocupado} title={TX.importarEscenariosAyuda} onClick={() => entradaArchivo.current?.click()}>{TX.importarEscenarios}</button>
+            <input
+              ref={entradaArchivo} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-label={TX.importarEscenarios}
+              onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) p.compartir?.onImportar(f); }}
+            />
+          </div>
+        ) : null}
       </div>
+      {p.compartir ? <p className="mt-2 text-sm text-[var(--portal-muted)]">{TX.avisoLocal}</p> : null}
     </section>
   );
 }

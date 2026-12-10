@@ -1,8 +1,16 @@
-// Cliente de DAI Quantum (/simulador/quantum/*). Reutiliza el transporte de DAI Neural (token de la sesión, errores con mensaje apto para mostrar).
-// Quantum no se publica en modo Pages: siempre usa la API local.
-import { authHeaders, errorDeRespuesta as errorBase, getJson as getJsonBase, NeuralError } from "./neural";
+// Cliente de DAI Quantum (/simulador/quantum/*), con dos transportes que comparten firmas:
+//  - HTTP (modo local): reutiliza el transporte de DAI Neural (token de la sesión, errores con mensaje apto para mostrar).
+//  - Navegador (modo Pages, o NEXT_PUBLIC_QUANTUM_MOTOR=navegador para probarlo en local, D137): el mismo motor Python corre en un Web Worker con
+//    Pyodide y los escenarios guardados viven en localStorage; ver quantumNavegador.ts. Se carga bajo demanda (import dinámico).
+import { authHeaders, errorDeRespuesta as errorBase, getJson as getJsonBase } from "./neural";
 import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, ResultadoEjecucion, TipoAlcance, Validacion } from "./quantum";
+import { entornoNavegador, nombreExportacion, type EntornoDescarga } from "./quantumDescarga";
+import { ErrorValidacion } from "./quantumErrores";
+import type { ResultadoImportacion } from "./quantumEscenariosLocal";
 import { API_BASE_URL } from "./sesionClaves";
+
+export { entornoNavegador, nombreExportacion, ErrorValidacion };
+export type { EntornoDescarga };
 
 const Q = "/simulador/quantum";
 // Los errores compartidos con Neural nombran el módulo correcto.
@@ -10,15 +18,8 @@ const MODULO = "DAI Simulador";
 const errorDeRespuesta = (res: Response) => errorBase(res, MODULO);
 const getJson = <T,>(path: string, signal?: AbortSignal) => getJsonBase<T>(path, signal, MODULO);
 
-/** 422 del backend (`{detail: {campo, mensaje}}`): el mensaje ya está redactado para el usuario y `campo` dice qué parte del escenario lo causó. */
-export class ErrorValidacion extends NeuralError {
-  readonly campo: string;
-  constructor(campo: string, mensaje: string) {
-    super(422, mensaje);
-    this.name = "ErrorValidacion";
-    this.campo = campo;
-  }
-}
+/** Motor en el navegador: siempre en Pages; en local solo con el indicador de pruebas. Literales `process.env` para que el empaquetador los sustituya. */
+export const USA_MOTOR_NAVEGADOR = process.env.NEXT_PUBLIC_MODO === "pages" || process.env.NEXT_PUBLIC_QUANTUM_MOTOR === "navegador";
 
 async function errorDeValidacion(res: Response): Promise<ErrorValidacion | null> {
   try {
@@ -45,56 +46,60 @@ async function enviarSinRespuesta(path: string): Promise<void> {
   if (!res.ok) throw await errorDeRespuesta(res);
 }
 
-export const quantumApi = {
+/** Lo que la interfaz usa de DAI Quantum; lo implementan el transporte HTTP y el del navegador. */
+export interface TransporteQuantum {
+  base(tipo: TipoAlcance, valor: string, signal?: AbortSignal): Promise<BaseQuantum>;
+  /** Ejecuta un escenario sin guardarlo, sobre la versión de datos vigente (el backend no recibe otra versión en esta ruta). */
+  ejecutar(esc: Escenario, signal?: AbortSignal): Promise<ResultadoEjecucion>;
+  /** Ejecuta un escenario guardado con su propia versión de datos (`version_vigente` dice si sigue siendo la vigente). */
+  ejecutarGuardado(id: string, signal?: AbortSignal): Promise<ResultadoEjecucion>;
+  listar(signal?: AbortSignal): Promise<EscenarioGuardado[]>;
+  guardar(esc: Escenario): Promise<EscenarioGuardado>;
+  actualizar(id: string, esc: Escenario): Promise<EscenarioGuardado>;
+  duplicar(id: string): Promise<EscenarioGuardado>;
+  archivar(id: string): Promise<void>;
+  validacion(signal?: AbortSignal): Promise<Validacion>;
+}
+
+const http = {
   base: (tipo: TipoAlcance, valor: string, signal?: AbortSignal) =>
     getJson<BaseQuantum>(`${Q}/base?tipo=${encodeURIComponent(tipo)}&valor=${encodeURIComponent(valor)}`, signal),
-  /** Ejecuta un escenario sin guardarlo, sobre la versión de datos vigente (el backend no recibe otra versión en esta ruta). */
   ejecutar: (esc: Escenario, signal?: AbortSignal) => enviarJson<ResultadoEjecucion>(`${Q}/ejecutar`, "POST", esc, signal),
-  /** Ejecuta un escenario guardado con su propia versión de datos (`version_vigente` dice si sigue siendo la vigente). */
   ejecutarGuardado: (id: string, signal?: AbortSignal) => getJson<ResultadoEjecucion>(`${Q}/escenarios/${encodeURIComponent(id)}/ejecutar`, signal),
   listar: (signal?: AbortSignal) => getJson<EscenarioGuardado[]>(`${Q}/escenarios`, signal),
   guardar: (esc: Escenario) => enviarJson<EscenarioGuardado>(`${Q}/escenarios`, "POST", esc),
   actualizar: (id: string, esc: Escenario) => enviarJson<EscenarioGuardado>(`${Q}/escenarios/${encodeURIComponent(id)}`, "PUT", esc),
   duplicar: (id: string) => enviarJson<EscenarioGuardado>(`${Q}/escenarios/${encodeURIComponent(id)}/duplicar`, "POST", {}),
   archivar: (id: string) => enviarSinRespuesta(`${Q}/escenarios/${encodeURIComponent(id)}/archivar`),
-  /** Ruta de descarga del escenario guardado; la descarga debe pedirse con el token de la sesión (ver `descargarExportacion`). */
-  exportarUrl: (id: string, formato: FormatoExportacion) => `${API_BASE_URL}${Q}/escenarios/${encodeURIComponent(id)}/exportar?formato=${formato}`,
   validacion: (signal?: AbortSignal) => getJson<Validacion>(`${Q}/validacion`, signal),
+} satisfies TransporteQuantum;
+
+/** El transporte del navegador, cargado bajo demanda: en local no se baja ni se ejecuta salvo con el indicador de pruebas. */
+function cargarNavegador() {
+  return import("./quantumNavegador");
+}
+const por = <A extends unknown[], R>(local: (...a: A) => Promise<R>, nav: (t: TransporteQuantum) => (...a: A) => Promise<R>) =>
+  (...a: A): Promise<R> => (USA_MOTOR_NAVEGADOR ? cargarNavegador().then((m) => nav(m.transporteNavegador)(...a)) : local(...a));
+
+export const quantumApi: TransporteQuantum & { exportarUrl: (id: string, formato: FormatoExportacion) => string } = {
+  base: por(http.base, (t) => t.base),
+  ejecutar: por(http.ejecutar, (t) => t.ejecutar),
+  ejecutarGuardado: por(http.ejecutarGuardado, (t) => t.ejecutarGuardado),
+  listar: por(http.listar, (t) => t.listar),
+  guardar: por(http.guardar, (t) => t.guardar),
+  actualizar: por(http.actualizar, (t) => t.actualizar),
+  duplicar: por(http.duplicar, (t) => t.duplicar),
+  archivar: por(http.archivar, (t) => t.archivar),
+  validacion: por(http.validacion, (t) => t.validacion),
+  /** Ruta de descarga del escenario guardado en el servidor; la descarga debe pedirse con el token de la sesión (ver `descargarExportacion`). Solo transporte HTTP. */
+  exportarUrl: (id, formato) => `${API_BASE_URL}${Q}/escenarios/${encodeURIComponent(id)}/exportar?formato=${formato}`,
 };
 
-// ---- Descarga de exportaciones ----
-// La ruta de exportación exige el token de la sesión: un enlace directo respondería 401. Se pide con fetch, se arma un Blob y se descarga con un
-// enlace temporal que se revoca después. El entorno es inyectable para probar sin navegador.
-export interface EntornoDescarga {
-  pedir: (url: string, init: RequestInit) => Promise<Response>;
-  crearUrl: (blob: Blob) => string;
-  revocarUrl: (url: string) => void;
-  guardar: (url: string, nombre: string) => void;
-}
-
-const ESPERA_REVOCAR_MS = 1000;
-
-export function entornoNavegador(): EntornoDescarga {
-  return {
-    pedir: (url, init) => fetch(url, init),
-    crearUrl: (blob) => URL.createObjectURL(blob),
-    // Se revoca tras una pausa: algunos navegadores aún leen el Blob justo después del clic.
-    revocarUrl: (url) => { window.setTimeout(() => URL.revokeObjectURL(url), ESPERA_REVOCAR_MS); },
-    guardar: (url, nombre) => {
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = nombre;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-    },
-  };
-}
-
-export const nombreExportacion = (id: string, formato: FormatoExportacion): string => `quantum_${id}.${formato}`;
-
-/** Descarga la exportación de un escenario guardado con el token de la sesión; los errores salen como `NeuralError` (403, 404, 503...). */
+/** Descarga la exportación de un escenario guardado; los errores salen como `NeuralError` (403, 404, 503...). En el navegador se arma allí mismo, sin servidor. */
 export async function descargarExportacion(id: string, formato: FormatoExportacion, entorno: EntornoDescarga = entornoNavegador()): Promise<void> {
+  if (USA_MOTOR_NAVEGADOR) return (await cargarNavegador()).descargarExportacion(id, formato, entorno);
+  // La ruta de exportación exige el token de la sesión: un enlace directo respondería 401. Se pide con fetch, se arma un Blob y se descarga con un
+  // enlace temporal que se revoca después.
   const res = await entorno.pedir(quantumApi.exportarUrl(id, formato), { headers: authHeaders(), cache: "no-store" });
   if (!res.ok) throw await errorDeRespuesta(res);
   const url = entorno.crearUrl(await res.blob());
@@ -103,4 +108,13 @@ export async function descargarExportacion(id: string, formato: FormatoExportaci
   } finally {
     entorno.revocarUrl(url);
   }
+}
+
+/** Compartir escenarios entre navegadores (solo con el motor en el navegador): descarga un archivo JSON con los escenarios guardados. */
+export async function exportarEscenariosLocales(entorno: EntornoDescarga = entornoNavegador()): Promise<void> {
+  return (await cargarNavegador()).exportarEscenarios(entorno);
+}
+/** Suma los escenarios de un archivo exportado por otro navegador (solo con el motor en el navegador). */
+export async function importarEscenariosLocales(texto: string): Promise<ResultadoImportacion> {
+  return (await cargarNavegador()).importarEscenarios(texto);
 }
