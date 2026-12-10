@@ -14,7 +14,7 @@ import pytest
 
 from app.schemas import AuthUser
 from app.services.simulador import repository as sim_repo
-from app.services.simulador.quantum import datos, escenarios, servicio, validacion
+from app.services.simulador.quantum import datos, escenarios, nucleo, servicio, validacion
 from app.services.simulador.quantum.datos import Paquete
 from app.services.simulador.quantum.escenarios import EscenariosEnMemoria
 from app.services.simulador.quantum.motor import Ajustes, DatosMotor, agregar, proyectar, semestres_del_horizonte, sortear_tasas
@@ -67,7 +67,7 @@ def esc(horizonte=5, realizaciones=60, semilla=3, valor=3.0, vista=None, nombre=
 
 def contar_proyecciones(monkeypatch, demora: float = 0.0):
     """Wraps the engine as the service calls it: number of calls and the largest number of runs in flight at once."""
-    original = servicio.proyectar
+    original = nucleo.proyectar
     cuenta = {"llamadas": 0, "activas": 0, "max_activas": 0}
     candado = threading.Lock()
 
@@ -83,7 +83,7 @@ def contar_proyecciones(monkeypatch, demora: float = 0.0):
             with candado:
                 cuenta["activas"] -= 1
 
-    monkeypatch.setattr(servicio, "proyectar", envuelta)
+    monkeypatch.setattr(nucleo, "proyectar", envuelta)
     return cuenta
 
 
@@ -242,7 +242,7 @@ def test_radiography_is_part_of_the_run_and_does_not_change_the_enrollment_numbe
     assert con.radiografia is not None and con.version_motor == "1.4.0"
     assert con.radiografia.anio_referencia == con.anios[-1] == 2031
     servicio.limpiar_caches()
-    monkeypatch.setattr(servicio.radiografia, "calcular", lambda *a, **k: None)
+    monkeypatch.setattr(nucleo.radiografia, "calcular", lambda *a, **k: None)
     sin = servicio.ejecutar(e, None, USUARIO, object())
     assert sin.radiografia is None
     assert con.model_dump(exclude={"radiografia"}) == sin.model_dump(exclude={"radiografia"})
@@ -256,7 +256,7 @@ def test_radiography_uses_the_run_draws_the_view_scope_and_is_cached_and_audited
     idx = np.array([i for i, f in enumerate(motor.facultad) if f == "F1"])
     aj_e, _ = resolver(e, motor, {}, estado["paquete"].ingresos_base)
     aj_b, _ = resolver(e.model_copy(update={"palancas": []}), motor, {}, estado["paquete"].ingresos_base)
-    de_nuevo = servicio.radiografia.calcular(motor, aj_b, aj_e, idx, e, sortear_tasas(motor, 40, 5))
+    de_nuevo = nucleo.radiografia.calcular(motor, aj_b, aj_e, idx, e, sortear_tasas(motor, 40, 5))
     assert r.radiografia == de_nuevo and r.radiografia.carreras == len(idx)
     assert r.radiografia.duracion_nominal is None
     again = servicio.ejecutar(e, None, USUARIO, object())

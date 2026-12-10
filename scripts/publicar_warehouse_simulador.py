@@ -2,12 +2,13 @@
 
 WHAT IT DOES
 ------------
-Calls `GET /simulador/vacantes` of the Boveda app in process (TestClient, no server), against the local database that holds the
-`simulador_vacantes` mart (`--origen`, READ ONLY; it is the same database DAI Neural reads), and stores the JSON body byte for
-byte in `<esquema>.simulador_respuesta` with `(ruta, consulta) = ('/simulador/vacantes', '')`. One row in
-`simulador_publicacion` records when, how many and how big. Only the aggregate response leaves the machine: the identity-key gate
-(`revisar_identidad`, shared with the Neural publisher) aborts the whole publication, naming only the offending JSON paths, if the
-body carries an identity key. DAI Quantum is not published (it needs the local API: scenarios, audit, execution).
+Calls `GET /simulador/vacantes` and `GET /simulador/quantum/paquete` of the Boveda app in process (TestClient, no server), against the
+local database that holds the marts (`--origen`, READ ONLY; it is the same database DAI Neural reads), and stores each JSON body byte for
+byte in `<esquema>.simulador_respuesta` with `(ruta, consulta) = (<route>, '')`. One row in `simulador_publicacion` records when, how many
+and how big. Only aggregate responses leave the machine: the identity-key gate (`revisar_identidad`, shared with the Neural publisher)
+aborts the whole publication, naming only the offending JSON paths, if a body carries an identity key. DAI Quantum is published only as
+the JSON package of its engine inputs (`/simulador/quantum/paquete`, D137): the browser runs the same Python engine on it (Pyodide). Its
+scenarios, audit and server-side execution are not published.
 
 The access gate is overridden with a fixed user without personal data (`exportador@local`).
 
@@ -53,8 +54,8 @@ from publicar_warehouse_neural import (  # noqa: E402
 VAR_ORIGEN = "SIMULADOR_DATABASE_URL"
 VAR_ORIGEN_ALTERNA = "NEURAL_DATABASE_URL"   # the simulator reads the Neural database
 VAR_DESTINO = "SIMULADOR_WH_DATABASE_URL"
-VERSION_EXPORTADOR = "2026-12-04"
-RUTAS = ("/simulador/vacantes",)
+VERSION_EXPORTADOR = "2026-12-10"
+RUTAS = ("/simulador/vacantes", "/simulador/quantum/paquete")
 DDL = BACKEND / "sql" / "011_simulador_publicacion_warehouse.sql"
 TABLAS = ("simulador_respuesta", "simulador_publicacion")
 

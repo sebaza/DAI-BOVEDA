@@ -173,3 +173,14 @@ def quantum_exportar(id: UUID, formato: Literal["csv", "json"] = "json", usuario
 def quantum_validacion(conn: Connection = Depends(get_neural_conn)):
     """Backtest de la versión de datos vigente (con caché); ``aviso_validacion`` destaca que el motor no gana a la persistencia o que la cobertura no alcanza."""
     return servicio.validacion_vigente(conn)
+
+
+@router.get(f"{Q}/paquete")
+def quantum_paquete(request: Request, conn: Connection = Depends(get_neural_conn)):
+    """Insumos de la versión de datos vigente en JSON (``serializacion``): el mismo motor corre en el navegador con este paquete. El ``ETag``
+    permite revalidar sin descargar de nuevo (304)."""
+    cuerpo, etag = servicio.paquete_json(conn)
+    cabeceras = {"Cache-Control": "private, no-cache", "ETag": etag}
+    if etag in [v.strip() for v in request.headers.get("if-none-match", "").split(",")]:
+        return Response(status_code=304, headers=cabeceras)
+    return Response(cuerpo, media_type="application/json", headers=cabeceras)
