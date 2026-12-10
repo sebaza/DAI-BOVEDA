@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Banda, FilaIngresoUnidad, ResultadoFinanzas, Serie } from "../quantum";
-import { GRUPOS_PALANCAS, agruparAvisos, contextoAvisos, separarNotas, filtrarUnidades, tarjetasKpi } from "../quantumTablero";
+import { GRUPOS_PALANCAS, textoRielActivas, agruparAvisos, contextoAvisos, separarNotas, filtrarUnidades, tarjetasKpi } from "../quantumTablero";
 import { ORDEN_PALANCAS } from "../quantumPalancas";
 
 const banda = (esperado: number): Banda => ({ esperado, p5: esperado, p50: esperado, p95: esperado, extrapolado: false });
@@ -54,6 +54,15 @@ describe("agruparAvisos", () => {
     assert.deepEqual(g.grupos.map((x) => [x.clave, x.codigos]), [["finanzas_sin_datos", ["A1", "B2"]], ["cobertura_recortada", ["C3"]]]);
     assert.equal(g.grupos[0].texto, "2 carreras con montos de facultad o UCN");
     assert.equal(g.grupos[1].texto, "1 carrera con la cobertura de gratuidad limitada a 0–100 %");
+  });
+  it("groups the programs the vacancy lever skipped, with their own text", () => {
+    const g = agruparAvisos(["vacantes_omitida:8193", "vacantes_omitida:8273"], { nombres: new Map([["8193", "Ing. Civil"]]) });
+    assert.deepEqual(g.sueltos, []);
+    assert.equal(g.grupos[0].clave, "vacantes_omitida");
+    assert.equal(g.grupos[0].texto, "2 carreras sin tramo de vacantes para esta variación");
+    assert.equal(agruparAvisos(["vacantes_omitida:8193"]).grupos[0].texto, "1 carrera sin tramo de vacantes para esta variación");
+    assert.equal(g.grupos[0].explicacion, "No tienen tramos de vacantes de D131 para esa variación (sin postulantes en lista de espera o sin admisión regular); sus ingresos no cambian.");
+    assert.deepEqual(g.grupos[0].lista, ["Ing. Civil (8193)", "8273"]);
   });
   it("groups the saturation notices too and drops duplicates", () => {
     const g = agruparAvisos(["saturada:X", "saturada:X", "saturada:Y"]);
@@ -143,5 +152,24 @@ describe("separarNotas", () => {
   it("treats the assumption and accounting-rule notes as informational too and is empty without notices", () => {
     assert.deepEqual(separarNotas(["supuesto_efecto", "contable_sin_efecto_matricula"]).notas, ["supuesto_efecto", "contable_sin_efecto_matricula"]);
     assert.deepEqual(separarNotas([]), { notas: [], visibles: [] });
+  });
+});
+
+describe("encabezado del riel de variables", () => {
+  it("concuerda en número con la cantidad de variables activas", () => {
+    assert.equal(textoRielActivas(0), "Variables (ninguna activa)");
+    assert.equal(textoRielActivas(1), "Variables (1 activa)");
+    assert.equal(textoRielActivas(3), "Variables (3 activas)");
+  });
+});
+
+describe("aviso agrupado de la referencia histórica", () => {
+  it("groups referencia_sin_historia by program, singular and plural", () => {
+    const g = agruparAvisos(["referencia_sin_historia:8193", "referencia_sin_historia:8273", "referencia_sin_historia:8193"]);
+    assert.equal(g.grupos[0].clave, "referencia_sin_historia");
+    assert.deepEqual(g.grupos[0].codigos, ["8193", "8273"]);
+    assert.equal(g.grupos[0].texto, "2 carreras sin años con datos suficientes: la referencia no las mueve");
+    assert.equal(agruparAvisos(["referencia_sin_historia:8193"]).grupos[0].texto, "1 carrera sin años con datos suficientes: la referencia no la mueve");
+    assert.deepEqual(agruparAvisos(["referencia_sin_historia:1"]).sueltos, []);
   });
 });

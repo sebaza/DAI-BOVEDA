@@ -6,6 +6,8 @@ la API institucional **wh-api** (`GET /percepcion/*`) y el acceso es por clave (
 
 El modo local (backend FastAPI + login de Google + Curación) no cambia.
 
+> Para cualquier cambio de un módulo, siga la lista de `docs/pages-paridad.md`: todo debe funcionar en local y en Pages.
+
 ## Variables de entorno (se leen al compilar)
 
 | Variable | Valor | Para qué |

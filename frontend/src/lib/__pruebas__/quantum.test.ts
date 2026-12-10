@@ -63,10 +63,17 @@ describe("avisos", () => {
     assert.ok((AVISOS_CONOCIDOS as readonly string[]).includes("vacantes_d131_vigente"));
     assert.notEqual(textoAviso("vacantes_d131_vigente"), QUANTUM_TEXTOS.avisos.desconocido);
   });
+  it("explains that a vacancy step saved before D138 carries no trajectory of its extras", () => {
+    assert.ok((AVISOS_CONOCIDOS as readonly string[]).includes("vacantes_sin_trayectoria"));
+    assert.notEqual(textoAviso("vacantes_sin_trayectoria"), QUANTUM_TEXTOS.avisos.desconocido);
+    assert.match(textoAviso("vacantes_sin_trayectoria"), /tasas promedio/);
+  });
   it("explains the finance notices, with the program code where there is one", () => {
     assert.notEqual(textoAviso("contable_sin_efecto_matricula"), QUANTUM_TEXTOS.avisos.desconocido);
     assert.match(textoAviso("finanzas_sin_datos:8616"), /8616/);
     assert.match(textoAviso("cobertura_recortada:8616"), /8616/);
+    assert.match(textoAviso("vacantes_omitida:8616"), /8616/);
+    assert.notEqual(textoAviso("vacantes_omitida:8616"), QUANTUM_TEXTOS.avisos.desconocido);
     assert.notEqual(textoAviso("finanzas_sin_datos:8616"), QUANTUM_TEXTOS.avisos.desconocido);
   });
   it("formats pesos in millions with the comma decimal", () => {
@@ -76,5 +83,22 @@ describe("avisos", () => {
   });
   it("falls back to a neutral text for an unknown code", () => {
     assert.ok(textoAviso("otro").length > 0);
+  });
+});
+
+describe("avisos de la referencia histórica (D139)", () => {
+  it("explains a manual value outside the observed band, naming the variable", () => {
+    assert.match(textoAviso("fuera_de_lo_observado:retencion_primer_anio"), /^Retención de primer año: el valor elegido está fuera de lo que la UCN ha mostrado/);
+    assert.notEqual(textoAviso("fuera_de_lo_observado:salida_posterior"), QUANTUM_TEXTOS.avisos.desconocido);
+  });
+  it("names the years of the band when it is given", () => {
+    assert.equal(
+      textoAviso("fuera_de_lo_observado:retencion_primer_anio", { retencion_primer_anio: { desde: 2015, hasta: 2025 } }),
+      "Retención de primer año: el valor elegido está fuera de lo que la UCN ha mostrado entre 2015 y 2025.",
+    );
+  });
+  it("explains a program without usable years, with its code", () => {
+    assert.match(textoAviso("referencia_sin_historia:8616"), /8616/);
+    assert.notEqual(textoAviso("referencia_sin_historia:8616"), QUANTUM_TEXTOS.avisos.desconocido);
   });
 });

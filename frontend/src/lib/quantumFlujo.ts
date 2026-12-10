@@ -1,10 +1,9 @@
-// Lógica pura del flujo del ingreso por arancel de DAI Quantum: el arancel facturado de la cohorte normalizada de 100 ingresos (suma de sus semestres) hacia sus destinos
-// (quién lo paga y lo que la UCN no percibe), con su geometría (nodos, cintas, etiquetas sin choques) y la tira «Por cada $100 facturados». Sin React ni DOM.
+// Lógica pura del flujo del ingreso por arancel de DAI Quantum: el arancel facturado de la cohorte (suma de sus semestres; en «porcentaje», como parte del arancel facturado de la base) hacia sus destinos
+// (quién lo paga y lo que la UCN no percibe), con su geometría (nodos, cintas, etiquetas sin choques) y la tira «Composición del arancel facturado (%)». Sin React ni DOM.
 import type { RadiografiaIngresos } from "./quantum";
-import { formatoCifra, formatoDiferenciaMillones } from "./quantum";
 import { FONDO, PALETA } from "./paleta";
 import { COLOR_PAGADOR } from "./quantumGraficos";
-import type { ItemLeyenda, TablaTexto } from "./quantumRadiografia";
+import { cifraMonto, cifraTabla, diferenciaMonto, type ItemLeyenda, type ModoCohorte, type TablaTexto } from "./quantumRadiografia";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.radiografiaIngresos;
@@ -14,7 +13,7 @@ const suma = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 export const MINIMO_CAMBIO_FLUJO = 0.05;
 /** Un destino por debajo de esta parte del arancel facturado es «diminuto»: se dibuja con el alto mínimo. */
 export const UMBRAL_DIMINUTO = 0.015;
-/** Diferencia (en puntos de los $100) desde la cual la tira muestra también la barra de la base. */
+/** Diferencia (en puntos porcentuales de la composición) desde la cual la tira muestra también la barra de la base. */
 export const MINIMO_PUNTOS = 0.5;
 
 /** Colores de lo que la UCN no percibe: un tono cálido translúcido con borde propio (nunca el de un pagador). */
@@ -24,7 +23,7 @@ export interface MiembroFlujo { id: string; etiqueta: string; base: number; esce
 export interface DestinoFlujo {
   id: string;
   etiqueta: string;
-  /** Nombre corto para la tira «Por cada $100». */
+  /** Nombre corto para la tira de composición. */
   corto: string;
   color: string;
   base: number;
@@ -33,12 +32,12 @@ export interface DestinoFlujo {
   /** Variación porcentual frente a la base; `null` si la base es 0. */
   pct: number | null;
   cambia: boolean;
-  /** «+12 M$ (+3,1 %)» cuando cambia; `null` si no. */
+  /** «+12 M$ (+3,1 %)» (en «porcentaje»: «+12 puntos») cuando cambia; `null` si no. */
   etiquetaDelta: string | null;
   /** Solo «No percibido por la UCN»: sus cinco partes. */
   miembros?: MiembroFlujo[];
 }
-export interface Flujo { unidad: string; facturadoBase: number; facturadoEscenario: number; destinos: DestinoFlujo[]; hayCambios: boolean }
+export interface Flujo { unidad: string; facturadoBase: number; facturadoEscenario: number; destinos: DestinoFlujo[]; hayCambios: boolean; /** Unidad de los montos; sin él, M$ («reales»). */ modo?: ModoCohorte }
 
 const positivo = (n: number | undefined): number => (typeof n === "number" && Number.isFinite(n) && n > 0 ? n : 0);
 type Campo = "ingreso_base" | "ingreso_escenario" | "no_percibido_base" | "no_percibido_escenario";
@@ -46,7 +45,8 @@ type Campo = "ingreso_base" | "ingreso_escenario" | "no_percibido_base" | "no_pe
 const totalesPor = (r: RadiografiaIngresos, n: number, campo: Campo): number[] => Array.from({ length: n }, (_, i) => suma(r.filas.map((f) => positivo(f[campo][i]))));
 
 /** Año de los montos dentro de la unidad del servidor («M$ de 2024, facturado»); si no viene, la unidad tal cual. */
-function textoUnidad(unidad: string): string {
+function textoUnidad(unidad: string, modo: ModoCohorte): string {
+  if (modo === "porcentaje") return F.unidadPorcentaje;
   const anio = unidad.match(/\b(\d{4})\b/)?.[1];
   return anio ? F.unidad.replace("{anio}", anio) : unidad;
 }
@@ -55,7 +55,7 @@ const ORDEN_PAGADORES = ["gratuidad", "saldo", "otros_beneficios", "fscu", "cae"
 const CORTOS = F.cortos as Record<string, string>;
 
 /** Los destinos del arancel facturado, de arriba abajo; los que valen 0 en la base y en el escenario no se incluyen. */
-export function construirFlujo(r: RadiografiaIngresos, nombre: (pagador: string) => string): Flujo {
+export function construirFlujo(r: RadiografiaIngresos, nombre: (pagador: string) => string, modo: ModoCohorte = "reales"): Flujo {
   const ingB = totalesPor(r, r.pagadores_ingreso.length, "ingreso_base");
   const ingE = totalesPor(r, r.pagadores_ingreso.length, "ingreso_escenario");
   const npB = totalesPor(r, r.pagadores_no_percibido.length, "no_percibido_base");
@@ -65,7 +65,7 @@ export function construirFlujo(r: RadiografiaIngresos, nombre: (pagador: string)
     const cambia = Math.abs(delta) >= MINIMO_CAMBIO_FLUJO;
     return {
       id, etiqueta, corto: CORTOS[id] ?? etiqueta, color, base, escenario, delta, pct: base === 0 ? null : (delta / base) * 100, cambia,
-      etiquetaDelta: cambia ? formatoDiferenciaMillones(base, escenario) : null, ...(miembros ? { miembros } : {}),
+      etiquetaDelta: cambia ? diferenciaMonto(base, escenario, modo) : null, ...(miembros ? { miembros } : {}),
     };
   };
   const pagadores = r.pagadores_ingreso.map((id, i) => dest(id, id === "saldo" ? F.saldo : nombre(id), COLOR_PAGADOR[id] ?? PALETA.neutro, ingB[i], ingE[i]));
@@ -76,7 +76,7 @@ export function construirFlujo(r: RadiografiaIngresos, nombre: (pagador: string)
   const destinos = [...ordenados, noPercibido].filter((d) => d.base > 0 || d.escenario > 0);
   const facturadoBase = suma(destinos.map((d) => d.base));
   const facturadoEscenario = suma(destinos.map((d) => d.escenario));
-  return { unidad: textoUnidad(r.unidad), facturadoBase, facturadoEscenario, destinos, hayCambios: destinos.some((d) => d.cambia) };
+  return { unidad: textoUnidad(r.unidad, modo), facturadoBase, facturadoEscenario, destinos, hayCambios: destinos.some((d) => d.cambia), modo };
 }
 
 // ---- Geometría ----
@@ -102,15 +102,16 @@ export interface EtiquetaFlujo {
 export interface OrigenFlujo { x: number; ancho: number; y: number; alto: number; nombre: string; monto: string; base: string | null }
 export interface GeometriaFlujo { ancho: number; alto: number; origen: OrigenFlujo; nodos: NodoFlujo[]; cintas: CintaFlujo[]; etiquetas: EtiquetaFlujo[] }
 
-const monto = (n: number): string => `${formatoCifra(n)} M$`;
+const monto = (n: number, modo: ModoCohorte): string => cifraMonto(n, modo);
 
 /** Lo que sigue del dibujo para un ancho disponible (nunca menos del mínimo: por debajo, el dibujo se desplaza). */
 export function geometriaFlujo(f: Flujo, anchoDisponible: number): GeometriaFlujo {
   const D = DISENO_FLUJO;
+  const modo = f.modo ?? "reales";
   const ancho = anchoDisponible > D.anchoMinimo ? anchoDisponible : D.anchoMinimo;
   const n = f.destinos.length;
   const xNodo = ancho - D.anchoEtiquetas - D.sepEtiqueta - D.anchoNodo;
-  const vacio: GeometriaFlujo = { ancho, alto: D.alto, origen: { x: D.anchoIzq, ancho: D.anchoNodo, y: D.alto / 2, alto: 0, nombre: F.facturado, monto: monto(0), base: null }, nodos: [], cintas: [], etiquetas: [] };
+  const vacio: GeometriaFlujo = { ancho, alto: D.alto, origen: { x: D.anchoIzq, ancho: D.anchoNodo, y: D.alto / 2, alto: 0, nombre: F.facturado, monto: monto(0, modo), base: null }, nodos: [], cintas: [], etiquetas: [] };
   if (n === 0) return vacio;
 
   const total = f.facturadoEscenario;
@@ -148,8 +149,8 @@ export function geometriaFlujo(f: Flujo, anchoDisponible: number): GeometriaFluj
 
   return {
     ancho, alto: D.alto,
-    origen: { x: D.anchoIzq, ancho: D.anchoNodo, y: yOrigen, alto: sumaAltos, nombre: F.facturado, monto: monto(f.facturadoEscenario), base: Math.abs(f.facturadoEscenario - f.facturadoBase) >= MINIMO_CAMBIO_FLUJO ? monto(f.facturadoBase) : null },
-    nodos, cintas, etiquetas: etiquetarFlujo(f, nodos, ancho),
+    origen: { x: D.anchoIzq, ancho: D.anchoNodo, y: yOrigen, alto: sumaAltos, nombre: F.facturado, monto: monto(f.facturadoEscenario, modo), base: Math.abs(f.facturadoEscenario - f.facturadoBase) >= MINIMO_CAMBIO_FLUJO ? monto(f.facturadoBase, modo) : null },
+    nodos, cintas, etiquetas: etiquetarFlujo(f, nodos, ancho, modo),
   };
 }
 
@@ -158,7 +159,7 @@ function lineasDe(nombre: string, texto: string, delta: string | null): 1 | 2 {
 }
 
 /** Una etiqueta por destino en el centro de su nodo; si dos chocan se unen en «Otros (n)» hasta que ninguna choque, y al final se corre lo que haga falta. */
-function etiquetarFlujo(f: Flujo, nodos: NodoFlujo[], ancho: number): EtiquetaFlujo[] {
+function etiquetarFlujo(f: Flujo, nodos: NodoFlujo[], ancho: number, modo: ModoCohorte): EtiquetaFlujo[] {
   const D = DISENO_FLUJO;
   const x = ancho - D.anchoEtiquetas;
   const construir = (idx: number[]): EtiquetaFlujo => {
@@ -168,10 +169,10 @@ function etiquetarFlujo(f: Flujo, nodos: NodoFlujo[], ancho: number): EtiquetaFl
     const base = suma(ds.map((d) => d.base));
     const esc = suma(ds.map((d) => d.escenario));
     const agrupada = ds.length > 1;
-    const delta = Math.abs(esc - base) >= MINIMO_CAMBIO_FLUJO ? formatoDiferenciaMillones(base, esc) : null;
+    const delta = Math.abs(esc - base) >= MINIMO_CAMBIO_FLUJO ? diferenciaMonto(base, esc, modo) : null;
     const unidos = ds.map((d) => d.corto).join(" + ");
     const nombre = !agrupada ? ds[0].etiqueta : unidos.length <= D.maxCaracteresLinea ? unidos : F.otros.replace("{n}", String(ds.length));
-    const texto = monto(esc);
+    const texto = monto(esc, modo);
     const lineas = lineasDe(nombre, texto, delta);
     return { ids: ds.map((d) => d.id), agrupada, nombre, monto: texto, delta, signo: delta === null ? 0 : esc > base ? 1 : -1, lineas, x, y: (y0 + y1) / 2, alto: lineas * D.lineaAlto, y0, y1 };
   };
@@ -204,10 +205,10 @@ function etiquetarFlujo(f: Flujo, nodos: NodoFlujo[], ancho: number): EtiquetaFl
   return etiquetas;
 }
 
-// ---- «Por cada $100 facturados» ----
+// ---- «Composición del arancel facturado (%)» ----
 export const DISENO_TIRA = { anchoRotulo: 64, caracter: 7.2, relleno: 8 } as const;
-export interface SegmentoTira { id: string; color: string; corto: string; /** «Estado $42»; «Familia <$1». */ texto: string; /** Entero de 0 a 100, por mayor resto. */ parte: number; exacto: number; x: number; ancho: number; dentro: boolean }
-export interface PorCada100 { escenario: SegmentoTira[]; base: SegmentoTira[]; mostrarBase: boolean; /** Anchura que se reparte entre los segmentos. */ anchoBarra: number; /** Lo que no cabe dentro de un segmento, en una línea. */ resto: string }
+export interface SegmentoTira { id: string; color: string; corto: string; /** «Estado 42 %»; «Familia <1 %». */ texto: string; /** Entero de 0 a 100, por mayor resto. */ parte: number; exacto: number; x: number; ancho: number; dentro: boolean }
+export interface ComposicionArancel { escenario: SegmentoTira[]; base: SegmentoTira[]; mostrarBase: boolean; /** Anchura que se reparte entre los segmentos. */ anchoBarra: number; /** Lo que no cabe dentro de un segmento, en una línea. */ resto: string }
 
 /** Enteros que suman 100 repartiendo el resto por mayor parte decimal. */
 export function repartirCien(exactos: readonly number[]): number[] {
@@ -218,10 +219,10 @@ export function repartirCien(exactos: readonly number[]): number[] {
   return piso;
 }
 
-const textoParte = (corto: string, parte: number, exacto: number): string => `${corto} ${parte === 0 && exacto > 0 ? "<$1" : `$${parte}`}`;
+const textoParte = (corto: string, parte: number, exacto: number): string => `${corto} ${parte === 0 && exacto > 0 ? "<1" : parte} %`;
 
-/** La tira de la tira: cada destino como parte de $100 del arancel facturado (escenario y, si alguna parte cambia 0,5 puntos o más, también la base). `ancho`: el del dibujo. */
-export function porCada100(f: Flujo, ancho: number): PorCada100 {
+/** La tira de composición: cada destino como porcentaje del arancel facturado (escenario y, si alguna parte cambia 0,5 puntos o más, también la base). `ancho`: el del dibujo. */
+export function composicionArancel(f: Flujo, ancho: number): ComposicionArancel {
   const D = DISENO_TIRA;
   if (f.destinos.length === 0 || f.facturadoEscenario <= 0) return { escenario: [], base: [], mostrarBase: false, anchoBarra: ancho, resto: "" };
   const exE = f.destinos.map((d) => (d.escenario / f.facturadoEscenario) * 100);
@@ -244,18 +245,19 @@ export function porCada100(f: Flujo, ancho: number): PorCada100 {
 }
 
 // ---- Textos y tabla accesible ----
-/** `cohorte`: la frase de la cohorte (`descripcionCohorte`); sin ella, la cohorte normalizada de 100 ingresos. */
-export function textoAriaFlujo(f: Pick<Flujo, "destinos">, cohorte: string = QUANTUM_TEXTOS.radiografia.cohorte.cada100): string {
+/** `cohorte`: la frase de la cohorte (`descripcionCohorte`); sin ella, la cohorte como porcentaje de los ingresos base. */
+export function textoAriaFlujo(f: Pick<Flujo, "destinos">, cohorte: string = QUANTUM_TEXTOS.radiografia.cohorte.porcentaje): string {
   return F.aria.replace("{cohorte}", cohorte).replace("{n}", String(f.destinos.length));
 }
-export function textoAriaPorCien(p: Pick<PorCada100, "escenario" | "mostrarBase">): string {
-  return `${F.porCien.aria} ${p.escenario.map((s) => s.texto).join(", ")}.${p.mostrarBase ? ` ${F.porCien.conBase}` : ""}`;
+export function textoAriaComposicion(p: Pick<ComposicionArancel, "escenario" | "mostrarBase">): string {
+  return `${F.composicion.aria} ${p.escenario.map((s) => s.texto).join(", ")}.${p.mostrarBase ? ` ${F.composicion.conBase}` : ""}`;
 }
 
 /** Arancel facturado, cada destino y las cinco partes de lo no percibido, con base, escenario y diferencia: los mismos números del dibujo. */
 export function tablaFlujo(f: Flujo): TablaTexto {
   const T = F.columnas;
-  const fila = (etiqueta: string, base: number, escenario: number): string[] => [etiqueta, formatoCifra(base), formatoCifra(escenario), formatoDiferenciaMillones(base, escenario)];
+  const modo = f.modo ?? "reales";
+  const fila = (etiqueta: string, base: number, escenario: number): string[] => [etiqueta, cifraTabla(base, modo), cifraTabla(escenario, modo), diferenciaMonto(base, escenario, modo)];
   return {
     columnas: [T.destino, T.base, T.escenario, T.diferencia],
     filas: [

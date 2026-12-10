@@ -87,11 +87,17 @@ describe("ancho de columna", () => {
 });
 
 describe("tarjetas", () => {
-  const t = tarjetasIngresos(rad([fila(1)]), nombre);
+  const t = tarjetasIngresos(rad([fila(1)]), nombre, "reales");
+  it("shows every amount as a percentage and every difference in points in «porcentaje»", () => {
+    const p = tarjetasIngresos(rad([fila(1)]), nombre, "porcentaje");
+    assert.deepEqual([p[0].base, p[0].escenario, p[0].diferencia], ["1.000 %", "1.100 %", "+100 puntos"]);
+    assert.equal(p[2].diferencia, "−10 puntos");
+    assert.equal(p[1].base, "60 %");
+  });
   it("has the four tiles in order, each base to scenario with a signed delta", () => {
     assert.deepEqual(t.map((x) => x.id), ["ingreso", "quienPaga", "noPercibido", "porSemestre"]);
-    assert.equal(t[0].base, "1.000");
-    assert.equal(t[0].escenario, "1.100");
+    assert.equal(t[0].base, "1.000 M$");
+    assert.equal(t[0].escenario, "1.100 M$");
     assert.match(t[0].diferencia, /^\+100 M\$ \(\+10,0 %\)$/);
     assert.match(t[2].diferencia, /^−10 M\$ \(−20,0 %\)$/);
     assert.match(t[3].diferencia, /^0 M\$ \(0(,0)? %\)$/);
@@ -100,7 +106,7 @@ describe("tarjetas", () => {
     assert.equal(t[1].base, "60 %");
     assert.equal(t[1].escenario, "54,5 %");
     assert.match(t[1].detalle ?? "", /GRATUIDAD/);
-    assert.match(t[1].diferencia, /pp/);
+    assert.match(t[1].diferencia, /puntos/);
   });
   it("shows a dash when there is no income", () => {
     const sin = tarjetasIngresos(rad([fila(1)], { totales: { ...rad([]).totales, ingreso_total: { base: 0, escenario: 0 } } }), nombre);
@@ -112,7 +118,8 @@ describe("tarjetas", () => {
 describe("textos", () => {
   it("builds the caption with the unit, the year of the amounts and the reference year", () => {
     const pie = textoPieIngresos(rad([]), 2031);
-    assert.match(pie, /^Cohorte normalizada de 100 ingresos · M\$ de 2024, monto facturado \(no recaudado\) · año de referencia 2031/);
+    assert.match(pie, /^Cohorte expresada como porcentaje de los ingresos base del año de referencia · montos como porcentaje del arancel facturado de la base \(no recaudado\) · año de referencia 2031/);
+    assert.match(textoPieIngresos(rad([]), 2031, "reales", 3215), /M\$ de 2024, monto facturado/);
   });
   it("describes the chart for assistive technology and keeps only known notices", () => {
     assert.match(textoAriaIngresos(rad([fila(1), fila(2)])), /1 a 2/);
@@ -161,6 +168,6 @@ describe("textos por modo de cohorte", () => {
     const pie = textoPieIngresos({ unidad: "M$ de 2024, facturado" }, 2031, "reales", 3215);
     assert.match(pie, /^Cohorte de 3\.215 ingresos proyectados para 2031 · M\$ de 2024, monto facturado \(no recaudado\) · año de referencia 2031/);
     assert.ok(textoAriaIngresos({ filas: [fila(1)] }, "reales", 2031, 3215).includes("cohorte de 3.215 ingresos proyectados para 2031"));
-    assert.ok(textoAriaIngresos({ filas: [fila(1)] }).includes("cohorte normalizada de 100 ingresos"));
+    assert.ok(textoAriaIngresos({ filas: [fila(1)] }).includes("cohorte expresada como porcentaje de los ingresos base del año de referencia"));
   });
 });

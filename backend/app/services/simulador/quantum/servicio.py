@@ -101,7 +101,7 @@ def guardar(esc: Escenario, usuario: AuthUser, conn) -> EscenarioGuardado:
     """Saves ``esc`` on the current data version after validating it, with a snapshot of the D131 steps its vacancy levers use."""
     version, _, paquete = _cargar(conn, None)
     vivas = _vacantes(conn)
-    validar(esc, paquete.motor, vivas, paquete.ingresos_base)
+    validar(esc, paquete.motor, vivas, paquete.ingresos_base, historia=paquete.historia)
     modulo_finanzas.validar_finanzas(esc, paquete.motor, datos.cargar_finanzas(conn, paquete.motor))
     return escenarios.get_repository().crear(esc, usuario.email, version, VERSION_MOTOR, vacantes_d131=_instantanea(esc, vivas, paquete.motor))
 
@@ -113,7 +113,7 @@ def actualizar(id: UUID, esc: Escenario, usuario: AuthUser, conn) -> EscenarioGu
     paquete = datos.cargar(conn, g.version_datos)
     motor = paquete.motor
     vacantes = _mezcla(_como_vacantes(g.vacantes_d131), _vacantes(conn))
-    validar(esc, motor, vacantes, paquete.ingresos_base)
+    validar(esc, motor, vacantes, paquete.ingresos_base, historia=paquete.historia)
     modulo_finanzas.validar_finanzas(esc, motor, datos.cargar_finanzas(conn, motor))
     return escenarios.get_repository().actualizar(id, esc, usuario.email, usuario.is_admin, vacantes_d131=_instantanea(esc, vacantes, motor))
 

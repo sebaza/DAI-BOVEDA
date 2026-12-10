@@ -239,7 +239,7 @@ def test_radiography_is_part_of_the_run_and_does_not_change_the_enrollment_numbe
     """Same seed, same inputs: every served number but the new block is identical with and without it."""
     e = esc(horizonte=5, realizaciones=60, semilla=3, valor=3.0)
     con = servicio.ejecutar(e, None, USUARIO, object())
-    assert con.radiografia is not None and con.version_motor == "1.4.0"
+    assert con.radiografia is not None and con.version_motor == "1.6.0"
     assert con.radiografia.anio_referencia == con.anios[-1] == 2031
     servicio.limpiar_caches()
     monkeypatch.setattr(nucleo.radiografia, "calcular", lambda *a, **k: None)

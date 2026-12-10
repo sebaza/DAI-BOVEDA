@@ -1,6 +1,6 @@
 "use client";
 
-// Sección «Cómo opera el motor en este alcance»: una cohorte (normalizada de 100 ingresos o a su tamaño real, según el selector) recorre los semestres con las tasas reales
+// Sección «Cómo opera el motor en este alcance»: una cohorte (como porcentaje de los ingresos base o a su tamaño real, según el selector) recorre los semestres con las tasas reales
 // de la versión de datos, base contra escenario. Presentacional: el dibujo es SVG sin animación; la misma información está en las tablas plegadas.
 import { useMemo, type ReactNode } from "react";
 
@@ -8,14 +8,14 @@ import type { ResultadoRadiografia } from "../lib/quantum";
 import { formatoCifra } from "../lib/quantum";
 import { PALETA } from "../lib/paleta";
 import {
-  COLOR_DESENLACE, DESENLACES, DISENO, anchoColumna, cifraPersonas, etiquetaDesenlace, geometria, leyendaMotor, lineaCifras, listaPalancas, tablaPersonas, tablaTasas, tablaTotales, tarjetasTotales, textoAria, textoCola,
+  COLOR_DESENLACE, DESENLACES, DISENO, anchoColumna, cifraPersonas, etiquetaDesenlace, geometria, leyendaMotor, lineaCifras, listaPalancas, marcaEje, tablaPersonas, tablaTasas, tablaTotales, tarjetasTotales, textoAria, textoCola,
   textoPie, textoSub, textosAvisos, ubicacionEjes, type ColumnaDibujo, type ItemLeyenda, type ItemLinea, type ModoCohorte, type TablaTexto,
 } from "../lib/quantumRadiografia";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { CARD, FILA, TablaScroll, TD, TH, useAncho } from "./NeuralUI";
 
 const TX = QUANTUM_TEXTOS.radiografia;
-const MODOS: readonly ModoCohorte[] = ["cada100", "reales"];
+const MODOS: readonly ModoCohorte[] = ["porcentaje", "reales"];
 /** Rampa de opacidad al recalcular (sin salto); se detiene con movimiento reducido. */
 const opacidadCarga = (cargando: boolean): string => `${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`;
 const TEXTO = { fontFamily: "Public Sans, system-ui, sans-serif", fontSize: 13 } as const;
@@ -94,13 +94,13 @@ function Dibujo({ rad, ancho, modo }: { rad: ResultadoRadiografia; ancho: number
       {g.marcasArriba.map((m) => (
         <g key={`a${m.valor}`}>
           <line x1={DISENO.margenIzq} x2={g.ancho - DISENO.margenDer} y1={m.y} y2={m.y} stroke={PALETA.linea} strokeWidth={1} />
-          <text x={DISENO.margenIzq - 6} y={m.y + 4} textAnchor="end" fill={PALETA.muted}>{formatoCifra(m.valor)}</text>
+          <text x={DISENO.margenIzq - 6} y={m.y + 4} textAnchor="end" fill={PALETA.muted}>{marcaEje(m.valor, modo)}</text>
         </g>
       ))}
       {g.marcasAbajo.map((m) => (
         <g key={`b${m.valor}`}>
           <line x1={DISENO.margenIzq} x2={g.ancho - DISENO.margenDer} y1={m.y} y2={m.y} stroke={PALETA.linea} strokeWidth={1} />
-          <text x={DISENO.margenIzq - 6} y={m.y + 4} textAnchor="end" fill={PALETA.muted}>{formatoCifra(m.valor)}</text>
+          <text x={DISENO.margenIzq - 6} y={m.y + 4} textAnchor="end" fill={PALETA.muted}>{marcaEje(m.valor, modo)}</text>
         </g>
       ))}
       <text x={ejes.arriba.x} y={ejes.arriba.y} fill={PALETA.fg}>{TX.ejeArriba}</text>
@@ -147,7 +147,7 @@ export function EncabezadoTarjeta({ titulo, leyenda, accion }: { titulo: string;
   );
 }
 
-/** Selector de dos botones «Por cada 100» / «Ingresos reales»: uno solo vale para las dos radiografías (el estado vive en el padre). */
+/** Selector de dos botones «Porcentaje» / «Ingresos reales»: uno solo vale para las dos radiografías (el estado vive en el padre). */
 export function SelectorCohorte({ modo, onModo }: { modo: ModoCohorte; onModo: (m: ModoCohorte) => void }) {
   const M = TX.modo;
   return (
@@ -188,7 +188,7 @@ export function QuantumRadiografia({ rad, versionDatos, cargando, modo, onModo }
           <p className="text-sm leading-6 text-[var(--portal-muted)]">
             {textoSub(rad, modo)}
             {rad.duracion_nominal !== null ? ` ${TX.duracionNominal.replace("{n}", formatoCifra(rad.duracion_nominal))}` : ""}
-            {cambiaTamano ? ` ${TX.tamanoEscenario.replace("{n}", cifraPersonas(rad.tamano_cohorte_escenario, modo))}` : ""}
+            {cambiaTamano ? ` ${(modo === "reales" ? TX.tamanoEscenario : TX.tamanoEscenarioPorcentaje).replace("{n}", cifraPersonas(rad.tamano_cohorte_escenario, modo))}` : ""}
             {` ${TX.escalaAbajo}`}{cola ? ` ${cola}` : ""}
           </p>
           {avisos.length > 0 ? <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]">{avisos.map((a) => <li key={a}>{a}</li>)}</ul> : null}

@@ -226,7 +226,7 @@ def resolver_finanzas(esc: Escenario, datos) -> AjustesFinanzas:
         minimo, maximo = RANGOS[tipo]
         suma = getattr(aj, campo)
         if np.any(suma < minimo - 1e-9) or np.any(suma > maximo + 1e-9):
-            raise ErrorPalanca("palancas", f"La suma de las palancas de «{tipo}» en una carrera y año debe estar entre {minimo:g} y {maximo:g}.")
+            raise ErrorPalanca("palancas", f"La suma de las variables de «{tipo}» en una carrera y año debe estar entre {minimo:g} y {maximo:g}.")
     return aj
 
 

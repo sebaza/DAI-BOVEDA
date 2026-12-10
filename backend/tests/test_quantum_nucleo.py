@@ -94,6 +94,37 @@ def test_base_and_validacion_are_pure_functions_of_the_inputs():
     assert v.version_datos == "v1" and v.gana_a_persistencia is True
 
 
+def test_vacancies_on_a_broad_scope_skip_programs_without_steps_and_notify_the_view():
+    """Only A has D131 steps: UCN +5 moves A alone; B and C (with intake) are notified, but only those inside the view scope."""
+    ins = insumos()
+    palancas = [palanca("vacantes", 5.0, "personas")]
+    r = nucleo.ejecutar(ins, esc(palancas))
+    assert r.diferencia.ingresos[1].esperado == pytest.approx(4.0)  # +5 vacancies, 1 already unfilled, in A only
+    assert [a for a in r.avisos if a.startswith("vacantes_omitida:")] == ["vacantes_omitida:B", "vacantes_omitida:C"]
+    solo_a = nucleo.ejecutar(ins, esc(palancas, vista={"tipo": "carreras", "valores": ["A"]}))
+    assert not any(a.startswith("vacantes_omitida:") for a in solo_a.avisos)
+    solo_b = nucleo.ejecutar(ins, esc(palancas, vista={"tipo": "carreras", "valores": ["B"]}))
+    assert [a for a in solo_b.avisos if a.startswith("vacantes_omitida:")] == ["vacantes_omitida:B"]
+    # the same program alone gives the same numbers as inside the broad scope
+    sola = nucleo.ejecutar(ins, esc([palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]})]))
+    assert sola.diferencia.ingresos[1].esperado == r.diferencia.ingresos[1].esperado
+    with pytest.raises(Exception, match="Ninguna carrera del alcance"):
+        nucleo.ejecutar(ins, esc([palanca("vacantes", 10.0, "personas")]))
+    assert _vacantes_instantanea(ins, palancas) == {"A": [{"delta": 5.0, "vacantes_sin_llenar": 1.0}]}
+
+
+def _vacantes_instantanea(ins, palancas) -> dict:
+    return nucleo._instantanea(esc(palancas), ins.vacantes, ins.paquete.motor)
+
+
+def test_base_describes_the_vacancy_steps_of_the_scope():
+    ins = insumos()
+    d = lambda tipo, valor: next(p for p in nucleo.base(ins, tipo, valor).palancas if p.tipo == "vacantes")
+    assert d("ucn", "").pasos_alcance == [0.0, 5.0] and d("ucn", "").pasos == {"A": [0.0, 5.0]}
+    assert d("carreras", "A,B").pasos_alcance == [0.0, 5.0]
+    assert d("carreras", "B,C").pasos_alcance is None and d("carreras", "B,C").pasos == {}
+
+
 def test_export_helpers_need_no_saved_scenario():
     ins = insumos()
     e = esc([palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]})])

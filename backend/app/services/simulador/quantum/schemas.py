@@ -248,9 +248,40 @@ class CatalogoPrograma(BaseModel):
     fuente: str | None = None
 
 
+class AnioHistorico(BaseModel):
+    """Deviation of one year from the pooled window measure, in the unit of the lever (pp or %); ``pandemia``: years 2020 and 2021."""
+
+    anio: int
+    valor: float
+    pandemia: bool = False
+
+
+class ReferenciasHistoricas(BaseModel):
+    """Scope value (entrant-weighted mean of each program's own value) of the three references of a lever, in the lever's unit."""
+
+    mejor: float
+    peor: float
+    reciente: float
+
+
+class HistoricoPalanca(BaseModel):
+    """What the UCN actually went through in the scope of an effect lever (D139): the band of the yearly deviations (``minimo`` / ``maximo`` over every
+    year, pandemic ones included), the years themselves and, for the levers that have them, the references. ``poco_firme``: few mature cohorts
+    (timely graduation)."""
+
+    minimo: float
+    maximo: float
+    desde: int
+    hasta: int
+    anios: list[AnioHistorico]
+    poco_firme: bool = False
+    referencias: ReferenciasHistoricas | None = None
+
+
 class PalancaDescriptor(BaseModel):
     """What the interface may offer for one lever in the requested scope; ``pasos`` (vacancy steps by program, only those that exist in D131)
-    only for ``vacantes``. ``carreras``: programs the lever reaches (each one gets the full value); ``absoluto_maximo``: per-program bound of
+    only for ``vacantes``, and ``pasos_alcance``: the changes available in at least one program of the scope (sorted; ``None`` when none has steps),
+    which the lever applies to the programs that have them and skips in the rest. ``carreras``: programs the lever reaches (each one gets the full value); ``absoluto_maximo``: per-program bound of
     ``matricula_nueva`` in ``absoluto`` (50 % of the smallest base intake of the scope; programs without intake are not touched)."""
 
     tipo: str
@@ -259,8 +290,14 @@ class PalancaDescriptor(BaseModel):
     maximo: float | None = None
     supuesto_efecto: bool
     pasos: dict[str, list[float]] | None = None
+    pasos_alcance: list[float] | None = None
     carreras: int | None = None
     absoluto_maximo: float | None = None
+    # D139, only ``retencion_primer_anio``, ``salida_posterior`` and ``egreso_oportuno``. ``base``: the scope's base value of what the lever moves, from
+    # the engine's own rates weighted by base entrants (percent: retention and timely graduation; per-semester exit hazard in percent for
+    # ``salida_posterior``). ``historico``: ``None`` when the data version carries no history.
+    base: float | None = None
+    historico: HistoricoPalanca | None = None
 
 
 class PuntoHistorico(BaseModel):

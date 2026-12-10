@@ -34,7 +34,7 @@ from typing import Callable, Dict, List, Literal, Optional, Sequence, Tuple, Uni
 
 import numpy as np
 
-VERSION_MOTOR = "1.4.0"
+VERSION_MOTOR = "1.6.0"
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 _EGRESO, _CAMBIO, _ELIMINACION, _DEJO, _SIGUE = range(5)
 _FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")

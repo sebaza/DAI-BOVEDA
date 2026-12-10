@@ -4,6 +4,9 @@
 the entrants, the destinations, the graduation lags, the yearly series and the backtest inputs of ``evaluation.quantum_tasas`` and writes the JSON
 (gitignored, AGGREGATES ONLY: no person key, no episode id). ``python -m tools.exportar_resumen_modelos`` then loads it into
 ``neural_mart.quantum_tasas`` (migration 042, INSERT-only versions). Nothing after ``CORTE`` is read.
+
+The document also carries the yearly history aggregate (D139, row ``historia``). ``--solo-historia VERSION`` computes only that aggregate and adds
+or replaces its row in an existing version (the one write of this module; the rates of the version are not touched).
 """
 from __future__ import annotations
 
@@ -126,6 +129,24 @@ def cargar_entradas(conn) -> Dict[str, Any]:
             "matricula": VH._leer(conn, VH.Q_MATRICULA, (ANIO_DESDE, ANIO_HASTA, QT.CORTE))}
 
 
+# ------------------------------------------------------------------------------------------------------ yearly history (D139)
+def historia_de(t3: pd.DataFrame) -> Dict[str, Any]:
+    """The yearly history aggregate (``QT.historia``) of ``t3``: the same exposure rows and classes as the rates, from ``PRIMER_PERIODO`` to
+    ``CORTE``, pooled over ``VENTANA`` for the comparison and without the incomplete last period in the egreso. Aggregates only."""
+    expo = QT.exposicion(t3, QT.PRIMER_PERIODO, QT.CORTE)
+    duracion = {str(c): _entero(v) for c, v in t3.groupby("cod_programa")["duracion_nominal_sem"].first().items()}
+    return QT.historia(expo, duracion, ventana=QT.VENTANA, hasta=QT.CORTE, ultimo_periodo=QT.periodo_incompleto(QT.CORTE))
+
+
+def reemplazar_historia(conn, version_datos: str, entradas: Mapping[str, Any]) -> Dict[str, int]:
+    """Computes the history from ``entradas`` (``cargar_entradas``) and adds or replaces ONLY the ``historia`` row of the existing
+    ``version_datos`` (``MQ.reemplazar_historia``); the rates of that version are not recomputed nor touched."""
+    historia = historia_de(entradas["t3"])
+    if MQ.claves_de_persona(historia):
+        raise ValueError("the history holds person-level keys")
+    return MQ.reemplazar_historia(conn, version_datos, historia)
+
+
 # ------------------------------------------------------------------------------------------------------ document
 def _origen(e: Mapping[str, Any]) -> Dict[str, Any]:
     """One backtest origin in the shape of the document (``observado`` keeps the active enrollment, the egresses and the sum of the exits)."""
@@ -149,7 +170,7 @@ def construir_con(entradas: Mapping[str, Any], oficial: Optional[Mapping[str, An
     entrantes = QT.ingresos(t3, traslados, ANIO_HASTA)
     dest = QT.destinos(traslados, *QT.VENTANA, t3["cod_programa"].astype(str).unique())
     tit = QT.titulacion(t3, titulos, hasta=QT.CORTE)
-    historia = QT.serie(t3, matricula, traslados, ANIO_DESDE, ANIO_HASTA)
+    serie = QT.serie(t3, matricula, traslados, ANIO_DESDE, ANIO_HASTA)
     fila = t3.groupby("cod_programa").first()
     programas: List[Dict[str, Any]] = []
     for cod in sorted(set(tasas) | set(stock)):
@@ -161,12 +182,12 @@ def construir_con(entradas: Mapping[str, Any], oficial: Optional[Mapping[str, An
             "sede": FA.SEDES.get(str(dic.loc[cod, "sede"]).strip()) if en_dic else None,
             "duracion_nominal_sem": _entero(t["duracion_nominal_sem"]), "tasas": tasas.get(cod), "stock_inicial": stock.get(cod, []),
             "interrupcion_pct": interr.get(cod), "ingresos_base": int(entrantes.get(cod, 0)), "destinos": dest.get(cod, {}),
-            "titulacion": tit.get(cod), "serie": historia.get(cod, []), "oficial": oficial_de(oficial, cod)})
+            "titulacion": tit.get(cod), "serie": serie.get(cod, []), "oficial": oficial_de(oficial, cod)})
     origenes = [_origen(QT.entradas_backtest(t3, traslados, titulos, matricula, o)) for o in QT.ORIGENES]
     meta = {"version_datos": version_datos(ahora), "corte": QT.CORTE, "ventana": list(QT.VENTANA), "causa_hasta": QT.CAUSA_HASTA,
             "m": QT.M_CONTRACCION, "min_riesgo": QT.MIN_RIESGO, "huella": MQ.huella(programas),
             "definiciones": DEFINICIONES, "supuestos": SUPUESTOS}
-    doc = {"meta": meta, "programas": programas, "backtest": {"origenes": origenes}}
+    doc = {"meta": meta, "programas": programas, "backtest": {"origenes": origenes}, "historia": historia_de(t3)}
     prohibidas = sorted(set(MQ.claves_de_persona(doc)))
     if prohibidas:
         raise ValueError(f"the document holds person-level keys: {', '.join(prohibidas)}")
@@ -203,14 +224,26 @@ def informe(doc: Mapping[str, Any], t3: pd.DataFrame, oficial: Optional[Mapping[
     return "\n".join(lineas)
 
 
-def main(argv: Optional[List[str]] = None) -> int:
+def leer_argumentos(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--artefactos", type=Path, default=RAIZ / "artefactos")
-    args = parser.parse_args(argv)
+    parser.add_argument("--solo-historia", metavar="VERSION_DATOS", default=None,
+                        help="adds or replaces only the yearly history row (D139) of an existing version of neural_mart.quantum_tasas "
+                             "(reads the dev database, writes one row, does not recompute the rates nor write the JSON)")
+    return parser.parse_args(argv)
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = leer_argumentos(argv)
     try:
         from evaluation.vista_oficial import cargar_oficial
         from pipelines.common.db import dev_connection
 
+        if args.solo_historia:
+            with dev_connection() as conn:
+                cuentas = reemplazar_historia(conn, args.solo_historia, cargar_entradas(conn))
+            print(f"historia de {args.solo_historia}: {cuentas['quantum_tasas_historia']} fila reemplazada")
+            return 0
         t0 = time.perf_counter()
         oficial = cargar_oficial(args.artefactos)
         with dev_connection() as conn:

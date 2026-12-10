@@ -115,8 +115,37 @@ def test_vacancies_unavailable_without_d131_steps():
     datos = hacer_datos()
     with pytest.raises(ErrorPalanca):
         validar(escenario([palanca("vacantes", 10, "personas", Alcance(tipo="carreras", valores=["P2"]))]), datos, TRAMOS)
+    with pytest.raises(ErrorPalanca) as error:  # no program of the scope has a step of 7
+        validar(escenario([palanca("vacantes", 7, "personas", Alcance(tipo="ucn"))]), datos, TRAMOS)
+    assert "Ninguna carrera del alcance tiene un tramo de vacantes con variación 7." in error.value.mensaje
+
+
+def test_vacancies_on_broad_scope_skip_programs_without_the_step():
+    """UCN +5: P0 has the step, P1 only has 0 and 10 and P2 has none: only P0 moves; P1 and P2 (with base intake) are skipped and notified."""
+    datos = hacer_datos()
+    alcance = Alcance(tipo="ucn")
+    esc = escenario([palanca("vacantes", 5, "personas", alcance)])
+    validar(esc, datos, TRAMOS)
+    ajustes, avisos = resolver(esc, datos, TRAMOS, BASE)
+    assert np.allclose(ajustes.ingresos[1:, 0], 103.0) and np.allclose(ajustes.ingresos[:, 1:], BASE[1:])
+    # these steps carry no D131 curve (D138): the extras keep the program's rates and the run says so
+    assert avisos == ["vacantes_omitida:P1", "vacantes_omitida:P2", "vacantes_sin_trayectoria"]
+    sin_ingresos = np.array([100.0, 50.0, 0.0])  # closed programs are skipped silently
+    _, avisos = resolver(esc, datos, TRAMOS, sin_ingresos)
+    assert avisos == ["vacantes_omitida:P1", "vacantes_sin_trayectoria"]
+    # +10 reaches P0 and P1; P2 (with intake) is the only one notified
+    _, avisos = resolver(escenario([palanca("vacantes", 10, "personas", alcance)]), datos, TRAMOS, BASE)
+    assert avisos == ["vacantes_omitida:P2", "vacantes_sin_trayectoria"]
+
+
+def test_vacancies_broad_scope_conflict_only_counts_affected_programs():
+    datos = hacer_datos()
+    # P2 has no vacancy steps: a new-intake lever on it does not collide with a UCN vacancy lever
+    esc = escenario([palanca("vacantes", 10, "personas"), palanca("matricula_nueva", 5.0, "porcentaje", Alcance(tipo="carreras", valores=["P2"]))])
+    validar(esc, datos, TRAMOS)
+    esc = escenario([palanca("vacantes", 10, "personas"), palanca("matricula_nueva", 5.0, "porcentaje", Alcance(tipo="carreras", valores=["P1"]))])
     with pytest.raises(ErrorPalanca):
-        validar(escenario([palanca("vacantes", 10, "personas", Alcance(tipo="ucn"))]), datos, TRAMOS)
+        validar(esc, datos, TRAMOS)
 
 
 def test_vacancies_floor_entrants_at_zero():

@@ -13,7 +13,7 @@ The caller must supply the ``facultad`` column of the input frame (``Q_T3`` has 
 """
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -458,3 +458,187 @@ def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.Dat
             usados += [{"fuente": "destinos", "periodo": x} for x in sorted(_perdidas(traslados, desde, origen)["primer_periodo_destino"].unique())]
         salida["_auditoria_periodos"] = usados
     return salida
+
+
+# ------------------------------------------------------------------------------------------------------- yearly history (D139)
+ANIO_DESDE_HISTORIA = 2015                        # first entry cohort of the yearly history (``PRIMER_PERIODO`` is its first period)
+CLAVE_HISTORIA = "historia"                       # key of the extra row of ``neural_mart.quantum_tasas`` that holds it
+_EV4 = len(EVENTOS) - 1                           # the four exit-or-egreso outcomes; ``sigue`` is the last column
+_TOL_VIVO = 1e-9
+
+
+def _conteos_por_slot(j: np.ndarray, evento: np.ndarray) -> np.ndarray:
+    """``(J + 1, 5)`` counts of events by slot (row index = ``j``; row 0 stays empty), columns in ``EVENTOS`` order."""
+    codigo = pd.Series(evento).map({e: i for i, e in enumerate(EVENTOS)}).to_numpy(dtype=int)
+    c = np.zeros((int(j.max()) + 1 if len(j) else 1, len(EVENTOS)))
+    np.add.at(c, (j, codigo), 1)
+    return c
+
+
+def _retencion(c: np.ndarray, min_n: int) -> Optional[float]:
+    """``1 -`` cumulative exit (eliminacion + dejo_ucn, competing risks) over slots 1-2 of the raw hazards ``c`` (the curve of the retention lever)."""
+    riesgo = c.sum(1)
+    if c.shape[0] < 2 or riesgo[1] < min_n:
+        return None
+    vivo, salida = 1.0, 0.0
+    for j in (1, 2):
+        n = riesgo[j] if j < c.shape[0] else 0.0
+        if n <= 0:
+            return None if vivo > _TOL_VIVO else 1.0 - salida
+        h = c[j, :_EV4] / n
+        salida += vivo * (h[_I_ELIM] + h[_I_DEJO])
+        vivo *= max(0.0, 1.0 - float(h.sum()))
+    return 1.0 - salida
+
+
+def _egreso_oportuno(c: np.ndarray, duracion: int, min_n: int) -> Optional[float]:
+    """Cumulative egreso (competing risks) up to slot ``duracion + 2`` of the raw hazards ``c`` (the curve of the timely-graduation lever)."""
+    riesgo = c.sum(1)
+    if c.shape[0] < 2 or riesgo[1] < min_n or duracion < 1:
+        return None
+    vivo, egreso = 1.0, 0.0
+    for j in range(1, duracion + 3):
+        n = riesgo[j] if j < c.shape[0] else 0.0
+        if n <= 0:
+            return None if vivo > _TOL_VIVO else egreso
+        h = c[j, :_EV4] / n
+        egreso += vivo * h[_I_EGRESO]
+        vivo *= max(0.0, 1.0 - float(h.sum()))
+    return egreso
+
+
+def _salida_por_slot(d: pd.DataFrame, dmax: int) -> Tuple[np.ndarray, np.ndarray]:
+    """``(at risk, exits)`` by slot (index = ``j``) of the rows at slots 3 to ``dmax + 2``; exits are eliminacion + dejo_ucn."""
+    d = d[(d["j"] >= 3) & (d["j"] <= dmax + 2)]
+    j = d["j"].astype(int).to_numpy()
+    sale = d["evento"].isin(["eliminacion", "dejo_ucn"]).to_numpy()
+    return np.bincount(j, minlength=dmax + 3).astype(float), np.bincount(j[sale], minlength=dmax + 3).astype(float)
+
+
+def _pesos_salida(ventana_filas: pd.DataFrame, dmax: int) -> Optional[np.ndarray]:
+    """Share of the people at risk by slot (3 to ``dmax + 2``) in the pooled window: the weights of the direct standardization (``None`` when empty)."""
+    riesgo, _ = _salida_por_slot(ventana_filas, dmax)
+    total = riesgo.sum()
+    return riesgo / total if total > 0 else None
+
+
+def _salida_estandarizada(d: pd.DataFrame, dmax: int, pesos: Optional[np.ndarray], min_n: int) -> Tuple[int, Optional[float]]:
+    """``(people at risk, standardized exit hazard)`` of the rows ``d`` at slots 3 to ``dmax + 2``: the sum over slots of the hazard at that slot
+    times the window's share of people at risk there (direct standardization, so the mix of slots of a year does not matter). ``None`` below
+    ``min_n`` at risk, without weights, or when a slot with weight has nobody at risk."""
+    riesgo, salen = _salida_por_slot(d, dmax)
+    n = int(riesgo.sum())
+    if pesos is None or n < min_n or n == 0:
+        return n, None
+    con_peso = pesos > 0
+    if (riesgo[con_peso] <= 0).any():
+        return n, None
+    return n, float((pesos[con_peso] * salen[con_peso] / riesgo[con_peso]).sum())
+
+
+def _media_ponderada(valores: List[Tuple[float, Optional[float]]]) -> Optional[float]:
+    validos = [(w, v) for w, v in valores if v is not None and w > 0]
+    total = sum(w for w, _ in validos)
+    return sum(w * v for w, v in validos) / total if total else None
+
+
+def historia(expo: pd.DataFrame, duracion: Mapping[str, Any], ventana: Tuple[str, str] = VENTANA, hasta: str = CORTE,
+             ultimo_periodo: Optional[str] = None, min_n: int = MIN_RIESGO, primer_periodo: str = PRIMER_PERIODO,
+             anio_desde: int = ANIO_DESDE_HISTORIA) -> Dict[str, Any]:
+    """Yearly history of the lever measures per program and faculty, from the same exposure rows and classes as ``tasas`` (``exposicion``
+    over ``[primer_periodo, hasta]``), raw (no shrinkage). Aggregates only.
+
+    * Per entry cohort ``anio`` (admissions of ``anio``10 and ``anio - 1``20; a cohort whose first slot lies before ``primer_periodo`` is left
+      out): ``n`` (people at risk in slot 1), ``retencion`` (``_retencion``: ``1 -`` exit over slots 1-2; ``None`` when slot 2 of the cohort is
+      not yet observed), ``egreso_oportuno`` (cumulative egreso up to slot ``duracion + 2``; only for cohorts observed up to that slot, and
+      strictly before ``ultimo_periodo`` -- the incomplete last period of the egreso recording, D133 -- when given). A cohort with ``n < min_n``
+      keeps its ``n`` but publishes no rate.
+    * Per calendar year, ``salida``: ``n_riesgo`` and the exit hazard ``tasa`` over slots 3 to ``duracion + 2``, directly standardized by slot with
+      the window's mix of people at risk (``_salida_estandarizada``). Only years with both semesters observed and with cohorts old enough to cover
+      every slot (the first years of the mart are left-truncated: only early slots, with the highest exits) are kept; a faculty uses its largest duration.
+    * ``agrupada``: the same measures pooled over ``ventana`` (the engine's own window), so a yearly value can be compared with it.
+    A faculty pools the counts of its programs (retention, later exit); its timely graduation is the entrant-weighted mean of its programs'
+    (each program has its own duration)."""
+    d = expo[expo["periodo"] <= hasta]
+    if d.empty:
+        return {"version": 1, "anio_desde": anio_desde, "min_n": min_n, "ventana": list(ventana), "programas": {}, "facultades": {}}
+    ordinal = d["periodo"].map({p: base_ordinal(p) for p in d["periodo"].unique()}).astype(int)
+    primera = ordinal - d["j"].astype(int) + 1                                   # ordinal of the first slot of the episode
+    d = d.assign(_ord=ordinal, _anio=(primera + 1) // 2, _calendario=d["periodo"].str[:4].astype(int))
+    d = d[(primera >= base_ordinal(primer_periodo)) & (d["_anio"] >= anio_desde)]
+    o_hasta = base_ordinal(hasta)
+    o_limite_egreso = base_ordinal(ultimo_periodo) if ultimo_periodo else o_hasta + 1   # a slot must lie strictly before this ordinal
+    en_ventana = d[(d["periodo"] >= ventana[0]) & (d["periodo"] <= ventana[1])]
+    j_de = lambda x: x["j"].astype(int).to_numpy()                               # noqa: E731
+    ev_de = lambda x: x["evento"].to_numpy()                                      # noqa: E731
+
+    def egreso_de(x: pd.DataFrame, dur: int) -> Optional[float]:
+        x = x[x["_ord"] < o_limite_egreso]
+        return _egreso_oportuno(_conteos_por_slot(j_de(x), ev_de(x)), dur, min_n) if len(x) else None
+
+    def medidas(x: pd.DataFrame, dur: Optional[int], dmax: Optional[int]) -> Dict[str, Any]:
+        """Pooled measures of the rows ``x`` (used for the window): ``n``, ``retencion``, ``egreso_oportuno``, ``salida_posterior``, ``n_riesgo``."""
+        if x.empty:
+            return {"n": 0, "retencion": None, "egreso_oportuno": None, "salida_posterior": None, "n_riesgo": 0}
+        c = _conteos_por_slot(j_de(x), ev_de(x))
+        n_riesgo, tasa = (0, None) if not dmax else _salida_estandarizada(x, dmax, _pesos_salida(x, dmax), min_n)
+        return {"n": int(c.sum(1)[1]) if c.shape[0] > 1 else 0, "retencion": _retencion(c, min_n),
+                "egreso_oportuno": egreso_de(x, dur) if dur else None, "salida_posterior": tasa, "n_riesgo": int(n_riesgo)}
+
+    def cohortes(x: pd.DataFrame, dur: Optional[int]) -> List[Dict[str, Any]]:
+        salida = []
+        for anio, g in x.groupby("_anio"):
+            c = _conteos_por_slot(j_de(g), ev_de(g))
+            n = int(c.sum(1)[1]) if c.shape[0] > 1 else 0
+            retencion = egreso = None
+            if n >= min_n:
+                if 2 * int(anio) + 1 <= o_hasta:                                   # slot 2 of the AAAA10 admissions is observed
+                    retencion = _retencion(c, min_n)
+                if dur and 2 * int(anio) + dur + 1 < o_limite_egreso:               # slot duracion + 2 of the AAAA10 admissions is observed
+                    egreso = egreso_de(g, dur)
+            salida.append({"anio": int(anio), "n": n, "retencion": retencion, "egreso_oportuno": egreso})
+        return salida
+
+    def anuales(x: pd.DataFrame, ventana_filas: pd.DataFrame, dmax: Optional[int]) -> List[Dict[str, Any]]:
+        """Later exit by calendar year, standardized by slot with the window's mix. A year counts only when both semesters are observed and the
+        earliest cohort (``primer_periodo``) is old enough to put people at risk in EVERY slot 3..``dmax + 2`` already at its first semester: the
+        first years of the mart hold only early slots (left truncation) and are not comparable with the window."""
+        pesos = _pesos_salida(ventana_filas, dmax) if dmax else None
+        if pesos is None:
+            return []
+        salida = []
+        for anio, g in x[(x["j"] >= 3) & (x["j"] <= dmax + 2)].groupby("_calendario"):
+            if base_ordinal(f"{int(anio)}20") > o_hasta or base_ordinal(primer_periodo) + dmax + 1 > 2 * int(anio):
+                continue
+            n_riesgo, tasa = _salida_estandarizada(g, dmax, pesos, min_n)
+            salida.append({"anio": int(anio), "n_riesgo": n_riesgo, "tasa": tasa})
+        return salida
+
+    programas: Dict[str, Any] = {}
+    duraciones: Dict[str, Tuple[str, int]] = {}
+    peso_egreso: Dict[str, Dict[str, List[Tuple[float, Optional[float]]]]] = {}
+    for prog, g in d.groupby("cod_programa"):
+        dur = duracion.get(str(prog))
+        dur = int(dur) if dur is not None and not pd.isna(dur) else None
+        fac = str(g["facultad"].iloc[0])
+        ventana_prog = en_ventana[en_ventana["cod_programa"] == prog]
+        agrupada = medidas(ventana_prog, dur, dur)
+        programas[str(prog)] = {"facultad": fac, "cohortes": cohortes(g, dur), "salida": anuales(g, ventana_prog, dur), "agrupada": agrupada}
+        duraciones[str(prog)] = (fac, dur or 0)
+        acum = peso_egreso.setdefault(fac, {"agrupada": []})
+        acum["agrupada"].append((float(agrupada["n"]), agrupada["egreso_oportuno"]))
+        for fila in programas[str(prog)]["cohortes"]:
+            acum.setdefault(str(fila["anio"]), []).append((float(fila["n"]), fila["egreso_oportuno"]))
+
+    facultades: Dict[str, Any] = {}
+    for fac, g in d.groupby("facultad"):
+        propio = peso_egreso[str(fac)]
+        filas = cohortes(g, None)
+        for fila in filas:
+            fila["egreso_oportuno"] = _media_ponderada(propio.get(str(fila["anio"]), []))
+        dmax = max([dur for f, dur in duraciones.values() if f == str(fac)] or [0])
+        ventana_fac = en_ventana[en_ventana["facultad"] == fac]
+        agrupada = medidas(ventana_fac, None, dmax)
+        agrupada["egreso_oportuno"] = _media_ponderada(propio["agrupada"])
+        facultades[str(fac)] = {"cohortes": filas, "salida": anuales(g, ventana_fac, dmax), "agrupada": agrupada}
+    return {"version": 1, "anio_desde": anio_desde, "min_n": min_n, "ventana": list(ventana), "programas": programas, "facultades": facultades}

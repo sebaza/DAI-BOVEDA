@@ -9,7 +9,11 @@ export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_ani
 export const PALANCAS_CONTABLES: readonly TipoPalanca[] = ["arancel", "cobertura_gratuidad", "becas_propias"];
 export type UnidadPalanca = "absoluto" | "porcentaje" | "pp" | "personas";
 export interface Aplicacion { modo: "inmediata" | "desde" | "gradual"; desde?: number | null; hasta?: number | null }
-export interface Palanca { tipo: TipoPalanca; alcance: Alcance; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion }
+/** Valor histórico de la variable en cada carrera del alcance (D139): el mejor año, el peor año o el promedio de los últimos años; no incluye 2020–2021. */
+export type ReferenciaHistorica = "mejor" | "peor" | "reciente";
+export const REFERENCIAS_HISTORICAS: readonly ReferenciaHistorica[] = ["mejor", "peor", "reciente"];
+/** Con `referencia`, el servidor ignora `valor` (se envía 0). Solo retención de primer año y salida posterior la admiten. */
+export interface Palanca { tipo: TipoPalanca; alcance: Alcance; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica }
 export type Horizonte = 1 | 3 | 5 | 10 | 15;
 export interface Escenario {
   nombre: string;
@@ -191,10 +195,27 @@ export interface PalancaDescriptor {
   supuesto_efecto: boolean;
   /** Pasos de vacantes por carrera (solo `vacantes`). */
   pasos: Record<string, number[]> | null;
+  /** Cambios de vacantes que tiene al menos una carrera del alcance (se aplican a las que los tienen y se omiten en el resto); `null` si ninguna tiene tramos. */
+  pasos_alcance?: number[] | null;
   /** Carreras del alcance a las que llega la palanca (cada una recibe el valor completo). */
   carreras: number | null;
   /** Solo `matricula_nueva`: tope por carrera en personas (50 % de los ingresos base de la carrera con menos ingresos del alcance). */
   absoluto_maximo: number | null;
+  /** Tasa actual del alcance, en %: retención y egreso; en `salida_posterior`, la tasa de salida por semestre. `null` sin dato. */
+  base?: number | null;
+  /** Lo observado en la variable (D139); `null` si no aplica o el paquete no trae historia. */
+  historico?: HistoricoPalanca | null;
+}
+/** Franja observada de una variable, en su unidad (puntos o %): un valor por año y las referencias del alcance (promedio ponderado por ingresantes). */
+export interface HistoricoPalanca {
+  minimo: number;
+  maximo: number;
+  desde: number;
+  hasta: number;
+  anios: { anio: number; valor: number; pandemia: boolean }[];
+  poco_firme: boolean;
+  /** `null` en egreso oportuno (sin referencias). */
+  referencias: Record<ReferenciaHistorica, number> | null;
 }
 export interface PuntoHistorico {
   anio: number;
@@ -232,8 +253,10 @@ export interface EscenarioGuardado {
   version_motor: string;
   origen_id: string | null;
   /** Tramos D131 que usa el escenario guardado (copia fija); `null` si se guardó antes de conservarlos. */
-  vacantes_d131: Record<string, { delta: number; vacantes_sin_llenar: number }[]> | null;
+  vacantes_d131: Record<string, TramoD131Guardado[]> | null;
 }
+/** Tramo D131 de un escenario guardado: `n` y `anios` (la trayectoria de quienes entran por ese tramo, D138) faltan si se guardó antes de conservarla. */
+export interface TramoD131Guardado { delta: number; vacantes_sin_llenar: number; n?: number; anios?: { anio: number; siguen: number; egresados: number; salidas: number }[] }
 export interface Metricas { wape: number | null; mae: number | null; sesgo: number | null; cobertura_90: number | null }
 export interface SerieValidada {
   anios: number[];
@@ -317,14 +340,23 @@ export function formatoDiferencia(abs: number, pct: number | null): string {
 }
 
 // ---- Avisos ----
-export const AVISOS_CONOCIDOS = ["matricula_no_oficial", "titulacion_no_medible", "ensanchado_backtest", "extrapolado", "aviso_validacion", "supuesto_efecto", "vacantes_d131_vigente", "contable_sin_efecto_matricula"] as const;
+export const AVISOS_CONOCIDOS = ["matricula_no_oficial", "titulacion_no_medible", "ensanchado_backtest", "extrapolado", "aviso_validacion", "supuesto_efecto", "vacantes_d131_vigente", "vacantes_sin_trayectoria", "contable_sin_efecto_matricula"] as const;
 const PREFIJO_SATURADA = "saturada:";
-/** Avisos de ingresos que llevan el código de la carrera: `finanzas_sin_datos:<cod>` y `cobertura_recortada:<cod>`. */
-const PREFIJOS_CON_CARRERA: readonly (readonly [string, "finanzasSinDatos" | "coberturaRecortada"])[] = [["finanzas_sin_datos:", "finanzasSinDatos"], ["cobertura_recortada:", "coberturaRecortada"]];
+/** Avisos que llevan el código de la carrera: `finanzas_sin_datos:`, `cobertura_recortada:` y `vacantes_omitida:` (`<cod>`). */
+const PREFIJOS_CON_CARRERA: readonly (readonly [string, "finanzasSinDatos" | "coberturaRecortada" | "vacantesOmitida" | "referenciaSinHistoria"])[] = [["finanzas_sin_datos:", "finanzasSinDatos"], ["cobertura_recortada:", "coberturaRecortada"], ["vacantes_omitida:", "vacantesOmitida"], ["referencia_sin_historia:", "referenciaSinHistoria"]];
+const PREFIJO_FUERA_DE_LO_OBSERVADO = "fuera_de_lo_observado:";
+/** Años de la franja observada por variable, para nombrarlos en el aviso de un valor fuera de lo observado. */
+export type BandasObservadas = Readonly<Record<string, { desde: number; hasta: number }>>;
 
 /** Texto en español de un código de aviso; `saturada:<cod>` lleva el código de la carrera. */
-export function textoAviso(codigo: string): string {
+export function textoAviso(codigo: string, bandas?: BandasObservadas): string {
   const A = QUANTUM_TEXTOS.avisos;
+  if (codigo.startsWith(PREFIJO_FUERA_DE_LO_OBSERVADO)) {
+    const tipo = codigo.slice(PREFIJO_FUERA_DE_LO_OBSERVADO.length);
+    const variable = (QUANTUM_TEXTOS.palancas.nombres as Record<string, string>)[tipo] ?? tipo;
+    const b = bandas?.[tipo];
+    return (b ? A.fueraDeLoObservadoAnios.replace("{desde}", String(b.desde)).replace("{hasta}", String(b.hasta)) : A.fueraDeLoObservado).replace("{variable}", variable);
+  }
   if (codigo.startsWith(PREFIJO_SATURADA)) return A.saturada.replace("{cod}", codigo.slice(PREFIJO_SATURADA.length));
   for (const [prefijo, clave] of PREFIJOS_CON_CARRERA) if (codigo.startsWith(prefijo)) return A[clave].replace("{cod}", codigo.slice(prefijo.length));
   return (A as Record<string, string>)[codigo] ?? A.desconocido;

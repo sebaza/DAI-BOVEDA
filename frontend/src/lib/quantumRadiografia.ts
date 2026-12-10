@@ -1,22 +1,45 @@
-// Lógica pura de la «radiografía» de DAI Quantum: escalas, barras, etiquetas y diferencias de la cohorte (normalizada de 100 ingresos o a su tamaño real). Sin React ni DOM.
+// Lógica pura de la «radiografía» de DAI Quantum: escalas, barras, etiquetas y diferencias de la cohorte (como porcentaje de los ingresos base o a su tamaño real). Sin React ni DOM.
 import type { FilaRadiografia, FilaRadiografiaIngresos, RadiografiaIngresos, ResultadoRadiografia } from "./quantum";
-import { formatoCifra, formatoDiferencia } from "./quantum";
+import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones } from "./quantum";
 import { PALETA } from "./paleta";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.radiografia;
 
-// ---- Modo de cohorte: por cada 100 ingresos o ingresos reales ----
-/** «cada100»: cohorte normalizada de 100 ingresos; «reales»: la misma cohorte (los ingresos del año de referencia) a su tamaño proyectado. */
-export type ModoCohorte = "cada100" | "reales";
+// ---- Modo de cohorte: porcentaje de los ingresos base o ingresos reales ----
+/**
+ * «porcentaje»: cada cantidad de personas es un porcentaje de los ingresos base del año de referencia (la cohorte normalizada de 100 ingresos del servidor se lee 1 a 1: 49,7 es
+ * 49,7 %) y cada monto es un porcentaje del arancel facturado de la base (100 %); «reales»: la misma cohorte (los ingresos del año de referencia) a su tamaño proyectado, en M$.
+ */
+export type ModoCohorte = "porcentaje" | "reales";
 export const MODO_COHORTE_INICIAL: ModoCohorte = "reales";
 
-/** Personas: en «reales» sin decimales (miles con punto); en «cada100» el formato de siempre. */
-export const cifraPersonas = (n: number, modo: ModoCohorte): string => formatoCifra(modo === "reales" ? Math.round(n) : n);
+/** Personas: en «reales» sin decimales (miles con punto); en «porcentaje» un porcentaje de los ingresos base («49,7 %»). */
+export const cifraPersonas = (n: number, modo: ModoCohorte): string => (modo === "reales" ? formatoCifra(Math.round(n)) : `${formatoCifra(n)} %`);
 
-/** «cohorte normalizada de 100 ingresos» o «cohorte de 3.215 ingresos proyectados para 2031» (en minúscula, para frases). */
+/** Diferencia de personas con signo: «+5 (+3,1 %)» en «reales» y «+2,5 puntos» (puntos porcentuales) en «porcentaje». */
+export function diferenciaPersonas(base: number, escenario: number, modo: ModoCohorte): string {
+  const dif = escenario - base;
+  return modo === "reales" ? formatoDiferencia(Math.round(dif), base === 0 ? null : (dif / base) * 100) : `${formatoDiferencia(dif, null)} ${TX.pp}`;
+}
+
+/** Monto en el modo: «12,5 M$» en «reales»; «12,5 %» (del arancel facturado de la base) en «porcentaje». */
+export const cifraMonto = (n: number, modo: ModoCohorte): string => `${formatoCifra(n)} ${modo === "reales" ? "M$" : "%"}`;
+
+/** Una cifra de una tabla de montos: el número solo en «reales» (la unidad va en el título) y con «%» en «porcentaje». */
+export const cifraTabla = (n: number, modo: ModoCohorte): string => (modo === "reales" ? formatoCifra(n) : `${formatoCifra(n)} %`);
+
+/** Diferencia de dos montos con signo: «+1,5 M$ (+3,1 %)» en «reales»; «+1,5 puntos» en «porcentaje». */
+export function diferenciaMonto(base: number, escenario: number, modo: ModoCohorte): string {
+  return modo === "reales" ? formatoDiferenciaMillones(base, escenario) : `${formatoDiferencia(escenario - base, null)} ${TX.pp}`;
+}
+
+/** Marca de un eje: el número en «reales» y «50 %» en «porcentaje». */
+export const marcaEje = (valor: number, modo: ModoCohorte): string => cifraTabla(valor, modo);
+
+/** «cohorte expresada como porcentaje de los ingresos base del año de referencia» o «cohorte de 3.215 ingresos proyectados para 2031» (en minúscula, para frases). */
 export function descripcionCohorte(modo: ModoCohorte, tamano: number, anio: number): string {
-  return modo === "reales" ? TX.cohorte.reales.replace("{n}", cifraPersonas(tamano, "reales")).replace("{anio}", String(anio)) : TX.cohorte.cada100;
+  return modo === "reales" ? TX.cohorte.reales.replace("{n}", cifraPersonas(tamano, "reales")).replace("{anio}", String(anio)) : TX.cohorte.porcentaje;
 }
 
 const mult = (xs: readonly number[], k: number): number[] => xs.map((x) => x * k);
@@ -29,14 +52,15 @@ function escalarFilaIngresos(f: FilaRadiografiaIngresos, k: number): FilaRadiogr
   };
 }
 
-function escalarIngresos(r: RadiografiaIngresos, k: number): RadiografiaIngresos {
+function escalarIngresos(r: RadiografiaIngresos, k: number, relativo: boolean): RadiografiaIngresos {
   const t = r.totales;
+  const porSemestre = t.ingreso_por_semestre_matriculado;
   return {
     ...r, filas: r.filas.map((f) => escalarFilaIngresos(f, k)),
     totales: {
       ingreso_total: multTotal(t.ingreso_total, k), no_percibido_total: multTotal(t.no_percibido_total, k),
-      // M$ por semestre matriculado es un cociente (pesos ÷ personas): no cambia con el tamaño de la cohorte.
-      ingreso_por_semestre_matriculado: { ...t.ingreso_por_semestre_matriculado },
+      // M$ por semestre matriculado es un cociente (pesos ÷ personas): no cambia con el tamaño de la cohorte. En «porcentaje» se da relativo a la base (100 %).
+      ingreso_por_semestre_matriculado: relativo && porSemestre.base > 0 ? { base: 100, escenario: (porSemestre.escenario / porSemestre.base) * 100 } : { ...porSemestre },
       por_pagador: Object.fromEntries(Object.entries(t.por_pagador).map(([p, v]) => [p, multTotal(v, k)])),
     },
     avisos: [...r.avisos], pagadores_ingreso: [...r.pagadores_ingreso], pagadores_no_percibido: [...r.pagadores_no_percibido],
@@ -44,16 +68,21 @@ function escalarIngresos(r: RadiografiaIngresos, k: number): RadiografiaIngresos
 }
 
 /**
- * La radiografía a la escala del modo. «cada100»: la misma radiografía (copia). «reales»: todo lo que cuenta personas o pesos (cohortes, quienes siguen y su rango, salidas,
- * totales, quienes restan y los M$ del bloque de ingresos) se multiplica por `ingresos_reales_base / tamano_cohorte_base`; tasas, histórico en riesgo, avisos y cocientes
- * quedan igual. Sin cambio si la cohorte normalizada es 0 o el tamaño real no es un número válido. No modifica la entrada.
+ * La radiografía a la escala del modo. «reales»: todo lo que cuenta personas o pesos (cohortes, quienes siguen y su rango, salidas, totales, quienes restan y los M$ del bloque
+ * de ingresos) se multiplica por `ingresos_reales_base / tamano_cohorte_base`. «porcentaje»: las personas se multiplican por `100 / tamano_cohorte_base` (1 con la cohorte
+ * normalizada de 100) y los montos por `100 / arancel facturado de la base`, de modo que la base queda en 100 %. Tasas, histórico en riesgo, avisos y cocientes quedan igual.
+ * Sin cambio si la cohorte normalizada es 0 o el factor no es un número válido. No modifica la entrada.
  */
 export function escalarRadiografia(rad: ResultadoRadiografia, modo: ModoCohorte): ResultadoRadiografia {
-  const usable = rad.tamano_cohorte_base > 0 && Number.isFinite(rad.ingresos_reales_base) && rad.ingresos_reales_base >= 0;
-  const k = modo === "reales" && usable ? rad.ingresos_reales_base / rad.tamano_cohorte_base : 1;
+  const base = rad.tamano_cohorte_base;
+  const usable = base > 0 && (modo === "porcentaje" || (Number.isFinite(rad.ingresos_reales_base) && rad.ingresos_reales_base >= 0));
+  const k = !usable ? 1 : modo === "reales" ? rad.ingresos_reales_base / base : 100 / base;
   const t = rad.totales;
+  const facturado = rad.ingresos ? rad.ingresos.totales.ingreso_total.base + rad.ingresos.totales.no_percibido_total.base : 0;
+  const montoUsable = modo === "porcentaje" && usable && facturado > 0 && Number.isFinite(facturado);
+  const kMonto = modo === "porcentaje" ? (montoUsable ? 100 / facturado : 1) : k;
   return {
-    ...rad, tamano_cohorte_base: rad.tamano_cohorte_base * k, tamano_cohorte_escenario: rad.tamano_cohorte_escenario * k,
+    ...rad, tamano_cohorte_base: base * k, tamano_cohorte_escenario: rad.tamano_cohorte_escenario * k,
     restan_base: rad.restan_base * k, restan_escenario: rad.restan_escenario * k,
     desenlaces: [...rad.desenlaces], palancas_ingreso: [...rad.palancas_ingreso], avisos: [...rad.avisos],
     filas: rad.filas.map((f) => ({
@@ -65,7 +94,7 @@ export function escalarRadiografia(rad: ResultadoRadiografia, modo: ModoCohorte)
       egresan: multTotal(t.egresan, k), salen_ucn: multTotal(t.salen_ucn, k), cambian_programa: multTotal(t.cambian_programa, k),
       semestres_matriculados: multTotal(t.semestres_matriculados, k),
     },
-    ingresos: rad.ingresos ? escalarIngresos(rad.ingresos, k) : rad.ingresos,
+    ingresos: rad.ingresos ? escalarIngresos(rad.ingresos, kMonto, montoUsable) : rad.ingresos,
   };
 }
 
@@ -216,15 +245,15 @@ export const listaPalancas = (palancas: readonly string[]): string => (palancas.
 /** «35,2 %»: una tasa (0–1) en porcentaje, sin ceros decimales sobrantes. */
 export const porcentaje = (tasa: number): string => `${formatoCifra(tasa * 100)} %`;
 
-/** «Tasas reales de la versión de datos X; cohorte normalizada de 100 ingresos (o «de N ingresos proyectados para Y»); año de referencia Y». */
-export function textoPie(version: string, rad: Pick<ResultadoRadiografia, "anio_referencia"> & Partial<Pick<ResultadoRadiografia, "tamano_cohorte_base">>, modo: ModoCohorte = "cada100"): string {
+/** «Tasas reales de la versión de datos X; cohorte como porcentaje de los ingresos base (o «de N ingresos proyectados para Y»); año de referencia Y». */
+export function textoPie(version: string, rad: Pick<ResultadoRadiografia, "anio_referencia"> & Partial<Pick<ResultadoRadiografia, "tamano_cohorte_base">>, modo: ModoCohorte = "porcentaje"): string {
   const cohorte = descripcionCohorte(modo, rad.tamano_cohorte_base ?? 100, rad.anio_referencia);
   return TX.pie.replace("{version}", version).replace("{cohorte}", cohorte).replace("{anio}", String(rad.anio_referencia));
 }
 
 /** Texto que presenta la cohorte en la explicación de la radiografía del motor. */
 export function textoSub(rad: Pick<ResultadoRadiografia, "anio_referencia" | "tamano_cohorte_base">, modo: ModoCohorte): string {
-  return modo === "reales" ? TX.subReales.replace("{n}", cifraPersonas(rad.tamano_cohorte_base, "reales")).replace("{anio}", String(rad.anio_referencia)) : TX.sub;
+  return modo === "reales" ? TX.subReales.replace("{n}", cifraPersonas(rad.tamano_cohorte_base, "reales")).replace("{anio}", String(rad.anio_referencia)) : TX.subPorcentaje;
 }
 
 /** Textos de los avisos que trae la radiografía; los que no se conocen se omiten. */
@@ -234,7 +263,7 @@ export function textosAvisos(avisos: readonly string[]): string[] {
 }
 
 /** Texto alternativo corto del gráfico. */
-export function textoAria(rad: Pick<ResultadoRadiografia, "filas"> & Partial<Pick<ResultadoRadiografia, "tamano_cohorte_base" | "anio_referencia">>, modo: ModoCohorte = "cada100"): string {
+export function textoAria(rad: Pick<ResultadoRadiografia, "filas"> & Partial<Pick<ResultadoRadiografia, "tamano_cohorte_base" | "anio_referencia">>, modo: ModoCohorte = "porcentaje"): string {
   const cohorte = descripcionCohorte(modo, rad.tamano_cohorte_base ?? 100, rad.anio_referencia ?? 0);
   return TX.aria.replace("{cohorte}", cohorte.charAt(0).toUpperCase() + cohorte.slice(1)).replace("{j}", String(rad.filas.length));
 }
@@ -243,14 +272,18 @@ export function textoAria(rad: Pick<ResultadoRadiografia, "filas"> & Partial<Pic
 export interface TarjetaTotal { id: string; etiqueta: string; base: string; escenario: string; diferencia: string }
 const TOTALES = ["egresan", "salen_ucn", "cambian_programa", "semestres_matriculados"] as const;
 
-/** Las cuatro cifras de la cohorte: base → escenario y la diferencia con signo (y porcentaje si la base no es cero). */
-export function tarjetasTotales(rad: Pick<ResultadoRadiografia, "totales">, modo: ModoCohorte = "cada100"): TarjetaTotal[] {
+/** Las cuatro cifras de la cohorte: base → escenario y la diferencia con signo (y porcentaje si la base no es cero).
+ * En «porcentaje», los semestres matriculados van por ingreso base («9,3 por ingreso»): como porcentaje («934 %») no se leen. */
+export function tarjetasTotales(rad: Pick<ResultadoRadiografia, "totales">, modo: ModoCohorte = "porcentaje"): TarjetaTotal[] {
   return TOTALES.map((id) => {
     const { base, escenario } = rad.totales[id];
-    const dif = escenario - base;
+    if (id === "semestres_matriculados" && modo === "porcentaje") {
+      const porIngreso = (n: number): string => `${formatoCifra(n / 100)} ${TX.porIngreso}`;
+      return { id, etiqueta: TX.metricas[id], base: porIngreso(base), escenario: porIngreso(escenario), diferencia: `${formatoDiferencia((escenario - base) / 100, null)} ${TX.porIngreso}` };
+    }
     return {
       id, etiqueta: TX.metricas[id], base: cifraPersonas(base, modo), escenario: cifraPersonas(escenario, modo),
-      diferencia: formatoDiferencia(modo === "reales" ? Math.round(dif) : dif, base === 0 ? null : (dif / base) * 100),
+      diferencia: diferenciaPersonas(base, escenario, modo),
     };
   });
 }
@@ -262,7 +295,7 @@ const flechaTasa = (a: number, b: number): string => `${porcentaje(a)} ${TX.flec
 const nRiesgo = (f: FilaRadiografia): string => (f.n_riesgo === null ? "—" : f.pocos_casos ? `${formatoCifra(f.n_riesgo)} (${TX.pocosMarca})` : formatoCifra(f.n_riesgo));
 
 /** Personas de la cohorte por semestre: en riesgo en el histórico, quienes siguen (base → escenario), su rango y las salidas de cada desenlace. */
-export function tablaPersonas(rad: Pick<ResultadoRadiografia, "filas">, modo: ModoCohorte = "cada100"): TablaTexto {
+export function tablaPersonas(rad: Pick<ResultadoRadiografia, "filas">, modo: ModoCohorte = "porcentaje"): TablaTexto {
   const C = TX.columnas;
   return {
     columnas: [C.semestre, C.enRiesgo, C.siguen, C.rango, ...DESENLACES.map(etiquetaDesenlace), C.palancas],
@@ -286,9 +319,9 @@ export function tablaTasas(rad: Pick<ResultadoRadiografia, "filas">): TablaTexto
 }
 
 /** Frase de quienes quedan matriculados después del último semestre, o `null` si no queda nadie en ninguno de los dos casos. */
-export function textoCola(rad: Pick<ResultadoRadiografia, "restan_base" | "restan_escenario">, modo: ModoCohorte = "cada100"): string | null {
+export function textoCola(rad: Pick<ResultadoRadiografia, "restan_base" | "restan_escenario">, modo: ModoCohorte = "porcentaje"): string | null {
   if (rad.restan_base < 0.05 && rad.restan_escenario < 0.05) return null;
-  return TX.colas.replace("{base}", cifraPersonas(rad.restan_base, modo)).replace("{escenario}", cifraPersonas(rad.restan_escenario, modo));
+  return (modo === "reales" ? TX.colas : TX.colasPorcentaje).replace("{base}", cifraPersonas(rad.restan_base, modo)).replace("{escenario}", cifraPersonas(rad.restan_escenario, modo));
 }
 
 // ---- Línea compacta de cifras (en lugar de cuatro tarjetas) ----
@@ -308,7 +341,7 @@ export function lineaCifras(tarjetas: readonly { id: string; etiqueta: string; b
 }
 
 /** Los totales de la cohorte (los de la línea de cifras) en una tabla: medida, base, escenario y diferencia. */
-export function tablaTotales(rad: Pick<ResultadoRadiografia, "totales">, modo: ModoCohorte = "cada100"): TablaTexto {
+export function tablaTotales(rad: Pick<ResultadoRadiografia, "totales">, modo: ModoCohorte = "porcentaje"): TablaTexto {
   const C = TX.columnasTotales;
   return { columnas: [C.medida, C.base, C.escenario, C.diferencia], filas: tarjetasTotales(rad, modo).map((t) => [t.etiqueta, t.base, t.escenario, t.diferencia]) };
 }

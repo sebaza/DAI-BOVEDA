@@ -10,6 +10,7 @@ import numpy as np
 UCN = "Toda la UCN"
 CLAVE_META = "meta"
 CLAVE_BACKTEST = "backtest"
+CLAVE_HISTORIA = "historia"
 CLAVES_DE_PERSONA = frozenset({"persona_key", "episodio_id", "rut", "nombre_persona"})
 
 
@@ -50,9 +51,12 @@ def claves_de_persona(valor: Any) -> List[str]:
 
 
 def filas(doc: Mapping[str, Any]) -> List[Tuple[str, str, str, str]]:
-    """``(version_datos, cod_programa, facultad, contenido_json)``: ``meta`` and ``backtest`` first, then one row per program (sorted by code)."""
+    """``(version_datos, cod_programa, facultad, contenido_json)``: ``meta`` and ``backtest`` first, then the ``historia`` row when the document
+    has it (D139, yearly aggregate), then one row per program (sorted by code)."""
     version = str(doc["meta"]["version_datos"])
     out = [(version, CLAVE_META, UCN, a_json(doc["meta"])), (version, CLAVE_BACKTEST, UCN, a_json(doc["backtest"]))]
+    if doc.get("historia") is not None:
+        out.append((version, CLAVE_HISTORIA, UCN, a_json(doc["historia"])))
     for p in sorted(doc.get("programas", []), key=lambda p: str(p["cod_programa"])):
         out.append((version, str(p["cod_programa"]), str(p["facultad"]), a_json(p)))
     return out
@@ -88,3 +92,26 @@ def existe(conn, doc: Mapping[str, Any], mart_schema: str = "neural_mart") -> bo
     with conn.cursor() as cur:
         cur.execute(f"SELECT 1 FROM {mart_schema}.quantum_tasas WHERE version_datos = %s LIMIT 1", (str(doc["meta"]["version_datos"]),))
         return cur.fetchone() is not None
+
+
+def reemplazar_historia(conn, version_datos: str, historia: Mapping[str, Any], mart_schema: str = "neural_mart") -> Dict[str, int]:
+    """Adds or replaces ONLY the ``historia`` row (D139) of an EXISTING ``version_datos``, in one transaction, without touching its rates (the
+    table is INSERT-only for rates and programs; this row is an aggregate that can be recomputed). Idempotent: running it twice leaves one row.
+    ``ValueError`` for a version that is not in the table, a schema outside the allow-list or a document with person-level keys."""
+    from ..migrate import ALLOWED_SCHEMAS
+
+    if mart_schema not in ALLOWED_SCHEMAS:
+        raise ValueError(f"schema {mart_schema!r} is not one of {ALLOWED_SCHEMAS}")
+    prohibidas = sorted(set(claves_de_persona(historia)))
+    if prohibidas:
+        raise ValueError(f"the history holds person-level keys: {', '.join(prohibidas)}")
+    fila = (str(version_datos), CLAVE_HISTORIA, UCN, a_json(historia))
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT 1 FROM {mart_schema}.quantum_tasas WHERE version_datos = %s LIMIT 1", (str(version_datos),))
+            if cur.fetchone() is None:
+                raise ValueError(f"version_datos {version_datos!r} does not exist in {mart_schema}.quantum_tasas")
+            cur.executemany(
+                f"INSERT INTO {mart_schema}.quantum_tasas (version_datos, cod_programa, facultad, contenido) VALUES (%s, %s, %s, %s::jsonb) "
+                "ON CONFLICT (version_datos, cod_programa) DO UPDATE SET contenido = EXCLUDED.contenido, facultad = EXCLUDED.facultad", [fila])
+    return {"quantum_tasas_historia": 1}

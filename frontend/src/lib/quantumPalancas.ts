@@ -1,6 +1,6 @@
 // Lógica pura de las palancas de DAI Quantum: estado del formulario <-> Escenario del backend, alcance y errores 422. Sin React ni DOM.
-import type { Alcance, Aplicacion, CatalogoPrograma, Escenario, PalancaDescriptor, TipoAlcance, TipoPalanca, UnidadPalanca } from "./quantum";
-import { escenarioBase, formatoDiferencia } from "./quantum";
+import type { Alcance, Aplicacion, CatalogoPrograma, Escenario, HistoricoPalanca, PalancaDescriptor, ReferenciaHistorica, TipoAlcance, TipoPalanca, UnidadPalanca } from "./quantum";
+import { REFERENCIAS_HISTORICAS, escenarioBase, formatoCifra, formatoDiferencia, formatoPorcentaje } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "arancel", "cobertura_gratuidad", "becas_propias"];
@@ -15,7 +15,12 @@ export interface EstadoPalanca {
   modo: Aplicacion["modo"];
   desde: number | null;
   hasta: number | null;
+  /** Valor histórico en lugar del manual (D139): con él, `valor` no cuenta y se envía 0. */
+  referencia?: ReferenciaHistorica | null;
 }
+
+/** La variable cuenta como activa con un valor distinto de 0 o con una referencia histórica. */
+export const estaActiva = (e: Pick<EstadoPalanca, "valor" | "referencia">): boolean => !!e.referencia || valorNumerico(e.valor) !== 0;
 
 /** El alcance reúne más de una carrera: una palanca se aplica a cada carrera del grupo con el valor completo. */
 export const esGrupal = (alcance: Alcance): boolean => alcance.tipo !== "carreras" || alcance.valores.length > 1;
@@ -28,7 +33,7 @@ export function unidadInicial(d: PalancaDescriptor, grupal: boolean): UnidadPala
 export function estadosIniciales(descriptores: readonly PalancaDescriptor[], grupal = false): EstadoPalanca[] {
   return ORDEN_PALANCAS.flatMap((tipo) => {
     const d = descriptores.find((x) => x.tipo === tipo);
-    return d ? [{ tipo, valor: "0", unidad: unidadInicial(d, grupal), modo: "inmediata" as const, desde: null, hasta: null }] : [];
+    return d ? [{ tipo, valor: "0", unidad: unidadInicial(d, grupal), modo: "inmediata" as const, desde: null, hasta: null, referencia: null }] : [];
   });
 }
 
@@ -77,12 +82,10 @@ export function codigosDelAlcance(catalogo: readonly CatalogoPrograma[], alcance
   return catalogo.filter(incluye).map((p) => p.cod_programa);
 }
 
-/** Cambios de vacantes (distintos de 0) que tienen todas las carreras del alcance; `null` si no hay ninguno para elegir. */
-export function pasosComunes(pasos: Record<string, number[]> | null, codigos: readonly string[]): number[] | null {
-  if (!pasos || codigos.length === 0) return null;
-  const listas = codigos.map((c) => pasos[c] ?? []);
-  const comunes = listas[0].filter((p) => p !== 0 && listas.every((l) => l.includes(p))).sort((a, b) => a - b);
-  return comunes.length > 0 ? comunes : null;
+/** Cambios de vacantes (distintos de 0) que tiene al menos una carrera del alcance (`pasos_alcance` del servidor); `null` si no hay ninguno para elegir. */
+export function pasosDelAlcance(pasos: readonly number[] | null | undefined): number[] | null {
+  const lista = [...new Set(pasos ?? [])].filter((p) => p !== 0).sort((a, b) => a - b);
+  return lista.length > 0 ? lista : null;
 }
 
 function aplicacionDe(e: EstadoPalanca, anios: readonly number[]): Aplicacion {
@@ -111,8 +114,11 @@ export function construirEscenario(p: ParamsEscenario): Escenario {
     semilla: p.semilla ?? base.semilla,
     realizaciones: p.realizaciones ?? base.realizaciones,
     palancas: p.estados
-      .filter((e) => valorNumerico(e.valor) !== 0)
-      .map((e) => ({ tipo: e.tipo, alcance: { tipo: p.alcance.tipo, valores: [...p.alcance.valores] }, valor: valorNumerico(e.valor), unidad: e.unidad, aplicacion: aplicacionDe(e, p.aniosProyectados) })),
+      .filter(estaActiva)
+      .map((e) => ({
+        tipo: e.tipo, alcance: { tipo: p.alcance.tipo, valores: [...p.alcance.valores] }, valor: e.referencia ? 0 : valorNumerico(e.valor), unidad: e.unidad,
+        aplicacion: aplicacionDe(e, p.aniosProyectados), ...(e.referencia ? { referencia: e.referencia } : {}),
+      })),
   };
 }
 
@@ -123,7 +129,7 @@ const normalizado = (esc: Escenario, conNombre: boolean) => JSON.stringify({
   semilla: esc.semilla,
   realizaciones: esc.realizaciones,
   palancas: esc.palancas.map((p) => ({
-    tipo: p.tipo, alcance: { tipo: p.alcance.tipo, valores: [...p.alcance.valores].sort() }, valor: p.valor, unidad: p.unidad,
+    tipo: p.tipo, alcance: { tipo: p.alcance.tipo, valores: [...p.alcance.valores].sort() }, valor: p.valor, unidad: p.unidad, referencia: p.referencia ?? null,
     aplicacion: { modo: p.aplicacion.modo, desde: p.aplicacion.desde ?? null, hasta: p.aplicacion.hasta ?? null },
   })),
 });
@@ -143,7 +149,7 @@ export function desdeEscenario(esc: Escenario, descriptores: readonly PalancaDes
     const i = estados.findIndex((e) => e.tipo === p.tipo);
     if (i < 0 || puestas.has(p.tipo) || !mismoAlcance(p.alcance)) { exacto = false; continue; }
     puestas.add(p.tipo);
-    estados[i] = { ...estados[i], valor: String(p.valor), unidad: p.unidad, modo: p.aplicacion.modo, desde: p.aplicacion.desde ?? null, hasta: p.aplicacion.hasta ?? null };
+    estados[i] = { ...estados[i], valor: String(p.valor), unidad: p.unidad, modo: p.aplicacion.modo, desde: p.aplicacion.desde ?? null, hasta: p.aplicacion.hasta ?? null, referencia: p.referencia ?? null };
   }
   return { estados, exacto };
 }
@@ -176,7 +182,7 @@ export function valorDeslizador(texto: string, c: ConfigDeslizador): number {
   return Math.min(c.max, Math.max(c.min, valorNumerico(texto)));
 }
 
-/** «+3 %», «−1,5 pp», «0 personas»: el valor con signo y su unidad. */
+/** «+3 %», «−1,5 puntos», «0 personas»: el valor con signo y su unidad. */
 export function textoLectura(valor: number, unidad: UnidadPalanca): string {
   return `${formatoDiferencia(valor, null)} ${QUANTUM_TEXTOS.palancas.unidades[unidad]}`;
 }
@@ -195,4 +201,75 @@ export function indiceTramo(texto: string, tramos: readonly number[]): number {
 /** Texto del campo para el tramo de un índice (acotado al primero y al último). */
 export function valorDeTramo(indice: number, tramos: readonly number[]): string {
   return String(tramos[Math.min(tramos.length - 1, Math.max(0, Math.round(indice)))] ?? 0);
+}
+
+// ---- Referencias históricas y franja observada (D139) ----
+const TXP = QUANTUM_TEXTOS.palancas;
+
+/** Una variable con `referencias` admite elegir el mejor año, el peor o el promedio reciente en lugar de un valor manual. */
+export const admiteReferencia = (d: PalancaDescriptor): boolean => !!d.historico?.referencias;
+
+/** «Manual» y las tres referencias, en el orden del selector; `valor` vacío es Manual. */
+export function opcionesReferencia(): { valor: "" | ReferenciaHistorica; texto: string }[] {
+  return [{ valor: "", texto: TXP.referencia.manual }, ...REFERENCIAS_HISTORICAS.map((r) => ({ valor: r, texto: TXP.referencia.opciones[r] }))];
+}
+
+/** «Retención de primer año: mejor año de cada carrera». */
+export const textoReferenciaActiva = (tipo: TipoPalanca, referencia: ReferenciaHistorica): string =>
+  TXP.referencia.activa.replace("{nombre}", TXP.nombres[tipo]).replace("{referencia}", TXP.referencia.enLinea[referencia]);
+
+/** Retención y egreso suman puntos a la tasa; la salida posterior multiplica la tasa de salida por semestre. */
+const esSalida = (d: PalancaDescriptor): boolean => d.tipo === "salida_posterior";
+const unidadDe = (d: PalancaDescriptor): UnidadPalanca => (esSalida(d) ? "porcentaje" : "pp");
+
+/** Tasa del alcance con el valor aplicado, en %: retención y egreso entre 0 y 100; salida = base × (1 + valor/100), sin bajar de 0. `null` sin tasa base. */
+export function tasaResultante(d: PalancaDescriptor, valor: number): number | null {
+  if (d.base == null) return null;
+  return esSalida(d) ? Math.max(0, d.base * (1 + valor / 100)) : Math.min(100, Math.max(0, d.base + valor));
+}
+
+const tasaTexto = (d: PalancaDescriptor, v: number): string => (esSalida(d) ? formatoPorcentaje(v / 100) : `${formatoCifra(v)} %`);
+const sufijoTasa = (d: PalancaDescriptor): string => (esSalida(d) ? ` ${TXP.tasa.porSemestre}` : "");
+
+/** «UCN: 81 % → 86 %» o, con valor 0, «UCN: 81 %»; `null` si la variable no trae tasa base. */
+export function textoTasaResultante(d: PalancaDescriptor, valor: number, alcance: string): string | null {
+  const res = tasaResultante(d, valor);
+  if (res === null || d.base == null) return null;
+  const cuerpo = valor === 0 ? tasaTexto(d, d.base) : `${tasaTexto(d, d.base)} → ${tasaTexto(d, res)}`;
+  return `${alcance}: ${cuerpo}${sufijoTasa(d)}`;
+}
+
+/** «En el alcance, en promedio: +2,1 puntos (UCN: 81 % → 83,1 %)»; sin tasa base, sin el paréntesis; `null` si no hay referencias. */
+export function textoPromedioReferencia(d: PalancaDescriptor, referencia: ReferenciaHistorica, alcance: string): string | null {
+  const valor = d.historico?.referencias?.[referencia];
+  if (valor == null) return null;
+  const lectura = textoLectura(valor, unidadDe(d));
+  const tasa = textoTasaResultante(d, valor, alcance);
+  return TXP.referencia.promedio.replace("{valor}", lectura) + (tasa ? ` (${tasa})` : "");
+}
+
+/** La franja observada como fracciones (0 a 1) del recorrido del deslizador, recortada a su rango; `null` si cae fuera o no hay franja o deslizador. */
+export function bandaObservada(h: HistoricoPalanca | null | undefined, c: ConfigDeslizador | null): { izquierda: number; ancho: number } | null {
+  if (!h || !c) return null;
+  const lo = Math.max(h.minimo, c.min);
+  const hi = Math.min(h.maximo, c.max);
+  if (hi < lo) return null;
+  const recorrido = c.max - c.min;
+  return { izquierda: (lo - c.min) / recorrido, ancho: (hi - lo) / recorrido };
+}
+
+/** «Observado 2015–2025: de −4 a +3 puntos», con la advertencia cuando la franja es poco firme. */
+export function textoBandaObservada(h: HistoricoPalanca, unidad: UnidadPalanca): string {
+  const texto = TXP.banda.observado.replace("{desde}", String(h.desde)).replace("{hasta}", String(h.hasta))
+    .replace("{min}", formatoDiferencia(h.minimo, null)).replace("{max}", formatoDiferencia(h.maximo, null)).replace("{unidad}", TXP.unidades[unidad]);
+  return h.poco_firme ? texto + TXP.banda.pocoFirme : texto;
+}
+
+/** Cómo se llama el alcance en las lecturas: «UCN», la facultad o la carrera elegida, o «2 carreras» si son varias. */
+export function etiquetaAlcance(alcance: Alcance, catalogo: readonly CatalogoPrograma[]): string {
+  const v = alcance.valores;
+  if (alcance.tipo === "ucn" || v.length === 0) return TXP.alcanceNombre.ucn;
+  if (alcance.tipo === "carreras") return v.length === 1 ? (catalogo.find((p) => p.cod_programa === v[0])?.nombre ?? v[0]) : TXP.alcanceNombre.carreras.replace("{n}", String(v.length));
+  if (v.length === 1) return v[0];
+  return (alcance.tipo === "sede" ? TXP.alcanceNombre.sedes : TXP.alcanceNombre.facultades).replace("{n}", String(v.length));
 }
