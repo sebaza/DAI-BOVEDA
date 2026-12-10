@@ -3,5 +3,5 @@ import { getJson } from "./neural";
 import type { SimuladorVacantes } from "./simulador";
 
 export const simuladorApi = {
-  vacantes: (signal?: AbortSignal) => getJson<SimuladorVacantes>("/simulador/vacantes", signal),
+  vacantes: (signal?: AbortSignal) => getJson<SimuladorVacantes>("/simulador/vacantes", signal, "DAI Simulador"),
 };

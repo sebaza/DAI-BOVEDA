@@ -1,0 +1,12 @@
+-- Stage 2 of the staff / tuition / revenue simulator plan (docs/quantum/plan-docentes-finanzas.md): locate the Warehouse schema
+-- that normalizes organizational units (unidad organica <-> departamento <-> facultad <-> programa).
+-- Catalog only: no table rows are read. Run with tools/run_readonly_sql.py (read-only session).
+
+-- R01 | esquemas del warehouse: tablas y filas estimadas (catalogo)
+SELECT n.nspname AS esquema, count(*) AS tablas, sum(GREATEST(c.reltuples, 0))::bigint AS filas_estimadas FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f') AND n.nspname NOT LIKE 'pg\_%' AND n.nspname <> 'information_schema' GROUP BY 1 ORDER BY 1
+
+-- R02 | tablas cuyo nombre sugiere unidades, departamentos, facultades o estructura organica
+SELECT table_schema, table_name, table_type FROM information_schema.tables WHERE table_schema NOT LIKE 'pg\_%' AND table_schema <> 'information_schema' AND (table_name ILIKE '%unidad%' OR table_name ILIKE '%depto%' OR table_name ILIKE '%departament%' OR table_name ILIKE '%facultad%' OR table_name ILIKE '%organi%' OR table_name ILIKE '%estructura%' OR table_name ILIKE '%escuela%' OR table_name ILIKE '%centro_costo%' OR table_name ILIKE '%homolog%' OR table_name ILIKE '%equivalen%') ORDER BY 1, 2
+
+-- R03 | tablas con columnas de unidad, departamento o facultad (fuera de banner): columnas que coinciden y total de columnas
+SELECT table_schema, table_name, count(*) FILTER (WHERE column_name ILIKE '%unidad%' OR column_name ILIKE '%depto%' OR column_name ILIKE '%departament%' OR column_name ILIKE '%facultad%' OR column_name ILIKE '%organi%' OR column_name ILIKE '%escuela%' OR column_name ILIKE '%cod_banner%') AS coincidencias, count(*) AS n_columnas, string_agg(column_name, ',' ORDER BY ordinal_position) FILTER (WHERE column_name ILIKE '%unidad%' OR column_name ILIKE '%depto%' OR column_name ILIKE '%departament%' OR column_name ILIKE '%facultad%' OR column_name ILIKE '%organi%' OR column_name ILIKE '%escuela%' OR column_name ILIKE '%cod_banner%') AS columnas_unidad FROM information_schema.columns WHERE table_schema NOT LIKE 'pg\_%' AND table_schema NOT IN ('information_schema', 'banner') GROUP BY 1, 2 HAVING count(*) FILTER (WHERE column_name ILIKE '%unidad%' OR column_name ILIKE '%depto%' OR column_name ILIKE '%departament%' OR column_name ILIKE '%facultad%' OR column_name ILIKE '%organi%' OR column_name ILIKE '%escuela%' OR column_name ILIKE '%cod_banner%') >= 2 ORDER BY 3 DESC, 1, 2

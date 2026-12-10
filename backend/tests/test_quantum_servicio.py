@@ -49,6 +49,7 @@ def entorno(monkeypatch):
     escenarios.configure(repo)
     monkeypatch.setattr(datos, "version_vigente", lambda conn: "v1")
     monkeypatch.setattr(datos, "cargar", lambda conn, version: estado["paquete"])
+    monkeypatch.setattr(datos, "cargar_finanzas", lambda conn, motor: None)
     monkeypatch.setattr(validacion, "cargar_backtest", lambda version, paquete, *a, **k: estado["backtest"])
     monkeypatch.setattr(sim_repo, "simulador_vacantes", lambda conn: None)
     servicio.limpiar_caches()
@@ -231,3 +232,42 @@ def test_ucn_run_through_the_service_under_two_seconds(entorno):
     repetida = time.perf_counter() - inicio
     print(f"\nservicio.ejecutar UCN-like 61 programs, H=10, R=500: cold {frio:.3f} s, lever edit {edicion:.3f} s, repeated {repetida:.3f} s")
     assert frio < 2.0 and edicion < 2.0 and repetida < 0.2
+
+
+# ------------------------------------------------------------------------------------------------------ radiography (D135)
+def test_radiography_is_part_of_the_run_and_does_not_change_the_enrollment_numbers(entorno, monkeypatch):
+    """Same seed, same inputs: every served number but the new block is identical with and without it."""
+    e = esc(horizonte=5, realizaciones=60, semilla=3, valor=3.0)
+    con = servicio.ejecutar(e, None, USUARIO, object())
+    assert con.radiografia is not None and con.version_motor == "1.4.0"
+    assert con.radiografia.anio_referencia == con.anios[-1] == 2031
+    servicio.limpiar_caches()
+    monkeypatch.setattr(servicio.radiografia, "calcular", lambda *a, **k: None)
+    sin = servicio.ejecutar(e, None, USUARIO, object())
+    assert sin.radiografia is None
+    assert con.model_dump(exclude={"radiografia"}) == sin.model_dump(exclude={"radiografia"})
+
+
+def test_radiography_uses_the_run_draws_the_view_scope_and_is_cached_and_audited(entorno, monkeypatch):
+    estado, repo = entorno
+    e = esc(horizonte=3, realizaciones=40, semilla=5, valor=4.0, vista={"tipo": "facultad", "valores": ["F1"]})
+    r = servicio.ejecutar(e, None, USUARIO, object())
+    motor = estado["paquete"].motor
+    idx = np.array([i for i, f in enumerate(motor.facultad) if f == "F1"])
+    aj_e, _ = resolver(e, motor, {}, estado["paquete"].ingresos_base)
+    aj_b, _ = resolver(e.model_copy(update={"palancas": []}), motor, {}, estado["paquete"].ingresos_base)
+    de_nuevo = servicio.radiografia.calcular(motor, aj_b, aj_e, idx, e, sortear_tasas(motor, 40, 5))
+    assert r.radiografia == de_nuevo and r.radiografia.carreras == len(idx)
+    assert r.radiografia.duracion_nominal is None
+    again = servicio.ejecutar(e, None, USUARIO, object())
+    assert again.radiografia == r.radiografia and len(repo.auditoria) == 2
+
+
+def test_radiography_survives_a_cold_draws_cache(entorno):
+    """The parameter draws are cached for the engine run; a hit of the projection cache with evicted draws still gets the same band."""
+    e = esc(horizonte=3, realizaciones=30, semilla=8, valor=2.0)
+    primero = servicio.ejecutar(e, None, USUARIO, object())
+    servicio._TASAS.limpiar()
+    servicio._RESULTADOS.limpiar()
+    segundo = servicio.ejecutar(e, None, USUARIO, object())
+    assert segundo.radiografia == primero.radiografia

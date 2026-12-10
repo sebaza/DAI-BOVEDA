@@ -1,7 +1,6 @@
 """D114 selection of the T5 model with the rule-proximity group (D126), on the academic target.
 
-Same rule as the rest of the repository: VALID decides with the paired AP difference (bootstrap grouped by person, 1,000 resamples), TEST only
-confirms (a significant loss against the model it replaces, or against the previous family retrained on the new label, rejects it) and a
+Same rule as the rest of the repository: VALID decides with the paired AP difference (bootstrap grouped by person, 1,000 resamples), TEST is reported only after the choice and never vetoes it. A
 tie goes to the simpler model (logistic < CatBoost < network, then the smaller input group). The incumbent is the model kept by D125
 (``lr_agg``): a candidate is a winner only if its valid difference over the incumbent has an interval above zero; among the winners the best
 valid AP is taken and then moved to a simpler winner whenever ``best - simpler`` has no interval above zero.
@@ -39,10 +38,6 @@ def complejidad(nombre: str):
 
 def gana(delta: Optional[Dict[str, float]]) -> bool:
     return delta is not None and delta["lo"] > 0
-
-
-def perdida_significativa(delta: Optional[Dict[str, float]]) -> bool:
-    return delta is not None and delta["hi"] < 0
 
 
 def decidir(ap_valid: Dict[str, float], delta_valid: Callable[[str, str], Optional[Dict[str, float]]], incumbente: str = INCUMBENTE) -> Dict:
@@ -90,17 +85,14 @@ def evaluar(parts: Dict[str, pd.DataFrame], k: int, n_boot: int) -> Dict:
     ref = ANTERIOR[k]
     conf = {"vs_incumbente": {s: delta(elegido, INCUMBENTE, s) for s in ("valid", "test")} if elegido != INCUMBENTE else None,
             "vs_familia_anterior_reentrenada": {s: delta(elegido, ref, s) for s in ("valid", "test")} if elegido != ref else None}
-    rechaza = [n for n, v in (conf["vs_incumbente"] or {}).items() if n == "test" and perdida_significativa(v)] + \
-              [n for n, v in (conf["vs_familia_anterior_reentrenada"] or {}).items() if n == "test" and perdida_significativa(v)]
-    final = INCUMBENTE if rechaza else elegido
     mejor_clasico = max((c for c in disponibles if c.startswith(("lr_", "cb_"))), key=lambda c: ap_valid[c])
     mejor_red = max((c for c in disponibles if c.startswith("gru_")), key=lambda c: ap_valid[c])
     out = {"ap_valid": ap_valid, "incumbente": INCUMBENTE, "paso_valid": paso,
            "delta_valid_vs_incumbente": {c: delta(c, INCUMBENTE) for c in disponibles if c != INCUMBENTE},
            "delta_test_vs_incumbente": {c: delta(c, INCUMBENTE, "test") for c in disponibles if c != INCUMBENTE},
            "mejor_clasico_valid": mejor_clasico, "mejor_red_valid": mejor_red,
-           "red_menos_clasico_valid": delta(mejor_red, mejor_clasico), "confirmacion": conf, "rechazado_por_confirmacion": rechaza,
-           "conservado": final, "n": {s: int(len(parts[s])) for s in ("valid", "test")},
+           "red_menos_clasico_valid": delta(mejor_red, mejor_clasico), "confirmacion": conf, "selection_split": "valid",
+           "conservado": elegido, "n": {s: int(len(parts[s])) for s in ("valid", "test")},
            "eventos": {"valid": int(yv.sum()), "test": int(yt.sum())}}
     return out
 

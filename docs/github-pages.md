@@ -134,3 +134,62 @@ sobre las tablas, Neural muestra «Los datos de DAI Neural aún no están public
 - En el sitio, Neural carga y muestra «Datos publicados el …».
 - Prueba una combinación no publicada a propósito: debe mostrar «Esta combinación no está
   publicada en el sitio».
+
+## DAI Simulador en Pages
+
+DAI Simulador (Vacantes) se publica con el mismo acceso por clave (PIN), de solo lectura. DAI Quantum
+no se publica: necesita la API local (escenarios guardados, auditoría y ejecución).
+
+### Qué se publica
+
+- La respuesta **ya calculada** de `GET /simulador/vacantes` de la Bóveda local, guardada en el
+  warehouse en `percepcion.simulador_respuesta` (una fila: ruta `/simulador/vacantes`, consulta
+  vacía) y `percepcion.simulador_publicacion` (fecha y tamaño de la última publicación).
+- wh-api la lee con el mismo PIN (`GET /simulador/vacantes`, solo lectura). El exportador revisa las
+  claves (no los valores) y aborta si encuentra alguna de identidad.
+- Las tablas reciben los mismos permisos `SELECT` que `percepcion.percepcion_hecho_diario`.
+
+### Publicar los datos
+
+El exportador es `scripts/publicar_warehouse_simulador.py`. Los valores entre `<...>` son
+marcadores: no escribas credenciales reales en la documentación ni en el historial.
+
+```bash
+cd backend
+# 1) Prueba en seco: recolecta y revisa, no escribe nada
+.venv/Scripts/python.exe ../scripts/publicar_warehouse_simulador.py \
+  --origen "postgresql+psycopg://<usuario>:<clave>@localhost:<puerto>/<base_neural>?options=-csearch_path%3Dneural_mart,neural_core,neural_meta" \
+  --dry-run
+
+# 2) Publicación real
+.venv/Scripts/python.exe ../scripts/publicar_warehouse_simulador.py \
+  --origen "postgresql+psycopg://<usuario>:<clave>@localhost:<puerto>/<base_neural>?options=-csearch_path%3Dneural_mart,neural_core,neural_meta" \
+  --destino "postgresql+psycopg://<usuario>:<clave>@<host_warehouse>:<puerto>/<base_warehouse>"
+```
+
+- `--origen`: URL de la base local que tiene el mart `simulador_vacantes` (la misma de Neural). También
+  se puede dar con `SIMULADOR_DATABASE_URL` (o, si no existe, `NEURAL_DATABASE_URL`).
+- `--destino`: URL del warehouse. También se puede dar con `SIMULADOR_WH_DATABASE_URL`.
+- `--esquema`: esquema de destino (por defecto `percepcion`).
+- El script no imprime URLs ni credenciales. Rechaza origen y destino iguales.
+- La escritura es una sola transacción (DDL `backend/sql/011_simulador_publicacion_warehouse.sql`,
+  permisos, borrado e inserción): si algo falla, queda la publicación anterior.
+- Repite el comando después de cada corrida de `python -m evaluation.simulador_vacantes` (Redes).
+
+### Orden de despliegue (obligatorio)
+
+1. **Publicar los datos** (comando anterior).
+2. **Desplegar wh-api** con la ruta `/simulador/vacantes`: merge a `main` (Jenkins despliega `main`).
+3. **Subir el frontend** (push a Pages).
+
+Si el frontend queda en línea antes que wh-api, wh-api responde 403 a `/simulador/vacantes` y el
+simulador muestra «Tu cuenta no tiene acceso a DAI Simulador.». Datos antes que wh-api no causa problemas.
+
+### Verificación posterior
+
+- La salida del exportador muestra una cantidad de roles con permisos copiados distinta de cero.
+- El rol que usa wh-api puede hacer `SELECT` sobre `percepcion.simulador_respuesta` y
+  `percepcion.simulador_publicacion`.
+- `GET /simulador/vacantes` con un token del PIN (`Authorization: Bearer ...`) responde 200 con el
+  JSON de Vacantes (`disponible: true`).
+- En el sitio, DAI Simulador carga Vacantes sin mensaje de error.

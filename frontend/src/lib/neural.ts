@@ -63,7 +63,8 @@ function aceptacionRequerida(detail: unknown): AceptacionRequerida | null {
   return new AceptacionRequerida(typeof d.version === "string" ? d.version : "");
 }
 
-export async function errorDeRespuesta(res: Response): Promise<NeuralError> {
+/** `modulo` es el nombre que ven las personas en los mensajes (DAI Neural por defecto; DAI Simulador para el simulador y Quantum). */
+export async function errorDeRespuesta(res: Response, modulo = "DAI Neural"): Promise<NeuralError> {
   const detail = await leerDetalle(res);
   const detalle = detalleFijo(detail);
   // Modo Pages: un 401 es token vencido o revocado; se borra y reaparece la pantalla del PIN.
@@ -76,7 +77,7 @@ export async function errorDeRespuesta(res: Response): Promise<NeuralError> {
     case 401:
       return new NeuralError(401, "Tu sesión venció. Vuelve a ingresar.");
     case 403:
-      return aceptacionRequerida(detail) ?? new NeuralError(403, "Tu cuenta no tiene acceso a DAI Neural.");
+      return aceptacionRequerida(detail) ?? new NeuralError(403, `Tu cuenta no tiene acceso a ${modulo}.`);
     case 404:
       // Modo Pages: «Esta combinación no está publicada…» viene en el detalle del servidor.
       return new NeuralError(404, (MODO_PAGES ? detalle : null) ?? "No se encontró lo solicitado.");
@@ -85,15 +86,15 @@ export async function errorDeRespuesta(res: Response): Promise<NeuralError> {
     case 422:
       return new NeuralError(422, "La solicitud no es válida.");
     case 503:
-      return new NeuralError(503, detalle ?? "El módulo DAI Neural no está configurado o sus datos no están disponibles.");
+      return new NeuralError(503, detalle ?? `El módulo ${modulo} no está configurado o sus datos no están disponibles.`);
     default:
       return new NeuralError(res.status, "No se pudo completar la consulta. Intenta nuevamente.");
   }
 }
 
-export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(path: string, signal?: AbortSignal, modulo = "DAI Neural"): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, { headers: authHeaders(), cache: "no-store", signal, credentials: MODO_PAGES ? "omit" : undefined });
-  if (!res.ok) throw await errorDeRespuesta(res);
+  if (!res.ok) throw await errorDeRespuesta(res, modulo);
   return res.json() as Promise<T>;
 }
 

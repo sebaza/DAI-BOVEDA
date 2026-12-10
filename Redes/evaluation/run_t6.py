@@ -1,7 +1,7 @@
 """Benchmark runner for T6 ("matricula en postgrado UCN despues del egreso"), docs/12_benchmark_t6.md.
 
 ``python -m evaluation.run_t6`` reads ``neural_mart.snapshot_t6`` and:
-1. counts events by partition and by horizon and applies the viability gate (``rules_t6.viable``);
+1. counts events by partition and by horizon and gates candidate training on train/validation event counts;
 2. always writes the DESCRIPTIVE analysis: cumulative incidence (Kaplan-Meier) overall, by partition, by year of egreso, by sex,
    by academic strata, by programa and by facultad, with a bootstrap grouped by person; groups under 100 units or 10 events
    are suppressed;
@@ -122,8 +122,9 @@ def eventos_por_horizonte(snap: pd.DataFrame, taus=TAUS) -> Dict[int, Dict[str, 
 
 
 def viabilidad(eventos: Dict[str, int]) -> Dict:
-    return {"eventos": dict(eventos), "clasico": R6.viable(eventos, R6.MIN_EVENTOS_CLASICO),
-            "catboost": R6.viable(eventos, R6.MIN_EVENTOS_CATBOOST), "red": R6.viable(eventos, R6.MIN_EVENTOS_RED),
+    minimum = min(eventos.get("train", 0), eventos.get("valid", 0))
+    return {"eventos": dict(eventos), "clasico": minimum >= R6.MIN_EVENTOS_CLASICO,
+            "catboost": minimum >= R6.MIN_EVENTOS_CATBOOST, "red": minimum >= R6.MIN_EVENTOS_RED,
             "umbrales": {"clasico": R6.MIN_EVENTOS_CLASICO, "catboost": R6.MIN_EVENTOS_CATBOOST, "red": R6.MIN_EVENTOS_RED}}
 
 
@@ -221,6 +222,15 @@ def entrenar(parts: Dict[str, pd.DataFrame], log) -> Dict:
     return {"preds": preds, "info": info, "tiempos": tiempos}
 
 
+def select_from_validation(ap_valid: Dict, pairs: Dict) -> Dict:
+    """Freeze the winner using only validation AP and its paired difference versus baseline."""
+    mejor = max(ap_valid, key=lambda m: (ap_valid[m] if ap_valid[m] == ap_valid[m] else -1.0))
+    delta = pairs.get(f"{mejor}__vs__{BASE}", {}).get("ap")
+    conservado = decidir_conservado(mejor, delta)
+    return {"tau": TAU_PRINCIPAL, "ap_valid": ap_valid, "mejor_cox": mejor, "delta_ap_vs_baseline": delta,
+            "conservado": conservado, "selection_split": "valid"}
+
+
 def evaluar_modelos(parts: Dict[str, pd.DataFrame], res: Dict, n_boot: int, programas: pd.DataFrame, log) -> Dict:
     va, te = parts["valid"], parts["test"]
     out: Dict = {"horizontes": {}}
@@ -234,11 +244,8 @@ def evaluar_modelos(parts: Dict[str, pd.DataFrame], res: Dict, n_boot: int, prog
     j0 = TAUS.index(TAU_PRINCIPAL)
     el_v, y_v = R6.resultado_horizonte(va["tiempo"], va["evento"], va["seguimiento"], TAU_PRINCIPAL)
     ap_valid = {m: M.metricas(y_v[el_v], res["preds"][m]["valid"][el_v, j0])["ap"] for m in ("cox_perfil", "cox_agg")}
-    mejor = max(ap_valid, key=lambda m: (ap_valid[m] if ap_valid[m] == ap_valid[m] else -1.0))
-    delta = out["horizontes"]["test"][str(TAU_PRINCIPAL)]["pares"].get(f"{mejor}__vs__{BASE}", {}).get("ap")
-    conservado = decidir_conservado(mejor, delta)
-    out["seleccion"] = {"tau": TAU_PRINCIPAL, "ap_valid": ap_valid, "mejor_cox": mejor, "delta_ap_vs_baseline": delta,
-                        "conservado": conservado}
+    out["seleccion"] = select_from_validation(ap_valid, out["horizontes"]["valid"][str(TAU_PRINCIPAL)]["pares"])
+    conservado, mejor = out["seleccion"]["conservado"], out["seleccion"]["mejor_cox"]
     log(f"conservado: {conservado} (mejor Cox en valid: {mejor}, AP valid {ap_valid})")
     # calibration, groups and fairness at the main horizon
     el_t, y_t = R6.resultado_horizonte(te["tiempo"], te["evento"], te["seguimiento"], TAU_PRINCIPAL)

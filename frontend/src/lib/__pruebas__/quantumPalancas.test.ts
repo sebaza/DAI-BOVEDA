@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import type { CatalogoPrograma, PalancaDescriptor } from "../quantum";
 import {
   aniosProyectados, ajustarAnio, alcanceDe, alcanceDeLaPalanca, codigosDelAlcance, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo,
-  huellaCompleta, limitesValor, palancasDelError, pasosComunes, valorNumerico,
+  configDeslizador, huellaCompleta, indiceTramo, limitesValor, palancasDelError, pasosComunes, textoLectura, tramosVacantes, valorDeTramo, valorDeslizador, valorNumerico,
 } from "../quantumPalancas";
 
 const desc = (tipo: string, unidades: string[], extra: Partial<PalancaDescriptor> = {}): PalancaDescriptor => ({ tipo, unidades, minimo: null, maximo: null, supuesto_efecto: false, pasos: null, carreras: null, absoluto_maximo: null, ...extra });
@@ -16,6 +16,41 @@ const DESCRIPTORES = [
 const ANIOS = aniosProyectados(2026, 10);
 const UCN = alcanceDe("ucn", "");
 const prog = (cod: string, facultad: string, sede: string): CatalogoPrograma => ({ cod_programa: cod, nombre: cod, facultad, sede, duracion_nominal_sem: 10, fuente: null });
+
+describe("palancas contables", () => {
+  const CONTABLES = [desc("arancel", ["porcentaje"], { minimo: -30, maximo: 30 }), desc("cobertura_gratuidad", ["pp"], { minimo: -20, maximo: 20 }),
+    desc("becas_propias", ["porcentaje"], { minimo: -50, maximo: 50 })];
+  it("are absent from the form when the backend does not offer them (finanzas_disponible false)", () => {
+    assert.deepEqual(estadosIniciales(DESCRIPTORES).map((e) => e.tipo), ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"]);
+  });
+  it("are listed after the others, in a fixed order, when offered", () => {
+    const e = estadosIniciales([...CONTABLES.slice().reverse(), ...DESCRIPTORES]);
+    assert.deepEqual(e.slice(5).map((x) => x.tipo), ["arancel", "cobertura_gratuidad", "becas_propias"]);
+    assert.deepEqual(e.slice(5).map((x) => x.unidad), ["porcentaje", "pp", "porcentaje"]);
+  });
+  it("bound their fields by the range of the lever", () => {
+    assert.deepEqual(limitesValor(CONTABLES[0], "porcentaje"), { min: -30, max: 30 });
+    assert.deepEqual(limitesValor(CONTABLES[1], "pp"), { min: -20, max: 20 });
+    assert.deepEqual(limitesValor(CONTABLES[2], "porcentaje"), { min: -50, max: 50 });
+  });
+  it("serializes cobertura_gratuidad with unit pp and the other two in %", () => {
+    const estados = estadosIniciales([...DESCRIPTORES, ...CONTABLES]).map((e) => (e.tipo === "cobertura_gratuidad" ? { ...e, valor: "5" } : e.tipo === "arancel" ? { ...e, valor: "-10,5" } : e));
+    const esc = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados, aniosProyectados: ANIOS });
+    assert.deepEqual(esc.palancas.map((p) => [p.tipo, p.valor, p.unidad]), [["arancel", -10.5, "porcentaje"], ["cobertura_gratuidad", 5, "pp"]]);
+  });
+  it("reads them back from a saved scenario, or marks it as not editable when they are not offered", () => {
+    const estados = estadosIniciales([...DESCRIPTORES, ...CONTABLES]).map((e) => (e.tipo === "becas_propias" ? { ...e, valor: "20" } : e));
+    const esc = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados, aniosProyectados: ANIOS });
+    const con = desdeEscenario(esc, [...DESCRIPTORES, ...CONTABLES]);
+    assert.equal(con.exacto, true);
+    assert.equal(con.estados.find((e) => e.tipo === "becas_propias")?.valor, "20");
+    assert.equal(desdeEscenario(esc, DESCRIPTORES).exacto, false);
+  });
+  it("points a 422 at the lever the message names, and the missing-data error stays general", () => {
+    assert.deepEqual(palancasDelError("palancas", "El valor de «arancel» debe estar entre -30 y 30.", ["arancel", "becas_propias"]), ["arancel"]);
+    assert.deepEqual(palancasDelError("palancas", "No hay datos de ingresos cargados.", ["arancel"]), []);
+  });
+});
 
 describe("estado y escenario", () => {
   it("starts with the five levers at 0 in their first unit", () => {
@@ -137,5 +172,46 @@ describe("errores 422 junto a su palanca", () => {
   it("has no lever for other fields or unmatched messages (general message)", () => {
     assert.deepEqual(palancasDelError("realizaciones", "El número de realizaciones debe estar entre 1 y 1000.", activas), []);
     assert.deepEqual(palancasDelError("palancas", "El año «desde» debe estar entre 2027 y 2036.", activas), []);
+  });
+});
+
+describe("deslizadores", () => {
+  it("take the range and step from the same limits as the numeric field", () => {
+    assert.deepEqual(configDeslizador({ min: -30, max: 30 }, "porcentaje"), { min: -30, max: 30, paso: 1, cero: 0.5 });
+    assert.deepEqual(configDeslizador({ min: -10, max: 10 }, "pp"), { min: -10, max: 10, paso: 0.5, cero: 0.5 });
+    assert.deepEqual(configDeslizador({ min: -20, max: 60 }, "absoluto"), { min: -20, max: 60, paso: 1, cero: 0.25 });
+  });
+  it("have no slider without limits or with an empty range, and put the zero tick at an end when 0 is not inside", () => {
+    assert.equal(configDeslizador(null, "pp"), null);
+    assert.equal(configDeslizador({ min: 5, max: 5 }, "pp"), null);
+    assert.equal(configDeslizador({ min: 0, max: 40 }, "porcentaje")?.cero, 0);
+    assert.equal(configDeslizador({ min: -40, max: 0 }, "porcentaje")?.cero, 1);
+  });
+  it("show the field text clamped to the range, and 0 when it is not a number", () => {
+    const c = configDeslizador({ min: -10, max: 10 }, "pp")!;
+    assert.equal(valorDeslizador("3,5", c), 3.5);
+    assert.equal(valorDeslizador("40", c), 10);
+    assert.equal(valorDeslizador("-40", c), -10);
+    assert.equal(valorDeslizador("", c), 0);
+    assert.equal(valorDeslizador("abc", c), 0);
+  });
+  it("read the value with sign and unit", () => {
+    assert.equal(textoLectura(3, "porcentaje"), "+3 %");
+    assert.equal(textoLectura(-1.5, "pp"), "−1,5 pp");
+    assert.equal(textoLectura(0, "absoluto"), "0 personas");
+    assert.equal(textoLectura(20, "absoluto"), "+20 personas");
+  });
+  it("map the vacancy steps to a slider over their index, with 0 in its place", () => {
+    const t = tramosVacantes([10, -5, 5, -10, 0]);
+    assert.deepEqual(t, [-10, -5, 0, 5, 10]);
+    assert.deepEqual(tramosVacantes([5, 10]), [0, 5, 10]);
+    assert.equal(indiceTramo("5", t), 3);
+    assert.equal(indiceTramo("0", t), 2);
+    assert.equal(indiceTramo("7", t), 2);
+    assert.equal(indiceTramo("", t), 2);
+    assert.equal(valorDeTramo(0, t), "-10");
+    assert.equal(valorDeTramo(2, t), "0");
+    assert.equal(valorDeTramo(99, t), "10");
+    assert.equal(valorDeTramo(-3, t), "-10");
   });
 });

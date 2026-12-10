@@ -34,7 +34,7 @@ from typing import Callable, Dict, List, Literal, Optional, Sequence, Tuple, Uni
 
 import numpy as np
 
-VERSION_MOTOR = "1.2.0"
+VERSION_MOTOR = "1.4.0"
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 _EGRESO, _CAMBIO, _ELIMINACION, _DEJO, _SIGUE = range(5)
 _FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
@@ -76,6 +76,11 @@ class DatosMotor:
     rezago: np.ndarray  # (P, L)
     prop_titulo: np.ndarray  # (P,)
     corte: str
+    # Descriptive inputs of the radiography (never used by the engine): raw people at risk per slot (zero past the program's own ``j_max``; the
+    # last own slot holds the pooled tail), own ``j_max`` and the rate source (``"propia"`` / ``"facultad"``). ``None`` when not available.
+    n_riesgo: Optional[np.ndarray] = None  # (P, J)
+    j_max: Optional[np.ndarray] = None  # (P,) int
+    fuente: Optional[Tuple[str, ...]] = None
 
 
 @dataclass(frozen=True, eq=False)

@@ -20,15 +20,17 @@ import numpy as np
 
 from app.schemas import AuthUser
 from app.services.simulador import repository as lectura
-from app.services.simulador.quantum import datos, escenarios, validacion
+from app.services.simulador.quantum import datos, escenarios, radiografia, validacion
+from app.services.simulador.quantum import finanzas as modulo_finanzas
 from app.services.simulador.quantum.datos import CacheVersiones
 from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado, huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, semestres_del_horizonte, sortear_tasas
+from app.services.simulador.quantum.finanzas import AjustesFinanzas, Finanzas
 from app.services.simulador.quantum.palancas import (
-    _EFECTO, _UNIDADES, RANGOS, Alcance, ErrorPalanca, Escenario, _indices, _tramo, limite_absoluto, resolver, validar)
+    _EFECTO, _UNIDADES, CONTABLES, RANGOS, Alcance, ErrorPalanca, Escenario, _indices, _tramo, limite_absoluto, resolver, validar)
 from app.services.simulador.quantum.schemas import (
-    Banda, BaseQuantum, CatalogoPrograma, FilaCohorte, Flujo, Metricas, OrigenValidado, PalancaDescriptor, PuertaValidacion, PuntoHistorico,
-    PuntoOficial, ResultadoEjecucion, Serie, SerieValidada, Validacion)
+    Banda, BaseQuantum, CatalogoPrograma, FilaCohorte, FilaIngresoUnidad, Flujo, IngresoPagador, Metricas, OrigenValidado, PalancaDescriptor,
+    PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoEjecucion, ResultadoFinanzas, Serie, SerieValidada, Validacion)
 
 SERIES = ("matricula_activa", "ingresos", "traslados_entrantes", "egresos", "titulados", "cambio_programa", "eliminacion", "dejo_ucn")
 FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
@@ -49,6 +51,10 @@ SUPUESTO_VACANTES = "La curva de matrícula esperada por tramo de vacantes (D131
 SUPUESTO_SOLO_MONTE_CARLO = ("El rango de titulados, ingresos y traslados entrantes es solo el de la simulación (Monte Carlo): esas series no se "
                              "validaron con años pasados. Los rangos de matrícula, egresos y salidas se comparan con años pasados y se "
                              "ensanchan cuando la simulación resultó demasiado estrecha.")
+SUPUESTO_INGRESOS = ("El ingreso de cada año es la matrícula activa proyectada (primer semestre) por el monto anual facturado por estudiante de {anio}, "
+                     "repartido por quién paga. Es monto facturado, no recaudado, en pesos de {anio} sin ajuste por inflación. El rango de ingresos "
+                     "es solo el de la simulación (Monte Carlo): no se validó con años pasados.")
+SUPUESTO_CONTABLE = "Las palancas de arancel, cobertura de gratuidad y becas propias son reglas contables: no cambian la matrícula ni los flujos."
 SUPUESTO_EFECTO = ("El efecto de las palancas de retención, salida posterior y egreso oportuno es un supuesto del escenario: "
                    "no se midió una intervención equivalente.")
 
@@ -274,6 +280,17 @@ def _proyeccion(paquete: datos.Paquete, version: str, ajustes: Ajustes, esc: Esc
     return proy
 
 
+def _tasas_de_la_semilla(paquete: datos.Paquete, version: str, esc: Escenario) -> np.ndarray:
+    """The parameter draws the run of ``esc`` used (cached by ``_proyeccion``); drawn again, bitwise the same, when the cache no longer holds them."""
+    clave = (version, esc.realizaciones, esc.semilla)
+    tasas = _en_cache(_TASAS, clave, paquete.motor)
+    if tasas is None:
+        with _CANDADO:
+            tasas = sortear_tasas(paquete.motor, esc.realizaciones, esc.semilla)
+            _TASAS.poner(clave, ((paquete.motor,), tasas))
+    return tasas
+
+
 def _nunca() -> bool:
     return False
 
@@ -293,14 +310,16 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
     motor = paquete.motor
     vacantes = dict(vacantes_d131) if vacantes_d131 is not None else _vacantes(conn)
     ajustes, avisos_palancas = resolver(esc, motor, vacantes, paquete.ingresos_base)
+    fin = datos.cargar_finanzas(conn, motor)
+    modulo_finanzas.validar_finanzas(esc, motor, fin)
     d131 = huella_d131(_instantanea(esc, vacantes, motor))
-    firma = huella(esc, usada, d131)
+    firma = huella(esc, usada, d131, fin.version if fin is not None else None)
     bt = validacion.cargar_backtest(usada, paquete)
     clave = (firma, bool(d131_vigente))
-    resultado = _en_cache(_RESULTADOS, clave, paquete, bt)
+    resultado = _en_cache(_RESULTADOS, clave, paquete, bt, fin)
     if resultado is None:
-        resultado = _calcular(esc, usada, paquete, bt, vacantes, ajustes, avisos_palancas, d131, d131_vigente, cancelada)
-        _RESULTADOS.poner(clave, ((paquete, bt), resultado))
+        resultado = _calcular(esc, usada, paquete, bt, vacantes, ajustes, avisos_palancas, d131, d131_vigente, cancelada, fin)
+        _RESULTADOS.poner(clave, ((paquete, bt, fin), resultado))
     if cancelada():
         raise EjecucionCancelada()
     resultado = resultado.model_copy(update={"version_vigente": usada == vigente})
@@ -309,7 +328,8 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
 
 
 def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[str, Any], vacantes: Mapping[str, List[dict]], ajustes: Ajustes,
-              avisos_palancas: Sequence[str], d131: str, d131_vigente: bool, cancelada: Callable[[], bool]) -> ResultadoEjecucion:
+              avisos_palancas: Sequence[str], d131: str, d131_vigente: bool, cancelada: Callable[[], bool],
+              fin: Optional[Finanzas] = None) -> ResultadoEjecucion:
     motor = paquete.motor
     ajustes_base, _ = resolver(esc.model_copy(update={"palancas": []}), motor, dict(vacantes), paquete.ingresos_base)
     proy_b = _proyeccion(paquete, usada, ajustes_base, esc, cancelada)
@@ -340,6 +360,19 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
     if any(b.extrapolado for serie in (base, escenario) for n in SERIES for b in (getattr(serie, n) or [])):
         avisos.append("extrapolado")
     avisos += [a for a in avisos_palancas if a not in avisos]
+    finanzas = None
+    montos_b = montos_e = None
+    if fin is not None:
+        montos_b, montos_e, _ = _montos(esc, motor, fin)
+        finanzas, avisos_fin = _finanzas(esc, motor, paquete, fin, proy_b, proy_e, idx, anios)
+        avisos += [a for a in avisos_fin if a not in avisos]
+    codigos = {motor.programas[i] for i in idx}
+    radiografia_ = radiografia.calcular(
+        motor, ajustes_base, ajustes, idx, esc, _tasas_de_la_semilla(paquete, usada, esc),
+        saturadas={a.split(":", 1)[1] for a in avisos_palancas if a.startswith("saturada:")} & codigos,
+        montos_base=None if montos_b is None else montos_b[-1], montos_escenario=None if montos_e is None else montos_e[-1],
+        anio_montos=fin.anio_base if fin is not None else 2024,
+        programas_con_montos_ajenos=set() if fin is None else {a.split(":", 1)[1] for a in fin.avisos if a.startswith("finanzas_sin_datos:")})
     usa_vacantes = any(p.tipo == "vacantes" for p in esc.palancas)
     if d131_vigente and usa_vacantes:
         avisos.append("vacantes_d131_vigente")
@@ -348,13 +381,76 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         supuestos.append(SUPUESTO_VACANTES)
     if any(p.tipo in _EFECTO for p in esc.palancas):
         supuestos.append(SUPUESTO_EFECTO)
+    if fin is not None:
+        supuestos.append(SUPUESTO_INGRESOS.format(anio=fin.anio_base))
+        if modulo_finanzas.usa_finanzas(esc):
+            supuestos.append(SUPUESTO_CONTABLE)
 
     return ResultadoEjecucion(
         version_datos=usada, version_vigente=True, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
         horizonte_anios=esc.horizonte_anios, anios=anios, base=base, escenario=escenario, diferencia=_diferencia(agg_b, agg_e, medible),
         diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios),
         cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios, medible), rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible,
-        periodos_por_anio=[por_anio.get(a, []) for a in anios], avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt))
+        periodos_por_anio=[por_anio.get(a, []) for a in anios], avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt),
+        finanzas=finanzas, radiografia=radiografia_)
+
+
+def _de_alcance(avisos: Sequence[str], codigos: set) -> List[str]:
+    """Finance notices ``<code>:<program>`` of the programs of the view scope only."""
+    return [a for a in avisos if a.split(":", 1)[-1] in codigos]
+
+
+def _montos(esc: Escenario, motor, fin: Finanzas) -> Tuple[np.ndarray, np.ndarray, List[str]]:
+    """Annual amount per student by payer ``(A, P, K)`` of the base (neutral accounting levers) and of the scenario, and the scenario's notices."""
+    aj = modulo_finanzas.resolver_finanzas(esc, motor)
+    montos_b, _ = modulo_finanzas.montos_por_estudiante(fin, AjustesFinanzas.neutro(*aj.arancel_pct.shape))
+    montos_e, avisos_e = modulo_finanzas.montos_por_estudiante(fin, aj)
+    return montos_b, montos_e, avisos_e
+
+
+def _finanzas(esc: Escenario, motor, paquete: datos.Paquete, fin: Finanzas, proy_b, proy_e, idx: np.ndarray,
+              anios: Sequence[int]) -> Tuple[ResultadoFinanzas, List[str]]:
+    """Revenue of base and scenario over the view scope: the stock of every realization times the amount per student of each payer. The accounting
+    levers change the amounts, never the stock (``proy_e`` already is the stock of the scenario). Bands come from the per-realization totals."""
+    idx = np.unique(np.asarray(idx, dtype=np.int64))
+    montos_b, montos_e, avisos_e = _montos(esc, motor, fin)
+    k = fin.n_ingreso
+    mat_b, mat_e = proy_b.matricula_activa[..., idx], proy_e.matricula_activa[..., idx]
+    total_b = (mat_b * montos_b[:, idx, :k].sum(-1)[None]).sum(-1)  # (R+1, A)
+    total_e = (mat_e * montos_e[:, idx, :k].sum(-1)[None]).sum(-1)
+    esp_b = modulo_finanzas.ingresos(mat_b[:1], montos_b[:, idx])[0]  # (A, |idx|, K): expectation row only
+    esp_e = modulo_finanzas.ingresos(mat_e[:1], montos_e[:, idx])[0]
+
+    por_pagador = [IngresoPagador(pagador=pg, etiqueta=modulo_finanzas.ETIQUETAS[pg], tipo="ingreso" if i < k else "no_percibido",
+                                  base=[float(v) for v in esp_b[:, :, i].sum(-1)], escenario=[float(v) for v in esp_e[:, :, i].sum(-1)])
+                   for i, pg in enumerate(fin.pagadores)]
+    nombres = {c["cod_programa"]: c.get("nombre") for c in paquete.catalogo}
+    carreras = [FilaIngresoUnidad(tipo="carrera", codigo=motor.programas[i], nombre=str(nombres.get(motor.programas[i]) or motor.programas[i]),
+                                  facultad=motor.facultad[i], base=float(esp_b[-1, pos, :k].sum()), escenario=float(esp_e[-1, pos, :k].sum()))
+                for pos, i in enumerate(idx)]
+    facultades = []
+    for fac in sorted({c.facultad for c in carreras}):
+        propias = [c for c in carreras if c.facultad == fac]
+        facultades.append(FilaIngresoUnidad(tipo="facultad", codigo=fac, nombre=fac, facultad=fac, base=sum(c.base for c in propias),
+                                            escenario=sum(c.escenario for c in propias)))
+    alumnos = np.zeros(len(motor.programas)) if fin.n is None else np.asarray(fin.n, dtype=float)
+    conciliacion = {"total_fuente_anio_base": float(sum(float(fin.totales_fuente.get(pg) or 0.0) for pg in fin.pagadores[:k])),
+                    "total_reconstruido_anio_base": float((alumnos[:, None] * montos_b[0, :, :k]).sum())}
+    codigos = {motor.programas[i] for i in idx}
+    # Only programs with projected students (expectation, base, any year) count as "in force": a closed program has no revenue, so the faculty/UCN
+    # fallback changes nothing for it and flagging it would only add noise.
+    vigentes = {motor.programas[i] for pos, i in enumerate(idx) if float(mat_b[0, :, pos].max()) > 0.0}
+    sin_datos = {a.split(":", 1)[1] for a in fin.avisos if a.startswith("finanzas_sin_datos:")} & vigentes
+    total_ultimo = sum(c.base for c in carreras)
+    peso_ajenos = sum(c.base for c in carreras if c.codigo in sin_datos) / total_ultimo if sin_datos and total_ultimo > 0 else None
+    avisos_alcance = [a for a in list(fin.avisos) + avisos_e if not a.startswith("finanzas_sin_datos:") or a.split(":", 1)[1] in vigentes]
+    resultado = ResultadoFinanzas(
+        version_finanzas=fin.version, anio_base=fin.anio_base, nota=f"Monto facturado, no recaudado. Pesos de {fin.anio_base} sin ajuste por inflación.",
+        ingreso_base=_bandas(total_b), ingreso_escenario=_bandas(total_e), ingreso_diferencia=_bandas(total_e - total_b),
+        no_percibido_base=[float(v) for v in esp_b[:, :, k:].sum((1, 2))], no_percibido_escenario=[float(v) for v in esp_e[:, :, k:].sum((1, 2))],
+        por_pagador=por_pagador, unidades=facultades + sorted(carreras, key=lambda c: (c.facultad, c.codigo)), conciliacion=conciliacion,
+        peso_montos_ajenos=peso_ajenos)
+    return resultado, _de_alcance(avisos_alcance, codigos)
 
 
 # ------------------------------------------------------------------------------------------------------ saved scenarios
@@ -370,6 +466,7 @@ def guardar(esc: Escenario, usuario: AuthUser, conn) -> EscenarioGuardado:
     version, _, paquete = _cargar(conn, None)
     vivas = _vacantes(conn)
     validar(esc, paquete.motor, vivas, paquete.ingresos_base)
+    modulo_finanzas.validar_finanzas(esc, paquete.motor, datos.cargar_finanzas(conn, paquete.motor))
     return escenarios.get_repository().crear(esc, usuario.email, version, VERSION_MOTOR, vacantes_d131=_instantanea(esc, vivas, paquete.motor))
 
 
@@ -381,6 +478,7 @@ def actualizar(id: UUID, esc: Escenario, usuario: AuthUser, conn) -> EscenarioGu
     motor = paquete.motor
     vacantes = _mezcla(_como_vacantes(g.vacantes_d131), _vacantes(conn))
     validar(esc, motor, vacantes, paquete.ingresos_base)
+    modulo_finanzas.validar_finanzas(esc, motor, datos.cargar_finanzas(conn, motor))
     return escenarios.get_repository().actualizar(id, esc, usuario.email, usuario.is_admin, vacantes_d131=_instantanea(esc, vacantes, motor))
 
 
@@ -438,6 +536,15 @@ def exportar_csv(g: EscenarioGuardado, r: ResultadoEjecucion, hoy: Optional[date
             # the stock is measured at AAAA10; a flow covers the projected semesters of its year (half a year only for the cut year)
             periodos = f"{anio}10" if n == "matricula_activa" else "+".join(r.periodos_por_anio[i])
             w.writerow([anio, n, b[i].esperado, b[i].p5, b[i].p95, e[i].esperado, e[i].p5, e[i].p95, d[i].esperado, r.rangos.get(n, ""), periodos])
+    f = r.finanzas
+    if f is not None:  # revenue: billed, in pesos of ``anio_base``, stock at AAAA10 times the annual amount per student
+        for i, anio in enumerate(r.anios):
+            b, e, d = f.ingreso_base[i], f.ingreso_escenario[i], f.ingreso_diferencia[i]
+            w.writerow([anio, "ingreso_arancel", b.esperado, b.p5, b.p95, e.esperado, e.p5, e.p95, d.esperado, f.rango, f"{anio}10"])
+        for pg in f.por_pagador:
+            for i, anio in enumerate(r.anios):
+                w.writerow([anio, f"{'ingreso' if pg.tipo == 'ingreso' else 'no_percibido'}_{pg.pagador}", pg.base[i], "", "", pg.escenario[i], "", "",
+                            pg.escenario[i] - pg.base[i], f.rango, f"{anio}10"])
     return salida.getvalue()
 
 
@@ -458,6 +565,7 @@ def _agregado_anual(series: Mapping[str, Sequence[Mapping[str, Any]]], cods: Seq
 def base(conn, tipo: str, valor: str) -> BaseQuantum:
     """Catalogue, levers, history and official figures of the data version in force, for the scope ``tipo`` / ``valor`` (comma-separated)."""
     version, _, p = _cargar(conn, None)
+    fin = datos.cargar_finanzas(conn, p.motor)
     alcance = Alcance(tipo=tipo, valores=[v.strip() for v in valor.split(",") if v.strip()])  # type: ignore[arg-type]
     idx = _indices(alcance, p.motor, "alcance")
     cods = [p.motor.programas[i] for i in idx]
@@ -468,7 +576,8 @@ def base(conn, tipo: str, valor: str) -> BaseQuantum:
     palancas = [PalancaDescriptor(tipo=t, unidades=list(u), minimo=RANGOS.get(t, (None, None))[0], maximo=RANGOS.get(t, (None, None))[1],
                                   supuesto_efecto=t in _EFECTO, pasos=pasos if t == "vacantes" else None,
                                   carreras=con_ingresos if t == "matricula_nueva" else len(idx),
-                                  absoluto_maximo=tope if t == "matricula_nueva" else None) for t, u in _UNIDADES.items()]
+                                  absoluto_maximo=tope if t == "matricula_nueva" else None)
+               for t, u in _UNIDADES.items() if fin is not None or t not in CONTABLES]
     historico = [PuntoHistorico(**f) for f in _agregado_anual(p.serie, cods, p.historico_desde, list(PuntoHistorico.model_fields)[1:])]
     oficial = []
     for a in sorted({int(f["anio"]) for c in cods for f in p.oficial.get(c) or [] if int(f["anio"]) >= p.historico_desde}):
@@ -479,7 +588,7 @@ def base(conn, tipo: str, valor: str) -> BaseQuantum:
     interrupcion = float(np.average([p.interrupcion[c] for c in con_dato], weights=[pesos[c] for c in con_dato])) if con_dato else None
     catalogo = [CatalogoPrograma(**{k: f.get(k) for k in CatalogoPrograma.model_fields}) for f in p.catalogo]
     return BaseQuantum(version_datos=version, catalogo=catalogo, palancas=palancas, historico=historico, oficial=oficial,
-                       interrupcion_pct=interrupcion, horizontes=list(HORIZONTES))
+                       interrupcion_pct=interrupcion, horizontes=list(HORIZONTES), finanzas_disponible=fin is not None)
 
 
 def _metricas(m: Optional[Mapping[str, Any]]) -> Optional[Metricas]:

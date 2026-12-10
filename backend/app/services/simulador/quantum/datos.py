@@ -14,6 +14,8 @@ from typing import Any, Callable, Dict, List, Mapping, Sequence, TypeVar
 import numpy as np
 from sqlalchemy import text
 
+from app.services.simulador.quantum import finanzas as modulo_finanzas
+from app.services.simulador.quantum.finanzas import Finanzas
 from app.services.simulador.quantum.motor import DatosMotor
 
 META = "meta"
@@ -128,11 +130,16 @@ def armar_motor(programas: Sequence[Mapping[str, Any]], corte: str) -> DatosMoto
     for i, x in enumerate(lag):
         rezago[i, : len(x)] = x
     prop = np.array([float((e.get("titulacion") or {}).get("proporcion_enlazada") or 0.0) for e in entradas])
+    n_riesgo = np.zeros((p, j))
+    for i, e in enumerate(entradas):
+        riesgo = np.asarray(e["tasas"].get("n_riesgo") or [], dtype=float).reshape(-1)[: j_max[i]]
+        n_riesgo[i, : len(riesgo)] = riesgo
     return DatosMotor(
         programas=codigos, facultad=tuple(str(e.get("facultad") or "") for e in entradas),
         sede=tuple(str(e.get("sede") or "") for e in entradas),
         duracion_nominal=np.array([float(e.get("duracion_nominal_sem") or 0.0) for e in entradas]),
-        alfa=alfa, stock=stock, destinos=destinos, rezago=rezago, prop_titulo=np.clip(prop, 0.0, 1.0), corte=str(corte))
+        alfa=alfa, stock=stock, destinos=destinos, rezago=rezago, prop_titulo=np.clip(prop, 0.0, 1.0), corte=str(corte),
+        n_riesgo=n_riesgo, j_max=np.array(j_max, dtype=np.int64), fuente=tuple(str(e["tasas"].get("fuente") or "propia") for e in entradas))
 
 
 # ------------------------------------------------------------------------------------------------------ SQL
@@ -191,3 +198,38 @@ def cargar(conn, version: str) -> Paquete:
 
 
 cargar.cache_clear = _CACHE.limpiar  # type: ignore[attr-defined]
+
+
+# ------------------------------------------------------------------------------------------------------ revenue layer
+_CACHE_FINANZAS = CacheVersiones(2)
+
+
+def version_finanzas(conn) -> str | None:
+    """``version_datos`` of the latest ``meta`` row of ``quantum_finanzas`` (migration 043), or ``None`` when the table does not exist (checked
+    with ``to_regclass``, so the transaction is never left aborted) or holds no version."""
+    if not conn.execute(text("SELECT to_regclass('quantum_finanzas') IS NOT NULL")).scalar():
+        return None
+    filas = conn.execute(text("SELECT version_datos FROM quantum_finanzas WHERE cod_programa = :meta ORDER BY creado DESC, version_datos DESC LIMIT 1"),
+                         {"meta": META}).mappings().all()
+    return str(filas[0]["version_datos"]) if filas else None
+
+
+def cargar_finanzas(conn, motor: DatosMotor) -> Finanzas | None:
+    """The latest finance version aligned to the programs of ``motor`` (cached per version and program list), or ``None`` without finance data."""
+    version = version_finanzas(conn)
+    if version is None:
+        return None
+
+    def leer() -> Finanzas | None:
+        filas = conn.execute(text("SELECT cod_programa, facultad, contenido FROM quantum_finanzas WHERE version_datos = :v ORDER BY cod_programa"),
+                             {"v": version}).mappings().all()
+        meta = next((_json(f["contenido"]) for f in filas if f["cod_programa"] == META), None)
+        if not isinstance(meta, dict):
+            return None
+        docs = [_json(f["contenido"]) for f in filas if f["cod_programa"] != META]
+        return modulo_finanzas.alinear([d for d in docs if isinstance(d, dict)], meta, motor)
+
+    return _CACHE_FINANZAS.obtener((version, tuple(motor.programas), tuple(motor.facultad)), leer)
+
+
+cargar_finanzas.cache_clear = _CACHE_FINANZAS.limpiar  # type: ignore[attr-defined]

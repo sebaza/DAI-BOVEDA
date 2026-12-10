@@ -48,18 +48,22 @@ export function QuantumEscenarios(p: PropsEscenarios) {
   const hayGuardado = p.seleccionId !== "";
   const puedeGuardar = !p.ocupado && p.nombre.trim() !== "" && (!hayGuardado || p.sucio);
   const puedeUsarGuardado = !p.ocupado && hayGuardado && !p.sucio;
-  const ayuda = p.nombre.trim() === "" ? TX.guardarSinNombre : !hayGuardado ? TX.sinGuardar : p.sucio ? `${TX.cambiosSinGuardar} ${TX.sinGuardar}` : "";
+  // La ayuda ya no ocupa una línea: va como `title` (al pasar el cursor) y como descripción accesible de los botones que están deshabilitados.
+  const ayudaGuardar = p.nombre.trim() === "" ? TX.guardarSinNombre : "";
+  const ayudaUsar = p.ocupado ? "" : !hayGuardado ? TX.sinGuardar : p.sucio ? `${TX.cambiosSinGuardar} ${TX.sinGuardar}` : "";
+  const ayudaDuplicar = puedeUsarGuardado ? undefined : ayudaUsar || undefined;
+  const ayudaGuardarVisible = puedeGuardar ? undefined : ayudaGuardar || undefined;
   return (
-    <section className={`${CARD} space-y-3`} aria-label={TX.etiqueta}>
-      <div className="flex flex-wrap items-end gap-3">
+    <section className={`${CARD} !p-2.5 sm:!p-3`} aria-label={TX.etiqueta}>
+      <div className="flex flex-wrap items-end gap-x-2 gap-y-2">
         <div>
           <label htmlFor={`${id}-tipo`} className={ETIQUETA_CAMPO}>{TX.alcance}</label>
-          <select id={`${id}-tipo`} className={SELECT} value={p.alcance.tipo} onChange={(e) => p.onAlcance({ tipo: e.target.value as TipoAlcance, valor: "" })}>
+          <select id={`${id}-tipo`} className={`${SELECT} w-28`} value={p.alcance.tipo} onChange={(e) => p.onAlcance({ tipo: e.target.value as TipoAlcance, valor: "" })}>
             {TIPOS.map((t) => <option key={t} value={t}>{TX.tipos[t]}</option>)}
           </select>
         </div>
         {p.alcance.tipo === "ucn" ? null : (
-          <div className="min-w-48 max-w-xs flex-1">
+          <div className="min-w-40 max-w-xs flex-1">
             <label htmlFor={`${id}-valor`} className={ETIQUETA_CAMPO}>{TX.tipos[p.alcance.tipo]}</label>
             <select id={`${id}-valor`} className={SELECT} value={p.alcance.valor} onChange={(e) => p.onAlcance({ tipo: p.alcance.tipo, valor: e.target.value })}>
               <option value="">{TX.elegir}</option>
@@ -69,33 +73,38 @@ export function QuantumEscenarios(p: PropsEscenarios) {
         )}
         <div>
           <label htmlFor={`${id}-hor`} className={ETIQUETA_CAMPO}>{TX.horizonte}</label>
-          <select id={`${id}-hor`} className={SELECT} value={p.horizonte} onChange={(e) => p.onHorizonte(Number(e.target.value))}>
+          <select id={`${id}-hor`} className={`${SELECT} w-24`} value={p.horizonte} onChange={(e) => p.onHorizonte(Number(e.target.value))}>
             {p.horizontes.map((h) => <option key={h} value={h}>{h === 1 ? TX.unAnio : TX.anios.replace("{n}", String(h))}</option>)}
           </select>
         </div>
-        <div className="min-w-48 max-w-xs flex-1">
+        <div className="min-w-40 max-w-[16rem] flex-1">
           <label htmlFor={`${id}-esc`} className={ETIQUETA_CAMPO}>{TX.escenario}</label>
           <select id={`${id}-esc`} className={SELECT} value={p.seleccionId} onChange={(e) => p.onSeleccion(e.target.value)}>
             <option value="">{TX.enEdicion}</option>
             {p.guardados.map((g) => <option key={g.id} value={g.id}>{g.nombre}</option>)}
           </select>
         </div>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-48 max-w-sm flex-1">
+        <div className="min-w-36 max-w-[14rem] flex-1">
           <label htmlFor={`${id}-nombre`} className={ETIQUETA_CAMPO}>{TX.nombre}</label>
           <input id={`${id}-nombre`} className={INPUT} type="text" maxLength={120} value={p.nombre} onChange={(e) => p.onNombre(e.target.value)} />
         </div>
-        <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeGuardar} onClick={p.onGuardar} aria-describedby={`${id}-ayuda`}>{TX.guardar}</button>
-        <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeUsarGuardado} onClick={p.onDuplicar}>{TX.duplicar}</button>
+        <span title={ayudaGuardarVisible} className="inline-flex">
+          <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeGuardar} onClick={p.onGuardar} aria-describedby={ayudaGuardarVisible ? `${id}-ayuda-g` : undefined}>{TX.guardar}</button>
+        </span>
+        {ayudaGuardarVisible ? <span id={`${id}-ayuda-g`} className="sr-only">{ayudaGuardarVisible}</span> : null}
+        <span title={ayudaDuplicar} className="inline-flex">
+          <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeUsarGuardado} onClick={p.onDuplicar} aria-describedby={ayudaDuplicar ? `${id}-ayuda-u` : undefined}>{TX.duplicar}</button>
+        </span>
         {hayGuardado && p.puedeArchivar ? <button type="button" className={`${BOTON} min-h-11`} disabled={p.ocupado} onClick={p.onArchivar}>{TX.archivar}</button> : null}
-        <fieldset className="flex items-center gap-2 border-0 p-0" disabled={!puedeUsarGuardado} aria-label={TX.exportar}>
-          <span className="text-sm font-semibold text-[var(--portal-fg)]" aria-hidden="true">{TX.exportar}</span>
-          <button type="button" className={`${BOTON} min-h-11`} onClick={() => p.onExportar("csv")}>{TX.exportarCsv}</button>
-          <button type="button" className={`${BOTON} min-h-11`} onClick={() => p.onExportar("json")}>{TX.exportarJson}</button>
-        </fieldset>
+        <span title={ayudaDuplicar} className="inline-flex">
+          <fieldset className="flex items-center gap-2 border-0 p-0" disabled={!puedeUsarGuardado} aria-label={TX.exportar} aria-describedby={ayudaDuplicar ? `${id}-ayuda-u` : undefined}>
+            <span className="text-sm font-semibold text-[var(--portal-fg)]" aria-hidden="true">{TX.exportar}</span>
+            <button type="button" className={`${BOTON} min-h-11 !px-3`} onClick={() => p.onExportar("csv")} aria-label={TX.exportarCsv} title={TX.exportarCsv}>{TX.csvCorto}</button>
+            <button type="button" className={`${BOTON} min-h-11 !px-3`} onClick={() => p.onExportar("json")} aria-label={TX.exportarJson} title={TX.exportarJson}>{TX.jsonCorto}</button>
+          </fieldset>
+        </span>
+        {ayudaDuplicar ? <span id={`${id}-ayuda-u`} className="sr-only">{ayudaDuplicar}</span> : null}
       </div>
-      <p id={`${id}-ayuda`} className="min-h-5 text-sm text-[var(--portal-muted)]" aria-live="polite">{ayuda}</p>
     </section>
   );
 }

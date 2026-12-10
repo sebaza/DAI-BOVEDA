@@ -1,0 +1,181 @@
+// Lógica pura de la radiografía de ingresos de DAI Quantum: barras apiladas por quién paga, tarjetas, pie y tablas de la cohorte (normalizada de 100 ingresos o a su tamaño real). Sin React ni DOM.
+import type { RadiografiaIngresos } from "./quantum";
+import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones } from "./quantum";
+import { PALETA } from "./paleta";
+import { COLOR_PAGADOR } from "./quantumGraficos";
+import { DISENO, FRACCION_BARRA, cifraPersonas, descripcionCohorte, escalaLineal, maximoRedondo, type ItemLeyenda, type ModoCohorte, type Marca, type TablaTexto } from "./quantumRadiografia";
+import { QUANTUM_TEXTOS } from "./quantumTextos";
+
+const TX = QUANTUM_TEXTOS.radiografiaIngresos;
+const suma = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
+
+export interface SegmentoPagador { pagador: string; valor: number; y: number; alto: number }
+
+/** Apila los pagadores (en el orden dado) desde `origen`: hacia abajo con `sentido` = 1, hacia arriba con −1; un valor sin largo no deja segmento. */
+export function apilarPagadores(pagadores: readonly string[], valores: readonly number[], escala: (v: number) => number, origen: number, sentido: 1 | -1 = 1): SegmentoPagador[] {
+  const salida: SegmentoPagador[] = [];
+  let acumulado = 0;
+  pagadores.forEach((pagador, i) => {
+    const valor = valores[i] ?? 0;
+    const alto = escala(valor);
+    if (alto <= 0) return;
+    salida.push({ pagador, valor, alto, y: sentido === 1 ? origen + acumulado : origen - acumulado - alto });
+    acumulado += alto;
+  });
+  return salida;
+}
+
+export interface ColumnaIngresos {
+  semestre: number;
+  x: number;
+  centro: number;
+  xBarra: number;
+  anchoBarra: number;
+  /** Escenario apilado por pagador, contorno de la base (total) y bigote 5–95 % del total del escenario (coordenadas `y` del lienzo). */
+  arriba: { segmentos: SegmentoPagador[]; yBase: number; altoBase: number; yP5: number; yP95: number };
+  /** Lo que se deja de percibir: escenario apilado hacia abajo y contorno de la base. */
+  abajo: { segmentos: SegmentoPagador[]; yBase: number; altoBase: number };
+}
+export interface GeometriaIngresos {
+  ancho: number;
+  alto: number;
+  ejeArriba: number;
+  inicioAbajo: number;
+  maxArriba: number;
+  maxAbajo: number;
+  marcasArriba: Marca[];
+  marcasAbajo: Marca[];
+  columnas: ColumnaIngresos[];
+}
+
+/** Posiciones de todo lo que se dibuja, con las mismas medidas que la radiografía del motor (lado a lado miden lo mismo); arriba y abajo tienen escalas distintas. */
+export function geometriaIngresos(r: Pick<RadiografiaIngresos, "filas" | "pagadores_ingreso" | "pagadores_no_percibido">, colAncho: number = DISENO.colAncho): GeometriaIngresos {
+  const d = { ...DISENO, colAncho };
+  const filas = r.filas;
+  const maxArriba = maximoRedondo(Math.max(0, ...filas.flatMap((f) => [suma(f.ingreso_base), suma(f.ingreso_escenario), f.ingreso_p95])));
+  const maxAbajo = maximoRedondo(Math.max(0, ...filas.flatMap((f) => [suma(f.no_percibido_base), suma(f.no_percibido_escenario)])));
+  const arriba = escalaLineal(maxArriba, d.altoArriba);
+  const abajo = escalaLineal(maxAbajo, d.altoAbajo);
+  const ejeArriba = d.margenSup + d.altoArriba;
+  const inicioAbajo = ejeArriba + d.altoEtiquetas;
+  const anchoBarra = colAncho * FRACCION_BARRA;
+  const columnas = filas.map((f, i): ColumnaIngresos => {
+    const x = d.margenIzq + i * colAncho;
+    const altoBase = arriba(suma(f.ingreso_base));
+    return {
+      semestre: f.semestre, x, centro: x + colAncho / 2, xBarra: x + (colAncho - anchoBarra) / 2, anchoBarra,
+      arriba: {
+        segmentos: apilarPagadores(r.pagadores_ingreso, f.ingreso_escenario, arriba, ejeArriba, -1), yBase: ejeArriba - altoBase, altoBase,
+        yP5: ejeArriba - arriba(f.ingreso_p5), yP95: ejeArriba - arriba(f.ingreso_p95),
+      },
+      abajo: { segmentos: apilarPagadores(r.pagadores_no_percibido, f.no_percibido_escenario, abajo, inicioAbajo), yBase: inicioAbajo, altoBase: abajo(suma(f.no_percibido_base)) },
+    };
+  });
+  return {
+    ancho: d.margenIzq + filas.length * colAncho + d.margenDer,
+    alto: inicioAbajo + d.altoAbajo + d.margenInf,
+    ejeArriba, inicioAbajo, maxArriba, maxAbajo,
+    marcasArriba: [0, maxArriba / 2, maxArriba].map((valor) => ({ valor, y: ejeArriba - arriba(valor) })),
+    marcasAbajo: [0, maxAbajo / 2, maxAbajo].map((valor) => ({ valor, y: inicioAbajo + abajo(valor) })),
+    columnas,
+  };
+}
+
+// ---- Leyenda compacta ----
+export interface FilaLeyenda { titulo: string; items: ItemLeyenda[] }
+
+/**
+ * Dos filas a lo más: quién paga (solo quienes tienen valor en algún semestre) con la base y el rango en un solo ítem al final, y lo que se deja de percibir (solo
+ * quienes tienen valor; sin fila si nadie). `nombre`: nombre en español de un pagador.
+ */
+export function leyendaIngresos(r: Pick<RadiografiaIngresos, "filas" | "pagadores_ingreso" | "pagadores_no_percibido">, nombre: (pagador: string) => string): FilaLeyenda[] {
+  const L = TX.leyenda;
+  const ingreso = r.pagadores_ingreso.filter((_, i) => r.filas.some((f) => (f.ingreso_escenario[i] ?? 0) > 0));
+  const noPercibido = r.pagadores_no_percibido.filter((_, i) => r.filas.some((f) => (f.no_percibido_escenario[i] ?? 0) > 0));
+  const item = (p: string): ItemLeyenda => ({ id: p, texto: nombre(p), muestra: "relleno", color: COLOR_PAGADOR[p] ?? PALETA.neutro });
+  const filas: FilaLeyenda[] = [{ titulo: L.tituloIngreso, items: [...ingreso.map(item), { id: "baseBanda", texto: L.baseBanda, muestra: "base" }] }];
+  if (noPercibido.length > 0) filas.push({ titulo: L.tituloNoPercibido, items: noPercibido.map(item) });
+  return filas;
+}
+
+// ---- Tarjetas ----
+export interface TarjetaIngreso { id: "ingreso" | "quienPaga" | "noPercibido" | "porSemestre"; etiqueta: string; base: string; escenario: string; diferencia: string; detalle?: string }
+
+const cifraM = (n: number): string => formatoCifra(n);
+const parte = (valor: number, total: number): number | null => (total > 0 ? (valor / total) * 100 : null);
+
+/** Las cuatro cifras de la cohorte: base → escenario y su diferencia con signo (con porcentaje si la base no es cero). `nombre`: nombre en español de un pagador. */
+export function tarjetasIngresos(r: Pick<RadiografiaIngresos, "pagadores_ingreso" | "totales">, nombre: (pagador: string) => string): TarjetaIngreso[] {
+  const T = r.totales;
+  const M = TX.metricas;
+  const total = (t: { base: number; escenario: number }) => ({ base: cifraM(t.base), escenario: cifraM(t.escenario), diferencia: formatoDiferenciaMillones(t.base, t.escenario) });
+  // El pagador que más aporta en el escenario (si no hay ingreso, en la base): su parte del ingreso en cada caso.
+  const mayor = [...r.pagadores_ingreso].sort((a, b) => (T.por_pagador[b]?.escenario ?? 0) - (T.por_pagador[a]?.escenario ?? 0))[0];
+  const pb = mayor ? parte(T.por_pagador[mayor]?.base ?? 0, T.ingreso_total.base) : null;
+  const pe = mayor ? parte(T.por_pagador[mayor]?.escenario ?? 0, T.ingreso_total.escenario) : null;
+  const quien: TarjetaIngreso = pb === null || pe === null || !mayor
+    ? { id: "quienPaga", etiqueta: M.quienPaga, base: "—", escenario: "—", diferencia: "—" }
+    : {
+      id: "quienPaga", etiqueta: M.quienPaga, base: `${formatoCifra(pb)} %`, escenario: `${formatoCifra(pe)} %`,
+      diferencia: `${formatoDiferencia(pe - pb, null)} ${TX.pp}`, detalle: TX.quienPagaDetalle.replace("{pagador}", nombre(mayor)),
+    };
+  return [
+    { id: "ingreso", etiqueta: M.ingreso, ...total(T.ingreso_total) },
+    quien,
+    { id: "noPercibido", etiqueta: M.noPercibido, ...total(T.no_percibido_total) },
+    { id: "porSemestre", etiqueta: M.porSemestre, ...total(T.ingreso_por_semestre_matriculado) },
+  ];
+}
+
+// ---- Textos ----
+/** Año de los montos dentro de la unidad del servidor («M$ de 2024, facturado»); `null` si no viene. */
+const anioDeLaUnidad = (unidad: string): string | null => unidad.match(/\b(\d{4})\b/)?.[1] ?? null;
+
+const mayuscula = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** «Cohorte normalizada de 100 ingresos · M$ de 2024, monto facturado (no recaudado) · año de referencia 2031» (en «reales»: «Cohorte de N ingresos proyectados para 2031 · …»). */
+export function textoPieIngresos(r: Pick<RadiografiaIngresos, "unidad">, anioReferencia: number, modo: ModoCohorte = "cada100", tamano = 100): string {
+  const anio = anioDeLaUnidad(r.unidad);
+  const unidad = anio ? TX.unidadMonto.replace("{anio}", anio) : r.unidad;
+  return TX.pie.replace("{cohorte}", mayuscula(descripcionCohorte(modo, tamano, anioReferencia))).replace("{unidad}", unidad).replace("{anio}", String(anioReferencia));
+}
+
+/** Texto que presenta la cohorte en la explicación de la tarjeta de ingresos. */
+export function textoSubIngresos(modo: ModoCohorte, anioReferencia: number, tamano: number): string {
+  return modo === "reales" ? TX.subReales.replace("{n}", cifraPersonas(tamano, "reales")).replace("{anio}", String(anioReferencia)) : TX.sub;
+}
+
+export function textoAriaIngresos(r: Pick<RadiografiaIngresos, "filas">, modo: ModoCohorte = "cada100", anioReferencia = 0, tamano = 100): string {
+  return TX.aria.replace("{cohorte}", descripcionCohorte(modo, tamano, anioReferencia)).replace("{j}", String(r.filas.length));
+}
+
+/** Textos de los avisos de la radiografía de ingresos; los que no se conocen se omiten. */
+export function textosAvisosIngresos(avisos: readonly string[]): string[] {
+  const conocidos = TX.avisos as Record<string, string>;
+  return avisos.filter((a) => a in conocidos).map((a) => conocidos[a]);
+}
+
+// ---- Tablas (alternativa accesible: los mismos números del dibujo) ----
+const flecha = (a: number, b: number): string => `${formatoCifra(a)} ${QUANTUM_TEXTOS.radiografia.flecha} ${formatoCifra(b)}`;
+
+/** Ingreso por semestre y pagador (base → escenario), el total y el rango 5–95 % del total del escenario. */
+export function tablaIngresos(r: RadiografiaIngresos, nombre: (pagador: string) => string): TablaTexto {
+  return {
+    columnas: [TX.columnas.semestre, ...r.pagadores_ingreso.map(nombre), TX.columnas.total, TX.columnas.rango],
+    filas: r.filas.map((f) => [
+      String(f.semestre), ...r.pagadores_ingreso.map((_, i) => flecha(f.ingreso_base[i] ?? 0, f.ingreso_escenario[i] ?? 0)),
+      flecha(suma(f.ingreso_base), suma(f.ingreso_escenario)), `${formatoCifra(f.ingreso_p5)} a ${formatoCifra(f.ingreso_p95)}`,
+    ]),
+  };
+}
+
+/** Lo que se deja de percibir por semestre y pagador (base → escenario) y el total. */
+export function tablaNoPercibido(r: RadiografiaIngresos, nombre: (pagador: string) => string): TablaTexto {
+  return {
+    columnas: [TX.columnas.semestre, ...r.pagadores_no_percibido.map(nombre), TX.columnas.total],
+    filas: r.filas.map((f) => [
+      String(f.semestre), ...r.pagadores_no_percibido.map((_, i) => flecha(f.no_percibido_base[i] ?? 0, f.no_percibido_escenario[i] ?? 0)),
+      flecha(suma(f.no_percibido_base), suma(f.no_percibido_escenario)),
+    ]),
+  };
+}

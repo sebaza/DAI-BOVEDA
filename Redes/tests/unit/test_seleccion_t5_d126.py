@@ -32,5 +32,13 @@ def test_best_winner_stays_when_it_beats_the_simpler_one_with_an_interval_above_
     assert SEL.decidir(ap, delta)["elegido"] == "cb_umb"
 
 
-def test_confirmation_only_rejects_a_significant_loss():
-    assert SEL.perdida_significativa(d(-0.1, -0.01)) and not SEL.perdida_significativa(d(-0.1, 0.01))
+def test_t5_keeps_validation_winner_even_when_test_is_reversed(monkeypatch):
+    import pandas as pd
+    import numpy as np
+    from evaluation import seleccion_t5_d126 as sel
+    d = pd.DataFrame({"episodio_id": np.arange(100), "persona_key": np.arange(100), "y5": [0, 1] * 50})
+    def load(k, split, ids, names):
+        y = d.y5.to_numpy()
+        return {"lr_agg": 1-y if split == "valid" else y, "lr_umb": y if split == "valid" else 1-y, "gru_adm": np.zeros(100)}
+    monkeypatch.setattr(sel, "_cargar", load)
+    assert sel.evaluar({"valid": d, "test": d}, 2, 20)["conservado"] == "lr_umb"

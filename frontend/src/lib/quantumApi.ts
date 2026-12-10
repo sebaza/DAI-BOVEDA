@@ -1,10 +1,14 @@
 // Cliente de DAI Quantum (/simulador/quantum/*). Reutiliza el transporte de DAI Neural (token de la sesión, errores con mensaje apto para mostrar).
 // Quantum no se publica en modo Pages: siempre usa la API local.
-import { authHeaders, errorDeRespuesta, getJson, NeuralError } from "./neural";
+import { authHeaders, errorDeRespuesta as errorBase, getJson as getJsonBase, NeuralError } from "./neural";
 import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, ResultadoEjecucion, TipoAlcance, Validacion } from "./quantum";
 import { API_BASE_URL } from "./sesionClaves";
 
 const Q = "/simulador/quantum";
+// Los errores compartidos con Neural nombran el módulo correcto.
+const MODULO = "DAI Simulador";
+const errorDeRespuesta = (res: Response) => errorBase(res, MODULO);
+const getJson = <T,>(path: string, signal?: AbortSignal) => getJsonBase<T>(path, signal, MODULO);
 
 /** 422 del backend (`{detail: {campo, mensaje}}`): el mensaje ya está redactado para el usuario y `campo` dice qué parte del escenario lo causó. */
 export class ErrorValidacion extends NeuralError {

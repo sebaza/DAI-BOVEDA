@@ -96,3 +96,14 @@ def test_events_by_level_and_cause_specific_incidence_count_each_level_once():
     assert set(n["total"]) <= {"magister", "doctorado", "otro"}
     assert sum(sum(v.values()) for v in n["por_particion"].values()) == int(s["evento"].sum())
     assert not any(0 < x < 10 for v in n["por_particion"].values() for x in v.values())      # small cells are hidden (none shown as 1-9)
+
+
+def test_t6_rejects_no_family_based_on_test_event_count():
+    from evaluation import run_t6
+    assert run_t6.viabilidad({"train": 150, "valid": 120, "test": 0})["catboost"]
+
+
+def test_t6_freezes_choice_from_validation_without_test_argument():
+    from evaluation.run_t6 import select_from_validation
+    pairs = {"cox_perfil__vs__baseline_programa": {"ap": {"lo": -.01}}}
+    assert select_from_validation({"cox_perfil": .7, "cox_agg": .6}, pairs)["conservado"] == "baseline_programa"

@@ -59,6 +59,154 @@ class FilaCohorte(BaseModel):
     titulados: list[float | None] | None = None
 
 
+class IngresoPagador(BaseModel):
+    """Expected annual amount of one payer in the view scope, by year (``anios`` order): ``ingreso`` payers are income, ``no_percibido`` ones are
+    billed amounts the UCN forgoes."""
+
+    pagador: str
+    etiqueta: str
+    tipo: Literal["ingreso", "no_percibido"]
+    base: list[float]
+    escenario: list[float]
+
+
+class FilaIngresoUnidad(BaseModel):
+    """Expected income of a faculty or program of the view scope in the last projected year."""
+
+    tipo: Literal["facultad", "carrera"]
+    codigo: str
+    nombre: str
+    facultad: str
+    base: float
+    escenario: float
+
+
+class ResultadoFinanzas(BaseModel):
+    """Revenue layer of a run (billed, not collected; pesos of ``anio_base``). Bands are per year (``anios`` order) and come from the sum of each
+    realization over the view scope, never from adding percentiles; they are Monte Carlo only (``rango``), with no backtest widening."""
+
+    version_finanzas: str
+    anio_base: int
+    nota: str
+    rango: Literal["solo_monte_carlo"] = "solo_monte_carlo"
+    ingreso_base: list[Banda]
+    ingreso_escenario: list[Banda]
+    ingreso_diferencia: list[Banda]
+    no_percibido_base: list[float]
+    no_percibido_escenario: list[float]
+    por_pagador: list[IngresoPagador]
+    unidades: list[FilaIngresoUnidad]
+    # Whole-UCN base-year reconciliation (pesos): ``total_fuente_anio_base`` is the income of ``meta.totales`` and ``total_reconstruido_anio_base``
+    # the sum over the aligned programs of students x mean income per student.
+    conciliacion: dict[str, float]
+    # Share (0-1) of the scope's expected BASE revenue of the last projected year (the ``unidades`` rows) that comes from programs with projected
+    # students but no amounts of their own (``finanzas_sin_datos``: they got the faculty or UCN mean). ``None`` when there are none or the total is 0.
+    peso_montos_ajenos: float | None = None
+
+
+class FilaRadiografia(BaseModel):
+    """One semester since entry (``semestre`` = ``j``) of the normalized cohort of the view scope. Rates are conditional on being at risk at the start of ``j``, in
+    the order of ``ResultadoRadiografia.desenlaces`` (``sigue`` = 1 - their sum). ``siguen_*`` are the people of the cohort at risk at the start of
+    ``j`` (those who continue up to ``j``); ``salidas_*`` the exits of semester ``j`` by outcome. ``n_riesgo`` is the historical number of people at
+    risk used to estimate the rates (sum over the scope; ``None`` when the data version does not carry it) and ``pocos_casos`` flags fewer than 10
+    (D122). ``saturada``: a lever scaled the rates of ``j`` up to a bound."""
+
+    semestre: int
+    n_riesgo: int | None = None
+    pocos_casos: bool = False
+    palancas: list[str]
+    saturada: bool = False
+    tasas_base: list[float]
+    tasas_escenario: list[float]
+    siguen_base: float
+    siguen_escenario: float
+    siguen_p5: float
+    siguen_p95: float
+    salidas_base: list[float]
+    salidas_escenario: list[float]
+
+
+class TotalRadiografia(BaseModel):
+    base: float
+    escenario: float
+
+
+class TotalesRadiografia(BaseModel):
+    """Totals of the normalized cohort over ``j = 1..J``: ``semestres_matriculados`` is the sum of ``siguen`` (what feeds tuition revenue)."""
+
+    egresan: TotalRadiografia
+    salen_ucn: TotalRadiografia
+    cambian_programa: TotalRadiografia
+    semestres_matriculados: TotalRadiografia
+
+
+class FilaRadiografiaIngresos(BaseModel):
+    """Revenue of semester ``semestre`` of the normalized cohort, in M$ of the reference year: ``ingreso_*`` by payer in
+    ``RadiografiaIngresos.pagadores_ingreso`` order, ``no_percibido_*`` by payer in ``pagadores_no_percibido`` order. ``ingreso_escenario_total`` is
+    the sum of ``ingreso_escenario``; ``ingreso_p5`` / ``ingreso_p95`` its 5-95 % band over the run's parameter draws (no process noise)."""
+
+    semestre: int
+    ingreso_base: list[float]
+    ingreso_escenario: list[float]
+    no_percibido_base: list[float]
+    no_percibido_escenario: list[float]
+    ingreso_p5: float
+    ingreso_p95: float
+    ingreso_escenario_total: float
+
+
+class TotalesRadiografiaIngresos(BaseModel):
+    """Totals of the cohort over ``j = 1..J`` (M$). ``por_pagador`` is income by payer (``pagadores_ingreso``); ``ingreso_por_semestre_matriculado``
+    is the income total over ``TotalesRadiografia.semestres_matriculados``."""
+
+    ingreso_total: TotalRadiografia
+    no_percibido_total: TotalRadiografia
+    ingreso_por_semestre_matriculado: TotalRadiografia
+    por_pagador: dict[str, TotalRadiografia]
+
+
+class RadiografiaIngresos(BaseModel):
+    """How tuition revenue builds up for the same normalized cohort of the engine radiography, base against scenario: in each semester since entry,
+    people who continue times the annual billed amount per student of the program (reference year) over two, by payer. Billed, not collected.
+    The amount per student does not vary with the semester (``monto_constante_por_semestre``)."""
+
+    unidad: str
+    pagadores_ingreso: list[str]
+    pagadores_no_percibido: list[str]
+    filas: list[FilaRadiografiaIngresos]
+    totales: TotalesRadiografiaIngresos
+    avisos: list[str]
+
+
+class ResultadoRadiografia(BaseModel):
+    """How the cohort engine operates in the view scope at the last projected year (``anio_referencia``, levers fully applied). Aggregates only:
+    group rates are weighted by the base entrants share of each program; the cohort has ``tamano_cohorte_base`` base entrants (split by that share)
+    and ``tamano_cohorte_escenario`` in the scenario (each program scaled by its scenario / base entrants). Programs without base entrants are left
+    out. Changes of program leave this single-cohort view (in the full engine they re-enter at the destination). ``restan_*`` are those still
+    enrolled after ``J`` (the tail). The band is the 5-95 % of ``siguen_escenario`` over the run's parameter draws only (no process noise)."""
+
+    anio_referencia: int
+    desenlaces: list[str]
+    tamano_cohorte_base: float
+    tamano_cohorte_escenario: float
+    # Real size of the same cohort: the base entrants of the scope projected for ``anio_referencia`` (sum over the programs with base entrants).
+    # Everything that counts people or money is linear in the cohort, so multiplying it by ``ingresos_reales_base / tamano_cohorte_base`` shows
+    # the radiography at real size. It is still ONE entering cohort, not the enrolled stock.
+    ingresos_reales_base: float
+    carreras: int
+    carreras_facultad: int
+    duracion_nominal: float | None = None
+    filas: list[FilaRadiografia]
+    totales: TotalesRadiografia
+    restan_base: float
+    restan_escenario: float
+    palancas_ingreso: list[str]
+    rango: Literal["solo_incertidumbre_tasas"] = "solo_incertidumbre_tasas"
+    avisos: list[str]
+    # Revenue of the same cohort; ``None`` when the finance mart is not loaded.
+    ingresos: RadiografiaIngresos | None = None
+
+
 class ResultadoEjecucion(BaseModel):
     version_datos: str
     version_vigente: bool
@@ -85,6 +233,10 @@ class ResultadoEjecucion(BaseModel):
     avisos: list[str]
     supuestos: list[str]
     aviso_validacion: bool
+    # Revenue layer; ``None`` when no finance data is loaded (Quantum then works exactly as before).
+    finanzas: ResultadoFinanzas | None = None
+    # How the engine operates in the view scope (rates of the data version, base against scenario); ``None`` when the scope has no base entrants.
+    radiografia: ResultadoRadiografia | None = None
 
 
 class CatalogoPrograma(BaseModel):
@@ -137,6 +289,8 @@ class BaseQuantum(BaseModel):
     oficial: list[PuntoOficial]
     interrupcion_pct: float | None = None
     horizontes: list[int]
+    # Whether the finance mart is loaded: only then are the accounting levers offered and ``ejecutar`` returns ``finanzas``.
+    finanzas_disponible: bool = False
 
 
 # --------------------------------------------------------------------------- backtest (UCN scope only)

@@ -10,7 +10,7 @@ import { BOTON, CARD, Segmentado } from "./NeuralUI";
 
 const TX = QUANTUM_TEXTOS.tiempo;
 
-export function QuantumLineaTiempo({ anios, anio, onAnio }: { anios: readonly number[]; anio: number; onAnio: (a: number) => void }) {
+export function QuantumLineaTiempo({ anios, anio, onAnio, sinMarco = false }: { anios: readonly number[]; anio: number; onAnio: (a: number) => void; sinMarco?: boolean }) {
   const id = useId();
   const [reproduciendo, setReproduciendo] = useState(false);
   const [velocidad, setVelocidad] = useState<Velocidad>(1);
@@ -34,7 +34,7 @@ export function QuantumLineaTiempo({ anios, anio, onAnio }: { anios: readonly nu
     setReproduciendo((r) => !r);
   };
   return (
-    <section className={`${CARD} flex flex-wrap items-center gap-4`} aria-label={TX.etiqueta}>
+    <section className={`${sinMarco ? "" : CARD} flex flex-wrap items-center gap-4`} aria-label={TX.etiqueta}>
       <div className="flex items-center gap-2" role="group" aria-label={TX.etiqueta}>
         <button type="button" className={`${BOTON} min-h-11 w-11 px-0`} aria-label={TX.anterior} disabled={indice <= 0} onClick={() => onAnio(moverAnio(anios, anio, -1))}>◀</button>
         <button type="button" className={`${BOTON} min-h-11 w-11 px-0`} aria-label={TX.siguiente} disabled={alFinal} onClick={() => onAnio(moverAnio(anios, anio, 1))}>▶</button>
