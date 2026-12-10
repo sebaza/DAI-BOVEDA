@@ -65,6 +65,84 @@ export interface ResultadoFinanzas {
   unidades: FilaIngresoUnidad[];
   conciliacion: Record<string, number>;
 }
+/** Un semestre desde el ingreso `j` (`semestre`) de la cohorte normalizada. Las tasas son condicionales a estar en riesgo al inicio de `j`, en el orden de
+ * `ResultadoRadiografia.desenlaces`; `sigue` = 1 − su suma. `siguen_*` son las personas de la cohorte en riesgo al inicio de `j`; `salidas_*`, las salidas de
+ * ese semestre por desenlace. `n_riesgo` es el histórico de personas en riesgo con que se estimó la tasa (`null` si la versión de datos no lo trae). */
+export interface FilaRadiografia {
+  semestre: number;
+  n_riesgo: number | null;
+  pocos_casos: boolean;
+  palancas: string[];
+  saturada: boolean;
+  tasas_base: number[];
+  tasas_escenario: number[];
+  siguen_base: number;
+  siguen_escenario: number;
+  siguen_p5: number;
+  siguen_p95: number;
+  salidas_base: number[];
+  salidas_escenario: number[];
+}
+export interface TotalRadiografia { base: number; escenario: number }
+export interface TotalesRadiografia {
+  egresan: TotalRadiografia;
+  salen_ucn: TotalRadiografia;
+  cambian_programa: TotalRadiografia;
+  /** Suma de `siguen` sobre los semestres: lo que alimenta los ingresos por arancel. */
+  semestres_matriculados: TotalRadiografia;
+}
+/** Ingreso de un semestre `j` desde el ingreso de la cohorte normalizada, en M$: por pagador de ingreso y por pagador no percibido (el orden de
+ * `RadiografiaIngresos.pagadores_*`). `ingreso_p5` / `ingreso_p95`: rango 5–95 % del total del escenario (solo incertidumbre de las tasas). */
+export interface FilaRadiografiaIngresos {
+  semestre: number;
+  ingreso_base: number[];
+  ingreso_escenario: number[];
+  no_percibido_base: number[];
+  no_percibido_escenario: number[];
+  ingreso_p5: number;
+  ingreso_p95: number;
+  ingreso_escenario_total: number;
+}
+export interface TotalesRadiografiaIngresos {
+  ingreso_total: TotalRadiografia;
+  no_percibido_total: TotalRadiografia;
+  ingreso_por_semestre_matriculado: TotalRadiografia;
+  por_pagador: Record<string, TotalRadiografia>;
+}
+/** Cómo se forma el ingreso por arancel de la misma cohorte: personas que siguen × monto anual facturado por estudiante ÷ 2. Monto facturado, no recaudado. */
+export interface RadiografiaIngresos {
+  /** «M$ de 2024, facturado». */
+  unidad: string;
+  pagadores_ingreso: string[];
+  pagadores_no_percibido: string[];
+  filas: FilaRadiografiaIngresos[];
+  totales: TotalesRadiografiaIngresos;
+  /** `monto_constante_por_semestre`, `montos_de_facultad`, `cambio_programa_sale_de_la_vista`. */
+  avisos: string[];
+}
+/** Cómo opera el motor en el alcance, en el último año proyectado (palancas ya aplicadas), con las tasas reales de la versión de datos. */
+export interface ResultadoRadiografia {
+  anio_referencia: number;
+  desenlaces: string[];
+  tamano_cohorte_base: number;
+  tamano_cohorte_escenario: number;
+  carreras: number;
+  carreras_facultad: number;
+  /** Solo cuando el alcance es exactamente una carrera. */
+  duracion_nominal: number | null;
+  filas: FilaRadiografia[];
+  totales: TotalesRadiografia;
+  /** Quienes siguen matriculados después del último semestre `J` (la cola). */
+  restan_base: number;
+  restan_escenario: number;
+  /** Palancas de ingreso (`matricula_nueva`, `vacantes`) que cambian el tamaño de la cohorte en el alcance. */
+  palancas_ingreso: string[];
+  rango: "solo_incertidumbre_tasas";
+  /** `cambio_programa_sale_de_la_vista`, `tasas_de_facultad`, `palanca_saturada`, `pocos_casos`. */
+  avisos: string[];
+  /** `null` (o ausente) cuando no hay datos de ingresos cargados. */
+  ingresos?: RadiografiaIngresos | null;
+}
 /** Por cohorte de ingreso y año: activos, egresos y titulados esperados (`null` antes de que ingrese; `titulados` es `null` si la titulación no es medible). */
 export interface FilaCohorte { cohorte: number; activos: (number | null)[]; egresos: (number | null)[]; titulados: (number | null)[] | null }
 export type MedidaCohorte = "activos" | "egresos" | "titulados";
@@ -96,6 +174,8 @@ export interface ResultadoEjecucion {
   aviso_validacion: boolean;
   /** `null` cuando no hay datos de ingresos cargados. */
   finanzas: ResultadoFinanzas | null;
+  /** `null` (o ausente) cuando el alcance no tiene ingresos base. */
+  radiografia?: ResultadoRadiografia | null;
 }
 export interface CatalogoPrograma { cod_programa: string; nombre: string | null; facultad: string | null; sede: string | null; duracion_nominal_sem: number | null; fuente: string | null }
 export interface PalancaDescriptor {
@@ -238,4 +318,10 @@ export function textoAviso(codigo: string): string {
   if (codigo.startsWith(PREFIJO_SATURADA)) return A.saturada.replace("{cod}", codigo.slice(PREFIJO_SATURADA.length));
   for (const [prefijo, clave] of PREFIJOS_CON_CARRERA) if (codigo.startsWith(prefijo)) return A[clave].replace("{cod}", codigo.slice(prefijo.length));
   return (A as Record<string, string>)[codigo] ?? A.desconocido;
+}
+
+/** Diferencia con signo de dos montos YA en millones de pesos, con el porcentaje sobre la base: «+1,5 M$ (+3,1 %)». */
+export function formatoDiferenciaMillones(base: number, escenario: number): string {
+  const d = escenario - base;
+  return formatoDiferencia(d, base === 0 ? null : (d / base) * 100).replace(/^([^ ]+)/, "$1 M$");
 }

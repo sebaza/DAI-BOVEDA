@@ -1,14 +1,18 @@
 "use client";
 
 // Panel de palancas de DAI Quantum: una fila por palanca con su unidad, rango y momento de aplicación. Presentacional.
-// Cada campo es un control nativo (número, lista), así que Tab y las flechas del teclado funcionan sin código aparte.
+// Cada palanca numérica es un deslizador nativo (`input type="range"`) con su valor editable al lado, así que Tab, las flechas y el teclado numérico funcionan sin código aparte.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-import { formatoCifra, textoAviso, type PalancaDescriptor, type TipoPalanca, type UnidadPalanca } from "../lib/quantum";
-import { ORDEN_PALANCAS, ajustarAnio, alcanceDeLaPalanca, limitesValor, type EstadoPalanca } from "../lib/quantumPalancas";
+import { formatoCifra, type PalancaDescriptor, type TipoPalanca, type UnidadPalanca } from "../lib/quantum";
+import {
+  ajustarAnio, alcanceDeLaPalanca, configDeslizador, indiceTramo, limitesValor, textoLectura, tramosVacantes, valorDeTramo, valorDeslizador, valorNumerico, type EstadoPalanca,
+} from "../lib/quantumPalancas";
+import { GRUPOS_PALANCAS } from "../lib/quantumTablero";
 import { useMovimiento } from "../lib/useMovimiento";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { Aviso, CARD, ETIQUETA_CAMPO, INPUT, SELECT, Titulo } from "./NeuralUI";
+import { BOTON, CARD, INPUT, SELECT, Titulo } from "./NeuralUI";
+import { ListaAvisos } from "./QuantumAvisos";
 
 const TX = QUANTUM_TEXTOS.palancas;
 type Parche = Partial<Omit<EstadoPalanca, "tipo">>;
@@ -46,19 +50,28 @@ export function QuantumPalancas(p: PropsPalancas) {
     <section className={`${CARD} min-w-0`} aria-labelledby="quantum-palancas-t">
       <Titulo sub={TX.ayuda}><span id="quantum-palancas-t">{TX.titulo}</span></Titulo>
       {p.errores.general ? <div role="alert" className="mb-3 rounded-md border border-[var(--alerta-media)] bg-[var(--ucn-tierra-suave)] px-3 py-2 text-sm text-[var(--portal-fg)]"><p className="font-semibold">{TX.errorGeneral}</p><p>{p.errores.general}</p></div> : null}
-      <ul className="space-y-4">
-        {ORDEN_PALANCAS.map((tipo) => {
-          const d = p.descriptores.find((x) => x.tipo === tipo);
-          const e = p.estados.find((x) => x.tipo === tipo);
-          if (!d || !e) return null;
-          const dAlcance = p.descriptoresAlcance?.find((x) => x.tipo === tipo) ?? null;
+      <div className="space-y-4">
+        {GRUPOS_PALANCAS.map((g) => {
+          const filas = g.tipos.flatMap((tipo) => {
+            const d = p.descriptores.find((x) => x.tipo === tipo);
+            const e = p.estados.find((x) => x.tipo === tipo);
+            return d && e ? [{ tipo, d, e }] : [];
+          });
+          if (filas.length === 0) return null;
           return (
-            <FilaPalanca key={tipo} d={d} e={e} dAlcance={dAlcance} grupal={p.grupal} anios={p.anios} pasos={p.pasosVacantes} error={p.errores.porTipo[tipo] ?? null}
-              deshabilitado={p.deshabilitado} onCambio={(parche) => p.onCambio(tipo, parche)} />
+            <div key={g.id} role="group" aria-labelledby={`quantum-palancas-g-${g.id}`}>
+              <h4 id={`quantum-palancas-g-${g.id}`} className="mb-2 text-sm font-semibold text-[var(--portal-fg)]">{QUANTUM_TEXTOS.tablero.riel.grupos[g.id]}</h4>
+              <ul className="space-y-2">
+                {filas.map(({ tipo, d, e }) => (
+                  <FilaPalanca key={tipo} d={d} e={e} dAlcance={p.descriptoresAlcance?.find((x) => x.tipo === tipo) ?? null} grupal={p.grupal} anios={p.anios}
+                    pasos={p.pasosVacantes} error={p.errores.porTipo[tipo] ?? null} deshabilitado={p.deshabilitado} onCambio={(parche) => p.onCambio(tipo, parche)} />
+                ))}
+              </ul>
+            </div>
           );
         })}
-      </ul>
-      {p.saturadas.length > 0 ? <div className="mt-4 space-y-2">{p.saturadas.map((a) => <Aviso key={a} tono="tierra">{textoAviso(a)}</Aviso>)}</div> : null}
+      </div>
+      {p.saturadas.length > 0 ? <div className="mt-4"><ListaAvisos avisos={p.saturadas} /></div> : null}
       {hayEfecto ? <p className="mt-4 text-sm leading-6 text-[var(--portal-muted)]">{TX.notaSupuesto}</p> : null}
     </section>
   );
@@ -72,42 +85,62 @@ function FilaPalanca({ d, e, dAlcance, grupal, anios, pasos, error, deshabilitad
   const nombre = TX.nombres[e.tipo];
   const esVacantes = e.tipo === "vacantes";
   const sinVacantes = esVacantes && pasos === null;
-  const activa = Number(e.valor.replace(",", ".")) !== 0 && e.valor.trim() !== "";
+  const numero = valorNumerico(e.valor);
+  const activa = numero !== 0;
   const limites = e.unidad === "absoluto" ? (dAlcance ? limitesValor(dAlcance, e.unidad) : null) : limitesValor(d, e.unidad);
-  const rango = rangoTexto(limites, e.unidad);
+  const rango = esVacantes ? null : rangoTexto(limites, e.unidad);
   const alcance = dAlcance ? alcanceDeLaPalanca(dAlcance, grupal) : null;
   const desactivado = deshabilitado || sinVacantes;
   const descrito = [error ? `${id}-error` : "", alcance ? `${id}-alc` : "", rango ? `${id}-rango` : "", sinVacantes ? `${id}-nodisp` : ""].filter(Boolean).join(" ") || undefined;
+  // Deslizador: el mismo rango y paso que el campo numérico; en vacantes recorre el índice de sus tramos.
+  const tramos = esVacantes && pasos ? tramosVacantes(pasos) : null;
+  const cfg = esVacantes ? null : configDeslizador(limites, e.unidad);
+  const lectura = esVacantes ? (numero === 0 ? TX.sinCambio : textoPaso(numero)) : textoLectura(numero, e.unidad);
+  const rangoDeslizador = tramos
+    ? { min: 0, max: tramos.length - 1, paso: 1, valor: indiceTramo(e.valor, tramos), cero: tramos.indexOf(0) / Math.max(1, tramos.length - 1) }
+    : cfg ? { min: cfg.min, max: cfg.max, paso: cfg.paso, valor: valorDeslizador(e.valor, cfg), cero: cfg.cero } : null;
+  const alCambiarDeslizador = (v: number) => onCambio({ valor: tramos ? valorDeTramo(v, tramos) : String(v) });
+  const exacto = TX.valorExacto.replace("{nombre}", nombre);
   return (
-    <li className={`rounded-md border px-3 py-3 ${error ? "border-[var(--alerta-media)]" : "border-[var(--boveda-linea)]"}`}>
-      <div role="group" aria-label={nombre} className="space-y-2">
-        <p className="flex items-center gap-2 text-sm font-semibold text-[var(--portal-fg)]">
-          {nombre}
-          {d.supuesto_efecto ? <span role="img" aria-label={TX.supuestoEfecto} title={TX.supuestoEfecto} className="text-[var(--portal-copper)]">{TX.marcaSupuesto}</span> : null}
-          {alcance ? <span id={`${id}-alc`} className="text-sm font-normal text-[var(--portal-muted)]">{alcance}</span> : null}
-        </p>
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="w-28">
-            <label htmlFor={`${id}-v`} className={ETIQUETA_CAMPO}>{TX.valor}</label>
+    <li className={`rounded-md border px-2.5 py-2 ${error ? "border-[var(--alerta-media)]" : "border-[var(--boveda-linea)]"}`}>
+      <div role="group" aria-label={nombre} className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-[var(--portal-fg)]">
+            <label htmlFor={rangoDeslizador ? `${id}-s` : `${id}-v`}>{nombre}</label>
+            {d.supuesto_efecto ? <span role="img" aria-label={TX.supuestoEfecto} title={TX.supuestoEfecto} className="text-[var(--portal-copper)]">{TX.marcaSupuesto}</span> : null}
+            {alcance ? <span id={`${id}-alc`} className="text-sm font-normal text-[var(--portal-muted)]">{alcance}</span> : null}
+          </p>
+          <div className="flex items-center gap-1.5">
             {esVacantes ? (
-              <select id={`${id}-v`} className={SELECT} disabled={desactivado} value={e.valor} aria-describedby={descrito} aria-invalid={error ? true : undefined}
+              <select id={`${id}-v`} className={`${SELECT} !w-32`} disabled={desactivado} value={e.valor} aria-label={exacto} aria-describedby={descrito} aria-invalid={error ? true : undefined}
                 onChange={(ev) => onCambio({ valor: ev.target.value })}>
                 <option value="0">{TX.sinCambio}</option>
                 {(pasos ?? []).map((n) => <option key={n} value={String(n)}>{textoPaso(n)}</option>)}
               </select>
             ) : (
-              <input id={`${id}-v`} className={INPUT} type="number" inputMode="decimal" step={e.unidad === "pp" ? 0.5 : 1} min={limites?.min} max={limites?.max}
-                disabled={desactivado} value={e.valor} aria-describedby={descrito} aria-invalid={error ? true : undefined} onChange={(ev) => onCambio({ valor: ev.target.value })} />
+              <>
+                <input id={`${id}-v`} className={`${INPUT} !w-[4.5rem] !px-2 text-right tabular-nums`} type="number" inputMode="decimal" step={e.unidad === "pp" ? 0.5 : 1} min={limites?.min} max={limites?.max}
+                  disabled={desactivado} value={e.valor} aria-label={exacto} aria-describedby={descrito} aria-invalid={error ? true : undefined} onChange={(ev) => onCambio({ valor: ev.target.value })} />
+                {d.unidades.length > 1 ? (
+                  <select id={`${id}-u`} className={`${SELECT} !w-24`} disabled={desactivado} value={e.unidad} aria-label={TX.unidad} onChange={(ev) => onCambio({ unidad: ev.target.value as UnidadPalanca })}>
+                    {d.unidades.map((u) => <option key={u} value={u}>{TX.unidades[u as UnidadPalanca]}</option>)}
+                  </select>
+                ) : <span className="text-sm text-[var(--portal-muted)]">{TX.unidades[e.unidad]}</span>}
+              </>
             )}
           </div>
-          {esVacantes ? null : d.unidades.length > 1 ? (
-            <div className="w-28">
-              <label htmlFor={`${id}-u`} className={ETIQUETA_CAMPO}>{TX.unidad}</label>
-              <select id={`${id}-u`} className={SELECT} disabled={desactivado} value={e.unidad} onChange={(ev) => onCambio({ unidad: ev.target.value as UnidadPalanca })}>
-                {d.unidades.map((u) => <option key={u} value={u}>{TX.unidades[u as UnidadPalanca]}</option>)}
-              </select>
+        </div>
+        <div className="flex items-center gap-2">
+          {rangoDeslizador ? (
+            <div className="relative h-6 min-w-0 flex-1">
+              <input id={`${id}-s`} type="range" className="absolute inset-0 h-6 w-full cursor-pointer accent-[var(--ucn-azul-claro)] disabled:cursor-not-allowed disabled:opacity-50" disabled={desactivado}
+                min={rangoDeslizador.min} max={rangoDeslizador.max} step={rangoDeslizador.paso} value={rangoDeslizador.valor} aria-valuetext={lectura} aria-describedby={descrito}
+                aria-invalid={error ? true : undefined} onChange={(ev) => alCambiarDeslizador(Number(ev.target.value))} />
+              <span aria-hidden="true" className="pointer-events-none absolute top-1 h-4 w-px bg-[var(--portal-muted)] opacity-70" style={{ left: `calc(${rangoDeslizador.cero * 100}% + ${8 - 16 * rangoDeslizador.cero}px)` }} />
             </div>
-          ) : <span className="pb-2 text-sm text-[var(--portal-muted)]">{TX.unidades[e.unidad]}</span>}
+          ) : <div className="min-w-0 flex-1" />}
+          <button type="button" disabled={desactivado || !activa} tabIndex={activa ? 0 : -1} aria-hidden={activa ? undefined : true} aria-label={TX.dejarEnCero.replace("{nombre}", nombre)} title={TX.dejarEnCero.replace("{nombre}", nombre)}
+            className={`${BOTON} !h-8 !w-8 shrink-0 !px-0 ${activa ? "" : "invisible"}`} onClick={() => onCambio({ valor: "0" })}>0</button>
         </div>
         {rango ? <p id={`${id}-rango`} className="text-sm text-[var(--portal-muted)]">{rango}</p> : null}
         {sinVacantes ? <p id={`${id}-nodisp`} className="text-sm text-[var(--portal-muted)]">{TX.vacantesNoDisponible}</p> : null}
@@ -133,18 +166,18 @@ function Plegable({ abierto, children }: { abierto: boolean; children: ReactNode
 
 function Aplicacion({ id, e, anios, deshabilitado, onCambio }: { id: string; e: EstadoPalanca; anios: readonly number[]; deshabilitado: boolean; onCambio: (p: Parche) => void }) {
   const selectorAnio = (sufijo: string, etiqueta: string, valor: number | null, cambiar: (n: number) => Parche) => (
-    <div className="w-24">
-      <label htmlFor={`${id}-${sufijo}`} className={ETIQUETA_CAMPO}>{etiqueta}</label>
-      <select id={`${id}-${sufijo}`} className={SELECT} disabled={deshabilitado} value={ajustarAnio(valor, anios)} onChange={(ev) => onCambio(cambiar(Number(ev.target.value)))}>
+    <div className="flex items-center gap-1.5">
+      <label htmlFor={`${id}-${sufijo}`} className="text-xs font-medium text-slate-400">{etiqueta}</label>
+      <select id={`${id}-${sufijo}`} className={`${SELECT} !w-[4.75rem]`} disabled={deshabilitado} value={ajustarAnio(valor, anios)} onChange={(ev) => onCambio(cambiar(Number(ev.target.value)))}>
         {anios.map((a) => <option key={a} value={a}>{a}</option>)}
       </select>
     </div>
   );
   return (
-    <div className="flex flex-wrap items-end gap-2">
-      <div className="min-w-40 flex-1">
-        <label htmlFor={`${id}-m`} className={ETIQUETA_CAMPO}>{QUANTUM_TEXTOS.palancas.aplicacion}</label>
-        <select id={`${id}-m`} className={SELECT} disabled={deshabilitado} value={e.modo} onChange={(ev) => onCambio({ modo: ev.target.value as EstadoPalanca["modo"] })}>
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <label htmlFor={`${id}-m`} className="shrink-0 text-xs font-medium text-slate-400">{QUANTUM_TEXTOS.palancas.aplicacion}</label>
+        <select id={`${id}-m`} className={`${SELECT} min-w-0 flex-1`} disabled={deshabilitado} value={e.modo} onChange={(ev) => onCambio({ modo: ev.target.value as EstadoPalanca["modo"] })}>
           {(["inmediata", "desde", "gradual"] as const).map((m) => <option key={m} value={m}>{QUANTUM_TEXTOS.palancas.modos[m]}</option>)}
         </select>
       </div>

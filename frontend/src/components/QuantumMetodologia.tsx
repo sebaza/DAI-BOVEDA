@@ -13,11 +13,11 @@ import { Aviso, CARD, Carga, FILA, TD, TH, TablaScroll, Titulo, pct, useCarga } 
 
 const TX = QUANTUM_TEXTOS.metodologia;
 
-export function QuantumMetodologia({ r }: { r: ResultadoEjecucion | null }) {
+export function QuantumMetodologia({ r, sinMarco = false }: { r: ResultadoEjecucion | null; sinMarco?: boolean }) {
   const [abierta, setAbierta] = useState(false);
   const estado = useCarga((s) => quantumApi.validacion(s), [], abierta);
   return (
-    <section className={`${CARD} space-y-3`} aria-labelledby="quantum-metodologia-t">
+    <section className={`${sinMarco ? "" : CARD} space-y-3`} aria-labelledby="quantum-metodologia-t">
       <details onToggle={(e) => setAbierta(e.currentTarget.open)}>
         <summary className="min-h-11 cursor-pointer py-2 text-base font-semibold text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
           <span id="quantum-metodologia-t">{TX.titulo}</span>

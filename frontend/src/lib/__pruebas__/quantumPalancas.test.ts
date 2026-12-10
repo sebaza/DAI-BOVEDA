@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import type { CatalogoPrograma, PalancaDescriptor } from "../quantum";
 import {
   aniosProyectados, ajustarAnio, alcanceDe, alcanceDeLaPalanca, codigosDelAlcance, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo,
-  huellaCompleta, limitesValor, palancasDelError, pasosComunes, valorNumerico,
+  configDeslizador, huellaCompleta, indiceTramo, limitesValor, palancasDelError, pasosComunes, textoLectura, tramosVacantes, valorDeTramo, valorDeslizador, valorNumerico,
 } from "../quantumPalancas";
 
 const desc = (tipo: string, unidades: string[], extra: Partial<PalancaDescriptor> = {}): PalancaDescriptor => ({ tipo, unidades, minimo: null, maximo: null, supuesto_efecto: false, pasos: null, carreras: null, absoluto_maximo: null, ...extra });
@@ -172,5 +172,46 @@ describe("errores 422 junto a su palanca", () => {
   it("has no lever for other fields or unmatched messages (general message)", () => {
     assert.deepEqual(palancasDelError("realizaciones", "El número de realizaciones debe estar entre 1 y 1000.", activas), []);
     assert.deepEqual(palancasDelError("palancas", "El año «desde» debe estar entre 2027 y 2036.", activas), []);
+  });
+});
+
+describe("deslizadores", () => {
+  it("take the range and step from the same limits as the numeric field", () => {
+    assert.deepEqual(configDeslizador({ min: -30, max: 30 }, "porcentaje"), { min: -30, max: 30, paso: 1, cero: 0.5 });
+    assert.deepEqual(configDeslizador({ min: -10, max: 10 }, "pp"), { min: -10, max: 10, paso: 0.5, cero: 0.5 });
+    assert.deepEqual(configDeslizador({ min: -20, max: 60 }, "absoluto"), { min: -20, max: 60, paso: 1, cero: 0.25 });
+  });
+  it("have no slider without limits or with an empty range, and put the zero tick at an end when 0 is not inside", () => {
+    assert.equal(configDeslizador(null, "pp"), null);
+    assert.equal(configDeslizador({ min: 5, max: 5 }, "pp"), null);
+    assert.equal(configDeslizador({ min: 0, max: 40 }, "porcentaje")?.cero, 0);
+    assert.equal(configDeslizador({ min: -40, max: 0 }, "porcentaje")?.cero, 1);
+  });
+  it("show the field text clamped to the range, and 0 when it is not a number", () => {
+    const c = configDeslizador({ min: -10, max: 10 }, "pp")!;
+    assert.equal(valorDeslizador("3,5", c), 3.5);
+    assert.equal(valorDeslizador("40", c), 10);
+    assert.equal(valorDeslizador("-40", c), -10);
+    assert.equal(valorDeslizador("", c), 0);
+    assert.equal(valorDeslizador("abc", c), 0);
+  });
+  it("read the value with sign and unit", () => {
+    assert.equal(textoLectura(3, "porcentaje"), "+3 %");
+    assert.equal(textoLectura(-1.5, "pp"), "−1,5 pp");
+    assert.equal(textoLectura(0, "absoluto"), "0 personas");
+    assert.equal(textoLectura(20, "absoluto"), "+20 personas");
+  });
+  it("map the vacancy steps to a slider over their index, with 0 in its place", () => {
+    const t = tramosVacantes([10, -5, 5, -10, 0]);
+    assert.deepEqual(t, [-10, -5, 0, 5, 10]);
+    assert.deepEqual(tramosVacantes([5, 10]), [0, 5, 10]);
+    assert.equal(indiceTramo("5", t), 3);
+    assert.equal(indiceTramo("0", t), 2);
+    assert.equal(indiceTramo("7", t), 2);
+    assert.equal(indiceTramo("", t), 2);
+    assert.equal(valorDeTramo(0, t), "-10");
+    assert.equal(valorDeTramo(2, t), "0");
+    assert.equal(valorDeTramo(99, t), "10");
+    assert.equal(valorDeTramo(-3, t), "-10");
   });
 });

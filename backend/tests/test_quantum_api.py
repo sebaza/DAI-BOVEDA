@@ -816,3 +816,61 @@ def test_saved_scenario_with_finance_levers_runs_with_the_finance_block(api, con
     g = guardar(api, esc([palanca("becas_propias", 20.0, "porcentaje")])).json()
     j = api.get(f"/simulador/quantum/escenarios/{g['id']}/ejecutar", headers=_h(LECTOR)).json()
     assert j["finanzas"] is not None and j["finanzas"]["ingreso_diferencia"][-1]["esperado"] != 0
+
+
+# --------------------------------------------------------------------------- #
+# Radiography of the engine (D135)
+# --------------------------------------------------------------------------- #
+def test_radiografia_block_shape_allow_list_and_disclosure(api):
+    j = ejecutar(api, esc([palanca("retencion_primer_anio", 3.0, "pp")], vista={"tipo": "carreras", "valores": ["A"]})).json()
+    r = j["radiografia"]
+    assert r["anio_referencia"] == 2031 == j["anios"][-1] and r["desenlaces"] == ["egreso", "cambio_programa", "eliminacion", "dejo_ucn"]
+    assert set(r) == {"anio_referencia", "desenlaces", "tamano_cohorte_base", "tamano_cohorte_escenario", "carreras", "carreras_facultad",
+                      "duracion_nominal", "filas", "totales", "restan_base", "restan_escenario", "palancas_ingreso", "rango", "avisos", "ingresos"}
+    assert r["rango"] == "solo_incertidumbre_tasas" and r["duracion_nominal"] == 8.0 and r["carreras"] == 1 and r["carreras_facultad"] == 0
+    assert [f["semestre"] for f in r["filas"]] == [1, 2, 3, 4]
+    assert set(r["filas"][0]) == {"semestre", "n_riesgo", "pocos_casos", "palancas", "saturada", "tasas_base", "tasas_escenario", "siguen_base",
+                                  "siguen_escenario", "siguen_p5", "siguen_p95", "salidas_base", "salidas_escenario"}
+    assert [f["n_riesgo"] for f in r["filas"]] == [500] * 4 and not any(f["pocos_casos"] for f in r["filas"])
+    assert r["filas"][0]["palancas"] == ["retencion_primer_anio"] and r["filas"][2]["palancas"] == []
+    assert r["totales"]["semestres_matriculados"]["escenario"] > r["totales"]["semestres_matriculados"]["base"]
+    crudo = str(j)
+    assert "NO-DEBE-SALIR" not in crudo
+    assert ejecutar(api, esc(vista={"tipo": "ucn", "valores": []})).json()["radiografia"]["duracion_nominal"] is None
+    assert r["ingresos"] is None  # no finance mart loaded
+
+
+def test_revenue_radiography_with_finance_data_follows_the_levers_and_the_scope(api, con_finanzas):
+    j = ejecutar(api, esc([palanca("arancel", 10.0, "porcentaje")], vista={"tipo": "carreras", "valores": ["A"]})).json()
+    r = j["radiografia"]["ingresos"]
+    assert r["unidad"] == "M$ de 2024, facturado" and len(r["filas"]) == len(j["radiografia"]["filas"])
+    assert set(r) == {"unidad", "pagadores_ingreso", "pagadores_no_percibido", "filas", "totales", "avisos"}
+    sig = [f["siguen_base"] for f in j["radiografia"]["filas"]]
+    assert sig == pytest.approx([f["siguen_escenario"] for f in j["radiografia"]["filas"]])  # arancel lever: same people
+    tot = r["totales"]
+    assert tot["ingreso_total"]["escenario"] > tot["ingreso_total"]["base"] > 0
+    assert "NO-DEBE-SALIR" not in str(j)
+    # the first-semester arancel (income + not received) is the program's billed arancel over two, per entrant
+    f0 = r["filas"][0]
+    assert sum(f0["ingreso_base"]) + sum(f0["no_percibido_base"]) > 0
+    assert "monto_constante_por_semestre" in r["avisos"] and "montos_de_facultad" not in r["avisos"]
+
+
+def test_revenue_radiography_flags_faculty_amounts_and_does_not_change_the_enrollment(api, estado):
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"], codigos=("A", "B"))
+    con = ejecutar(api, esc([palanca()], vista={"tipo": "ucn", "valores": []})).json()
+    assert "montos_de_facultad" in con["radiografia"]["ingresos"]["avisos"]
+    estado["finanzas"] = None
+    sin = ejecutar(api, esc([palanca()], vista={"tipo": "ucn", "valores": []})).json()
+    assert sin["radiografia"]["ingresos"] is None
+    assert {k: v for k, v in con["radiografia"].items() if k != "ingresos"} == {k: v for k, v in sin["radiografia"].items() if k != "ingresos"}
+    assert con["base"] == sin["base"] and con["escenario"] == sin["escenario"]
+
+
+def test_radiografia_goes_into_the_json_export_and_the_cached_run_is_audited(api):
+    g = guardar(api, esc([palanca("matricula_nueva", 10.0)])).json()
+    url = f"/simulador/quantum/escenarios/{g['id']}"
+    corrida = api.get(url + "/ejecutar", headers=_h(LECTOR)).json()
+    exportado = api.get(url + "/exportar", params={"formato": "json"}, headers=_h(LECTOR)).json()
+    assert exportado["resultado"]["radiografia"] == corrida["radiografia"] and corrida["radiografia"]["palancas_ingreso"] == ["matricula_nueva"]
+    assert corrida["radiografia"]["tamano_cohorte_escenario"] == pytest.approx(110.0)

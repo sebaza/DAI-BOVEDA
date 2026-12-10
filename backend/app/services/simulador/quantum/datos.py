@@ -130,11 +130,16 @@ def armar_motor(programas: Sequence[Mapping[str, Any]], corte: str) -> DatosMoto
     for i, x in enumerate(lag):
         rezago[i, : len(x)] = x
     prop = np.array([float((e.get("titulacion") or {}).get("proporcion_enlazada") or 0.0) for e in entradas])
+    n_riesgo = np.zeros((p, j))
+    for i, e in enumerate(entradas):
+        riesgo = np.asarray(e["tasas"].get("n_riesgo") or [], dtype=float).reshape(-1)[: j_max[i]]
+        n_riesgo[i, : len(riesgo)] = riesgo
     return DatosMotor(
         programas=codigos, facultad=tuple(str(e.get("facultad") or "") for e in entradas),
         sede=tuple(str(e.get("sede") or "") for e in entradas),
         duracion_nominal=np.array([float(e.get("duracion_nominal_sem") or 0.0) for e in entradas]),
-        alfa=alfa, stock=stock, destinos=destinos, rezago=rezago, prop_titulo=np.clip(prop, 0.0, 1.0), corte=str(corte))
+        alfa=alfa, stock=stock, destinos=destinos, rezago=rezago, prop_titulo=np.clip(prop, 0.0, 1.0), corte=str(corte),
+        n_riesgo=n_riesgo, j_max=np.array(j_max, dtype=np.int64), fuente=tuple(str(e["tasas"].get("fuente") or "propia") for e in entradas))
 
 
 # ------------------------------------------------------------------------------------------------------ SQL

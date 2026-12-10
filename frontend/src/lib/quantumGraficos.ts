@@ -119,8 +119,10 @@ export function opcionCohortes(filas: readonly FilaCohorte[], anios: readonly nu
 }
 
 /** Color de cada pagador de ingreso (orden fijo del backend); el texto nunca usa estos colores. */
-const COLOR_PAGADOR: Record<string, string> = {
+export const COLOR_PAGADOR: Record<string, string> = {
   gratuidad: PALETA.azul, cae: PALETA.azulClaro, fscu: PALETA.serie3, becas_externas: PALETA.tierraClara, otros_beneficios: PALETA.neutro, saldo: PALETA.tierra,
+  // Lo que la UCN deja de percibir (se dibuja aparte, hacia abajo): tonos propios para no confundirse con los de ingreso.
+  gratuidad_ucn: PALETA.adverso, rebaja_gratuidad: PALETA.tierraClara, becas_internas: PALETA.serie4, posicionamiento: PALETA.subtle, decil: PALETA.fg,
 };
 
 /** Nombre en español del pagador (el del texto de la interfaz; el del backend si apareciera uno nuevo). */

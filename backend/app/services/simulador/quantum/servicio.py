@@ -20,7 +20,7 @@ import numpy as np
 
 from app.schemas import AuthUser
 from app.services.simulador import repository as lectura
-from app.services.simulador.quantum import datos, escenarios, validacion
+from app.services.simulador.quantum import datos, escenarios, radiografia, validacion
 from app.services.simulador.quantum import finanzas as modulo_finanzas
 from app.services.simulador.quantum.datos import CacheVersiones
 from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado, huella, huella_d131
@@ -280,6 +280,17 @@ def _proyeccion(paquete: datos.Paquete, version: str, ajustes: Ajustes, esc: Esc
     return proy
 
 
+def _tasas_de_la_semilla(paquete: datos.Paquete, version: str, esc: Escenario) -> np.ndarray:
+    """The parameter draws the run of ``esc`` used (cached by ``_proyeccion``); drawn again, bitwise the same, when the cache no longer holds them."""
+    clave = (version, esc.realizaciones, esc.semilla)
+    tasas = _en_cache(_TASAS, clave, paquete.motor)
+    if tasas is None:
+        with _CANDADO:
+            tasas = sortear_tasas(paquete.motor, esc.realizaciones, esc.semilla)
+            _TASAS.poner(clave, ((paquete.motor,), tasas))
+    return tasas
+
+
 def _nunca() -> bool:
     return False
 
@@ -350,9 +361,18 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         avisos.append("extrapolado")
     avisos += [a for a in avisos_palancas if a not in avisos]
     finanzas = None
+    montos_b = montos_e = None
     if fin is not None:
+        montos_b, montos_e, _ = _montos(esc, motor, fin)
         finanzas, avisos_fin = _finanzas(esc, motor, paquete, fin, proy_b, proy_e, idx, anios)
         avisos += [a for a in avisos_fin if a not in avisos]
+    codigos = {motor.programas[i] for i in idx}
+    radiografia_ = radiografia.calcular(
+        motor, ajustes_base, ajustes, idx, esc, _tasas_de_la_semilla(paquete, usada, esc),
+        saturadas={a.split(":", 1)[1] for a in avisos_palancas if a.startswith("saturada:")} & codigos,
+        montos_base=None if montos_b is None else montos_b[-1], montos_escenario=None if montos_e is None else montos_e[-1],
+        anio_montos=fin.anio_base if fin is not None else 2024,
+        programas_con_montos_ajenos=set() if fin is None else {a.split(":", 1)[1] for a in fin.avisos if a.startswith("finanzas_sin_datos:")})
     usa_vacantes = any(p.tipo == "vacantes" for p in esc.palancas)
     if d131_vigente and usa_vacantes:
         avisos.append("vacantes_d131_vigente")
@@ -372,7 +392,7 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios),
         cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios, medible), rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible,
         periodos_por_anio=[por_anio.get(a, []) for a in anios], avisos=avisos, supuestos=supuestos, aviso_validacion=validacion.aviso_validacion(bt),
-        finanzas=finanzas)
+        finanzas=finanzas, radiografia=radiografia_)
 
 
 def _de_alcance(avisos: Sequence[str], codigos: set) -> List[str]:
@@ -380,14 +400,20 @@ def _de_alcance(avisos: Sequence[str], codigos: set) -> List[str]:
     return [a for a in avisos if a.split(":", 1)[-1] in codigos]
 
 
+def _montos(esc: Escenario, motor, fin: Finanzas) -> Tuple[np.ndarray, np.ndarray, List[str]]:
+    """Annual amount per student by payer ``(A, P, K)`` of the base (neutral accounting levers) and of the scenario, and the scenario's notices."""
+    aj = modulo_finanzas.resolver_finanzas(esc, motor)
+    montos_b, _ = modulo_finanzas.montos_por_estudiante(fin, AjustesFinanzas.neutro(*aj.arancel_pct.shape))
+    montos_e, avisos_e = modulo_finanzas.montos_por_estudiante(fin, aj)
+    return montos_b, montos_e, avisos_e
+
+
 def _finanzas(esc: Escenario, motor, paquete: datos.Paquete, fin: Finanzas, proy_b, proy_e, idx: np.ndarray,
               anios: Sequence[int]) -> Tuple[ResultadoFinanzas, List[str]]:
     """Revenue of base and scenario over the view scope: the stock of every realization times the amount per student of each payer. The accounting
     levers change the amounts, never the stock (``proy_e`` already is the stock of the scenario). Bands come from the per-realization totals."""
     idx = np.unique(np.asarray(idx, dtype=np.int64))
-    aj = modulo_finanzas.resolver_finanzas(esc, motor)
-    montos_b, _ = modulo_finanzas.montos_por_estudiante(fin, AjustesFinanzas.neutro(*aj.arancel_pct.shape))
-    montos_e, avisos_e = modulo_finanzas.montos_por_estudiante(fin, aj)
+    montos_b, montos_e, avisos_e = _montos(esc, motor, fin)
     k = fin.n_ingreso
     mat_b, mat_e = proy_b.matricula_activa[..., idx], proy_e.matricula_activa[..., idx]
     total_b = (mat_b * montos_b[:, idx, :k].sum(-1)[None]).sum(-1)  # (R+1, A)

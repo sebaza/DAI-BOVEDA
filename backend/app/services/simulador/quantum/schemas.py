@@ -101,6 +101,105 @@ class ResultadoFinanzas(BaseModel):
     conciliacion: dict[str, float]
 
 
+class FilaRadiografia(BaseModel):
+    """One semester since entry (``semestre`` = ``j``) of the normalized cohort of the view scope. Rates are conditional on being at risk at the start of ``j``, in
+    the order of ``ResultadoRadiografia.desenlaces`` (``sigue`` = 1 - their sum). ``siguen_*`` are the people of the cohort at risk at the start of
+    ``j`` (those who continue up to ``j``); ``salidas_*`` the exits of semester ``j`` by outcome. ``n_riesgo`` is the historical number of people at
+    risk used to estimate the rates (sum over the scope; ``None`` when the data version does not carry it) and ``pocos_casos`` flags fewer than 10
+    (D122). ``saturada``: a lever scaled the rates of ``j`` up to a bound."""
+
+    semestre: int
+    n_riesgo: int | None = None
+    pocos_casos: bool = False
+    palancas: list[str]
+    saturada: bool = False
+    tasas_base: list[float]
+    tasas_escenario: list[float]
+    siguen_base: float
+    siguen_escenario: float
+    siguen_p5: float
+    siguen_p95: float
+    salidas_base: list[float]
+    salidas_escenario: list[float]
+
+
+class TotalRadiografia(BaseModel):
+    base: float
+    escenario: float
+
+
+class TotalesRadiografia(BaseModel):
+    """Totals of the normalized cohort over ``j = 1..J``: ``semestres_matriculados`` is the sum of ``siguen`` (what feeds tuition revenue)."""
+
+    egresan: TotalRadiografia
+    salen_ucn: TotalRadiografia
+    cambian_programa: TotalRadiografia
+    semestres_matriculados: TotalRadiografia
+
+
+class FilaRadiografiaIngresos(BaseModel):
+    """Revenue of semester ``semestre`` of the normalized cohort, in M$ of the reference year: ``ingreso_*`` by payer in
+    ``RadiografiaIngresos.pagadores_ingreso`` order, ``no_percibido_*`` by payer in ``pagadores_no_percibido`` order. ``ingreso_escenario_total`` is
+    the sum of ``ingreso_escenario``; ``ingreso_p5`` / ``ingreso_p95`` its 5-95 % band over the run's parameter draws (no process noise)."""
+
+    semestre: int
+    ingreso_base: list[float]
+    ingreso_escenario: list[float]
+    no_percibido_base: list[float]
+    no_percibido_escenario: list[float]
+    ingreso_p5: float
+    ingreso_p95: float
+    ingreso_escenario_total: float
+
+
+class TotalesRadiografiaIngresos(BaseModel):
+    """Totals of the cohort over ``j = 1..J`` (M$). ``por_pagador`` is income by payer (``pagadores_ingreso``); ``ingreso_por_semestre_matriculado``
+    is the income total over ``TotalesRadiografia.semestres_matriculados``."""
+
+    ingreso_total: TotalRadiografia
+    no_percibido_total: TotalRadiografia
+    ingreso_por_semestre_matriculado: TotalRadiografia
+    por_pagador: dict[str, TotalRadiografia]
+
+
+class RadiografiaIngresos(BaseModel):
+    """How tuition revenue builds up for the same normalized cohort of the engine radiography, base against scenario: in each semester since entry,
+    people who continue times the annual billed amount per student of the program (reference year) over two, by payer. Billed, not collected.
+    The amount per student does not vary with the semester (``monto_constante_por_semestre``)."""
+
+    unidad: str
+    pagadores_ingreso: list[str]
+    pagadores_no_percibido: list[str]
+    filas: list[FilaRadiografiaIngresos]
+    totales: TotalesRadiografiaIngresos
+    avisos: list[str]
+
+
+class ResultadoRadiografia(BaseModel):
+    """How the cohort engine operates in the view scope at the last projected year (``anio_referencia``, levers fully applied). Aggregates only:
+    group rates are weighted by the base entrants share of each program; the cohort has ``tamano_cohorte_base`` base entrants (split by that share)
+    and ``tamano_cohorte_escenario`` in the scenario (each program scaled by its scenario / base entrants). Programs without base entrants are left
+    out. Changes of program leave this single-cohort view (in the full engine they re-enter at the destination). ``restan_*`` are those still
+    enrolled after ``J`` (the tail). The band is the 5-95 % of ``siguen_escenario`` over the run's parameter draws only (no process noise)."""
+
+    anio_referencia: int
+    desenlaces: list[str]
+    tamano_cohorte_base: float
+    tamano_cohorte_escenario: float
+    carreras: int
+    carreras_facultad: int
+    duracion_nominal: float | None = None
+    filas: list[FilaRadiografia]
+    totales: TotalesRadiografia
+    restan_base: float
+    restan_escenario: float
+    palancas_ingreso: list[str]
+    rango: Literal["solo_incertidumbre_tasas"] = "solo_incertidumbre_tasas"
+    avisos: list[str]
+    # Revenue of the same cohort; ``None`` when the finance mart is not loaded.
+    ingresos: RadiografiaIngresos | None = None
+
+
 class ResultadoEjecucion(BaseModel):
     version_datos: str
     version_vigente: bool
@@ -129,6 +228,8 @@ class ResultadoEjecucion(BaseModel):
     aviso_validacion: bool
     # Revenue layer; ``None`` when no finance data is loaded (Quantum then works exactly as before).
     finanzas: ResultadoFinanzas | None = None
+    # How the engine operates in the view scope (rates of the data version, base against scenario); ``None`` when the scope has no base entrants.
+    radiografia: ResultadoRadiografia | None = None
 
 
 class CatalogoPrograma(BaseModel):

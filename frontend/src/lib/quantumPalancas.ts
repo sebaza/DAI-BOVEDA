@@ -1,6 +1,6 @@
 // Lógica pura de las palancas de DAI Quantum: estado del formulario <-> Escenario del backend, alcance y errores 422. Sin React ni DOM.
 import type { Alcance, Aplicacion, CatalogoPrograma, Escenario, PalancaDescriptor, TipoAlcance, TipoPalanca, UnidadPalanca } from "./quantum";
-import { escenarioBase } from "./quantum";
+import { escenarioBase, formatoDiferencia } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "arancel", "cobertura_gratuidad", "becas_propias"];
@@ -159,4 +159,40 @@ export function palancasDelError(campo: string, mensaje: string, activas: readon
   if (/vacantes y matrícula nueva/.test(mensaje)) return activas.filter((t) => t === "vacantes" || t === "matricula_nueva");
   if (/vacantes/.test(mensaje)) return activas.filter((t) => t === "vacantes");
   return [];
+}
+
+// ---- Deslizadores del riel ----
+/** Lo que necesita un `<input type="range">`: el mismo rango y paso del campo numérico; `cero` es la posición (0 a 1) de la marca del 0. */
+export interface ConfigDeslizador { min: number; max: number; paso: number; cero: number }
+
+/** `null` cuando no hay un rango de dos extremos (el campo numérico queda como único control). */
+export function configDeslizador(limites: { min: number; max: number } | null, unidad: UnidadPalanca): ConfigDeslizador | null {
+  if (limites === null || !(limites.max > limites.min)) return null;
+  return { min: limites.min, max: limites.max, paso: unidad === "pp" ? 0.5 : 1, cero: Math.min(1, Math.max(0, (0 - limites.min) / (limites.max - limites.min))) };
+}
+
+/** Posición del deslizador para el texto del campo: dentro del rango (un valor fuera de rango se muestra en el extremo); lo que no es número, 0. */
+export function valorDeslizador(texto: string, c: ConfigDeslizador): number {
+  return Math.min(c.max, Math.max(c.min, valorNumerico(texto)));
+}
+
+/** «+3 %», «−1,5 pp», «0 personas»: el valor con signo y su unidad. */
+export function textoLectura(valor: number, unidad: UnidadPalanca): string {
+  return `${formatoDiferencia(valor, null)} ${QUANTUM_TEXTOS.palancas.unidades[unidad]}`;
+}
+
+/** Tramos de vacantes ordenados con el 0 («sin cambio») en su lugar: el deslizador recorre su índice. */
+export function tramosVacantes(pasos: readonly number[]): number[] {
+  return [...new Set([...pasos.filter((p) => p !== 0), 0])].sort((a, b) => a - b);
+}
+
+/** Índice del tramo que muestra el texto del campo; un valor que no es un tramo cae en el 0. */
+export function indiceTramo(texto: string, tramos: readonly number[]): number {
+  const i = tramos.indexOf(valorNumerico(texto));
+  return i >= 0 ? i : Math.max(0, tramos.indexOf(0));
+}
+
+/** Texto del campo para el tramo de un índice (acotado al primero y al último). */
+export function valorDeTramo(indice: number, tramos: readonly number[]): string {
+  return String(tramos[Math.min(tramos.length - 1, Math.max(0, Math.round(indice)))] ?? 0);
 }
