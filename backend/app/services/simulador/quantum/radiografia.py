@@ -115,7 +115,7 @@ def _palancas_por_j(esc: Escenario, motor: DatosMotor, sel: np.ndarray, j: int, 
             if lever.tipo == "vacantes" or lever.valor != 0:
                 ingreso.add(lever.tipo)
             continue
-        if lever.valor == 0:
+        if lever.valor == 0 and lever.referencia is None:
             continue
         actua = _mascara_slots(lever.tipo, duracion[alcanzadas], j_total).any(0)[:j]
         sat = any(motor.programas[i] in saturadas for i in alcanzadas)

@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import type { CatalogoPrograma, PalancaDescriptor } from "../quantum";
 import {
   aniosProyectados, ajustarAnio, alcanceDe, alcanceDeLaPalanca, codigosDelAlcance, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo,
-  configDeslizador, huellaCompleta, indiceTramo, limitesValor, palancasDelError, pasosComunes, textoLectura, tramosVacantes, valorDeTramo, valorDeslizador, valorNumerico,
+  configDeslizador, huellaCompleta, indiceTramo, limitesValor, palancasDelError, pasosDelAlcance, textoLectura, tramosVacantes, valorDeTramo, valorDeslizador, valorNumerico,
 } from "../quantumPalancas";
 
 const desc = (tipo: string, unidades: string[], extra: Partial<PalancaDescriptor> = {}): PalancaDescriptor => ({ tipo, unidades, minimo: null, maximo: null, supuesto_efecto: false, pasos: null, carreras: null, absoluto_maximo: null, ...extra });
@@ -148,13 +148,12 @@ describe("alcance y vacantes", () => {
     assert.deepEqual(codigosDelAlcance(catalogo, alcanceDe("facultad", "Ingeniería")), ["A", "B"]);
     assert.deepEqual(codigosDelAlcance(catalogo, alcanceDe("carreras", "C")), ["C"]);
   });
-  it("offers only the vacancy steps every program of the scope has", () => {
-    const pasos = { A: [-5, 0, 5, 10], B: [-5, 5] };
-    assert.deepEqual(pasosComunes(pasos, ["A", "B"]), [-5, 5]);
-    assert.deepEqual(pasosComunes(pasos, ["A"]), [-5, 5, 10]);
-    assert.equal(pasosComunes(pasos, ["A", "C"]), null);
-    assert.equal(pasosComunes(null, ["A"]), null);
-    assert.equal(pasosComunes(pasos, []), null);
+  it("offers the vacancy steps of at least one program of the scope, without the 0 and sorted", () => {
+    assert.deepEqual(pasosDelAlcance([10, 0, -5, 5]), [-5, 5, 10]);
+    assert.equal(pasosDelAlcance([0]), null);
+    assert.equal(pasosDelAlcance([]), null);
+    assert.equal(pasosDelAlcance(null), null);
+    assert.equal(pasosDelAlcance(undefined), null);
   });
 });
 
@@ -168,6 +167,9 @@ describe("errores 422 junto a su palanca", () => {
   });
   it("marks vacancies when the program has no steps", () => {
     assert.deepEqual(palancasDelError("palancas", "La carrera X no tiene tramos de vacantes disponibles.", activas), ["vacantes"]);
+  });
+  it("marks vacancies when no program of the scope has the step", () => {
+    assert.deepEqual(palancasDelError("palancas", "Ninguna carrera del alcance tiene un tramo de vacantes con variación 7.", activas), ["vacantes"]);
   });
   it("has no lever for other fields or unmatched messages (general message)", () => {
     assert.deepEqual(palancasDelError("realizaciones", "El número de realizaciones debe estar entre 1 y 1000.", activas), []);
@@ -197,7 +199,7 @@ describe("deslizadores", () => {
   });
   it("read the value with sign and unit", () => {
     assert.equal(textoLectura(3, "porcentaje"), "+3 %");
-    assert.equal(textoLectura(-1.5, "pp"), "−1,5 pp");
+    assert.equal(textoLectura(-1.5, "pp"), "−1,5 puntos");
     assert.equal(textoLectura(0, "absoluto"), "0 personas");
     assert.equal(textoLectura(20, "absoluto"), "+20 personas");
   });

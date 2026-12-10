@@ -1,9 +1,9 @@
-// Lógica pura de la radiografía de ingresos de DAI Quantum: barras apiladas por quién paga, tarjetas, pie y tablas de la cohorte (normalizada de 100 ingresos o a su tamaño real). Sin React ni DOM.
+// Lógica pura de la radiografía de ingresos de DAI Quantum: barras apiladas por quién paga, tarjetas, pie y tablas de la cohorte (como porcentaje de los ingresos base o a su tamaño real). Sin React ni DOM.
 import type { RadiografiaIngresos } from "./quantum";
-import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones } from "./quantum";
+import { formatoCifra, formatoDiferencia } from "./quantum";
 import { PALETA } from "./paleta";
 import { COLOR_PAGADOR } from "./quantumGraficos";
-import { DISENO, FRACCION_BARRA, cifraPersonas, descripcionCohorte, escalaLineal, maximoRedondo, type ItemLeyenda, type ModoCohorte, type Marca, type TablaTexto } from "./quantumRadiografia";
+import { DISENO, FRACCION_BARRA, cifraMonto, cifraPersonas, cifraTabla, descripcionCohorte, diferenciaMonto, escalaLineal, maximoRedondo, type ItemLeyenda, type ModoCohorte, type Marca, type TablaTexto } from "./quantumRadiografia";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.radiografiaIngresos;
@@ -101,14 +101,13 @@ export function leyendaIngresos(r: Pick<RadiografiaIngresos, "filas" | "pagadore
 // ---- Tarjetas ----
 export interface TarjetaIngreso { id: "ingreso" | "quienPaga" | "noPercibido" | "porSemestre"; etiqueta: string; base: string; escenario: string; diferencia: string; detalle?: string }
 
-const cifraM = (n: number): string => formatoCifra(n);
 const parte = (valor: number, total: number): number | null => (total > 0 ? (valor / total) * 100 : null);
 
-/** Las cuatro cifras de la cohorte: base → escenario y su diferencia con signo (con porcentaje si la base no es cero). `nombre`: nombre en español de un pagador. */
-export function tarjetasIngresos(r: Pick<RadiografiaIngresos, "pagadores_ingreso" | "totales">, nombre: (pagador: string) => string): TarjetaIngreso[] {
+/** Las cuatro cifras de la cohorte: base → escenario y su diferencia con signo (en «reales» con porcentaje si la base no es cero; en «porcentaje», en pp). `nombre`: nombre en español de un pagador. */
+export function tarjetasIngresos(r: Pick<RadiografiaIngresos, "pagadores_ingreso" | "totales">, nombre: (pagador: string) => string, modo: ModoCohorte = "reales"): TarjetaIngreso[] {
   const T = r.totales;
   const M = TX.metricas;
-  const total = (t: { base: number; escenario: number }) => ({ base: cifraM(t.base), escenario: cifraM(t.escenario), diferencia: formatoDiferenciaMillones(t.base, t.escenario) });
+  const total = (t: { base: number; escenario: number }) => ({ base: cifraMonto(t.base, modo), escenario: cifraMonto(t.escenario, modo), diferencia: diferenciaMonto(t.base, t.escenario, modo) });
   // El pagador que más aporta en el escenario (si no hay ingreso, en la base): su parte del ingreso en cada caso.
   const mayor = [...r.pagadores_ingreso].sort((a, b) => (T.por_pagador[b]?.escenario ?? 0) - (T.por_pagador[a]?.escenario ?? 0))[0];
   const pb = mayor ? parte(T.por_pagador[mayor]?.base ?? 0, T.ingreso_total.base) : null;
@@ -133,19 +132,19 @@ const anioDeLaUnidad = (unidad: string): string | null => unidad.match(/\b(\d{4}
 
 const mayuscula = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
 
-/** «Cohorte normalizada de 100 ingresos · M$ de 2024, monto facturado (no recaudado) · año de referencia 2031» (en «reales»: «Cohorte de N ingresos proyectados para 2031 · …»). */
-export function textoPieIngresos(r: Pick<RadiografiaIngresos, "unidad">, anioReferencia: number, modo: ModoCohorte = "cada100", tamano = 100): string {
+/** «Cohorte expresada como porcentaje de los ingresos base del año de referencia · montos como porcentaje del arancel facturado de la base (no recaudado) · año de referencia 2031» (en «reales»: «Cohorte de N ingresos proyectados para 2031 · M$ de 2024, monto facturado (no recaudado) · …»). */
+export function textoPieIngresos(r: Pick<RadiografiaIngresos, "unidad">, anioReferencia: number, modo: ModoCohorte = "porcentaje", tamano = 100): string {
   const anio = anioDeLaUnidad(r.unidad);
-  const unidad = anio ? TX.unidadMonto.replace("{anio}", anio) : r.unidad;
+  const unidad = modo === "porcentaje" ? TX.unidadPorcentaje : anio ? TX.unidadMonto.replace("{anio}", anio) : r.unidad;
   return TX.pie.replace("{cohorte}", mayuscula(descripcionCohorte(modo, tamano, anioReferencia))).replace("{unidad}", unidad).replace("{anio}", String(anioReferencia));
 }
 
 /** Texto que presenta la cohorte en la explicación de la tarjeta de ingresos. */
 export function textoSubIngresos(modo: ModoCohorte, anioReferencia: number, tamano: number): string {
-  return modo === "reales" ? TX.subReales.replace("{n}", cifraPersonas(tamano, "reales")).replace("{anio}", String(anioReferencia)) : TX.sub;
+  return modo === "reales" ? TX.subReales.replace("{n}", cifraPersonas(tamano, "reales")).replace("{anio}", String(anioReferencia)) : TX.subPorcentaje;
 }
 
-export function textoAriaIngresos(r: Pick<RadiografiaIngresos, "filas">, modo: ModoCohorte = "cada100", anioReferencia = 0, tamano = 100): string {
+export function textoAriaIngresos(r: Pick<RadiografiaIngresos, "filas">, modo: ModoCohorte = "porcentaje", anioReferencia = 0, tamano = 100): string {
   return TX.aria.replace("{cohorte}", descripcionCohorte(modo, tamano, anioReferencia)).replace("{j}", String(r.filas.length));
 }
 
@@ -156,26 +155,26 @@ export function textosAvisosIngresos(avisos: readonly string[]): string[] {
 }
 
 // ---- Tablas (alternativa accesible: los mismos números del dibujo) ----
-const flecha = (a: number, b: number): string => `${formatoCifra(a)} ${QUANTUM_TEXTOS.radiografia.flecha} ${formatoCifra(b)}`;
+const flecha = (a: number, b: number, modo: ModoCohorte): string => `${cifraTabla(a, modo)} ${QUANTUM_TEXTOS.radiografia.flecha} ${cifraTabla(b, modo)}`;
 
 /** Ingreso por semestre y pagador (base → escenario), el total y el rango 5–95 % del total del escenario. */
-export function tablaIngresos(r: RadiografiaIngresos, nombre: (pagador: string) => string): TablaTexto {
+export function tablaIngresos(r: RadiografiaIngresos, nombre: (pagador: string) => string, modo: ModoCohorte = "reales"): TablaTexto {
   return {
     columnas: [TX.columnas.semestre, ...r.pagadores_ingreso.map(nombre), TX.columnas.total, TX.columnas.rango],
     filas: r.filas.map((f) => [
-      String(f.semestre), ...r.pagadores_ingreso.map((_, i) => flecha(f.ingreso_base[i] ?? 0, f.ingreso_escenario[i] ?? 0)),
-      flecha(suma(f.ingreso_base), suma(f.ingreso_escenario)), `${formatoCifra(f.ingreso_p5)} a ${formatoCifra(f.ingreso_p95)}`,
+      String(f.semestre), ...r.pagadores_ingreso.map((_, i) => flecha(f.ingreso_base[i] ?? 0, f.ingreso_escenario[i] ?? 0, modo)),
+      flecha(suma(f.ingreso_base), suma(f.ingreso_escenario), modo), `${cifraTabla(f.ingreso_p5, modo)} a ${cifraTabla(f.ingreso_p95, modo)}`,
     ]),
   };
 }
 
 /** Lo que se deja de percibir por semestre y pagador (base → escenario) y el total. */
-export function tablaNoPercibido(r: RadiografiaIngresos, nombre: (pagador: string) => string): TablaTexto {
+export function tablaNoPercibido(r: RadiografiaIngresos, nombre: (pagador: string) => string, modo: ModoCohorte = "reales"): TablaTexto {
   return {
     columnas: [TX.columnas.semestre, ...r.pagadores_no_percibido.map(nombre), TX.columnas.total],
     filas: r.filas.map((f) => [
-      String(f.semestre), ...r.pagadores_no_percibido.map((_, i) => flecha(f.no_percibido_base[i] ?? 0, f.no_percibido_escenario[i] ?? 0)),
-      flecha(suma(f.no_percibido_base), suma(f.no_percibido_escenario)),
+      String(f.semestre), ...r.pagadores_no_percibido.map((_, i) => flecha(f.no_percibido_base[i] ?? 0, f.no_percibido_escenario[i] ?? 0, modo)),
+      flecha(suma(f.no_percibido_base), suma(f.no_percibido_escenario), modo),
     ]),
   };
 }

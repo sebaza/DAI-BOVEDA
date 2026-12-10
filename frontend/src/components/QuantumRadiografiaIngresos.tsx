@@ -1,15 +1,14 @@
 "use client";
 
-// «Cómo se forma el ingreso por arancel»: la misma cohorte de la radiografía del motor (normalizada de 100 ingresos o a su tamaño real, según su selector), en pesos. Vista principal: el flujo del arancel facturado hacia
-// sus destinos (quién paga y lo que la UCN no percibe), con el escenario en el alto de cada destino y la base como marca punteada; debajo, la tira «Por cada $100 facturados».
+// «Cómo se forma el ingreso por arancel»: la misma cohorte de la radiografía del motor (como porcentaje de los ingresos base o a su tamaño real, según su selector), en pesos. Vista principal: el flujo del arancel facturado hacia
+// sus destinos (quién paga y lo que la UCN no percibe), con el escenario en el alto de cada destino y la base como marca punteada; debajo, la tira «Composición del arancel facturado (%)».
 // Presentacional: el dibujo es SVG sin animación; los mismos números (y los de cada semestre) están en las tablas plegadas. Monto facturado, no recaudado.
 import { useMemo } from "react";
 
 import type { ResultadoRadiografia } from "../lib/quantum";
-import { formatoCifra } from "../lib/quantum";
 import { PALETA } from "../lib/paleta";
-import { COLOR_CASCADA, DISENO_FLUJO, DISENO_TIRA, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, leyendaFlujo, porCada100, tablaFlujo, textoAriaFlujo, textoAriaPorCien, type Flujo, type PorCada100 } from "../lib/quantumFlujo";
-import { descripcionCohorte, lineaCifras, type ModoCohorte, type TablaTexto } from "../lib/quantumRadiografia";
+import { COLOR_CASCADA, DISENO_FLUJO, DISENO_TIRA, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, leyendaFlujo, composicionArancel, tablaFlujo, textoAriaFlujo, textoAriaComposicion, type Flujo, type ComposicionArancel } from "../lib/quantumFlujo";
+import { cifraMonto, cifraTabla, descripcionCohorte, lineaCifras, type ModoCohorte, type TablaTexto } from "../lib/quantumRadiografia";
 import { tablaIngresos, tablaNoPercibido, tarjetasIngresos, textoPieIngresos, textoSubIngresos, textosAvisosIngresos } from "../lib/quantumRadiografiaIngresos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { CARD, FILA, TablaScroll, TD, TH, useAncho } from "./NeuralUI";
@@ -52,6 +51,7 @@ const esNoPercibido = (id: string): boolean => id === "noPercibido";
 const relleno = (id: string, color: string): string => (esNoPercibido(id) ? COLOR_CASCADA.resta : color);
 
 function DibujoFlujo({ flujo, ancho, cohorte }: { flujo: Flujo; ancho: number; cohorte: string }) {
+  const modo = flujo.modo ?? "reales";
   const g = useMemo(() => geometriaFlujo(flujo, ancho), [flujo, ancho]);
   const D = DISENO_FLUJO;
   const o = g.origen;
@@ -70,7 +70,7 @@ function DibujoFlujo({ flujo, ancho, cohorte }: { flujo: Flujo; ancho: number; c
         const d = flujo.destinos.find((x) => x.id === n.id)!;
         return (
           <g key={n.id}>
-            <title>{`${d.etiqueta}: ${formatoCifra(d.base)} → ${formatoCifra(d.escenario)} M$${d.etiquetaDelta ? ` (${d.etiquetaDelta})` : ""}`}</title>
+            <title>{`${d.etiqueta}: ${cifraTabla(d.base, modo)} → ${cifraMonto(d.escenario, modo)}${d.etiquetaDelta ? ` (${d.etiquetaDelta})` : ""}`}</title>
             <rect x={n.x} y={n.y} width={n.ancho} height={n.alto} fill={relleno(n.id, n.color)} stroke={esNoPercibido(n.id) ? COLOR_CASCADA.restaBorde : "none"} strokeWidth={esNoPercibido(n.id) ? 1 : 0} />
             <line x1={n.x - 3} x2={n.x + n.ancho + 3} y1={n.yBase} y2={n.yBase} stroke={PALETA.fg} strokeWidth={1.5} strokeDasharray="3 2" />
           </g>
@@ -100,8 +100,8 @@ function DibujoFlujo({ flujo, ancho, cohorte }: { flujo: Flujo; ancho: number; c
 }
 
 const ALTO_BARRA = 18;
-function DibujoTira({ tira, ancho }: { tira: PorCada100; ancho: number }) {
-  const T = FLUJO.porCien;
+function DibujoTira({ tira, ancho }: { tira: ComposicionArancel; ancho: number }) {
+  const T = FLUJO.composicion;
   const D = DISENO_TIRA;
   const x0 = tira.mostrarBase ? D.anchoRotulo : 0;
   const yBase = 20;
@@ -109,7 +109,7 @@ function DibujoTira({ tira, ancho }: { tira: PorCada100; ancho: number }) {
   const alto = yEsc + ALTO_BARRA + 4;
   return (
     <>
-    <svg role="img" aria-label={textoAriaPorCien(tira)} width={ancho} height={alto} viewBox={`0 0 ${ancho} ${alto}`} style={TEXTO} className="block max-w-none">
+    <svg role="img" aria-label={textoAriaComposicion(tira)} width={ancho} height={alto} viewBox={`0 0 ${ancho} ${alto}`} style={TEXTO} className="block max-w-none">
       <text x={0} y={12} fill={PALETA.fg} fontWeight={600}>{T.titulo}</text>
       {tira.mostrarBase ? null : <text x={ancho} y={12} textAnchor="end" fill={PALETA.muted}>{T.mismaComposicion}</text>}
       {tira.mostrarBase ? (
@@ -135,11 +135,11 @@ function DibujoTira({ tira, ancho }: { tira: PorCada100; ancho: number }) {
 
 export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando, modo, tamanoCohorte }: { rad: NonNullable<ResultadoRadiografia["ingresos"]>; anioReferencia: number; cargando: boolean; modo: ModoCohorte; tamanoCohorte: number }) {
   const [medida, ancho] = useAncho<HTMLDivElement>();
-  const linea = useMemo(() => lineaCifras(tarjetasIngresos(rad, nombrePagador)), [rad]);
-  const flujo = useMemo(() => construirFlujo(rad, nombrePagador), [rad]);
-  const tira = useMemo(() => porCada100(flujo, Math.max(ancho, DISENO_FLUJO.anchoMinimo)), [flujo, ancho]);
-  const ingreso = useMemo(() => tablaIngresos(rad, nombrePagador), [rad]);
-  const noPercibido = useMemo(() => tablaNoPercibido(rad, nombrePagador), [rad]);
+  const linea = useMemo(() => lineaCifras(tarjetasIngresos(rad, nombrePagador, modo)), [rad, modo]);
+  const flujo = useMemo(() => construirFlujo(rad, nombrePagador, modo), [rad, modo]);
+  const tira = useMemo(() => composicionArancel(flujo, Math.max(ancho, DISENO_FLUJO.anchoMinimo)), [flujo, ancho]);
+  const ingreso = useMemo(() => tablaIngresos(rad, nombrePagador, modo), [rad, modo]);
+  const noPercibido = useMemo(() => tablaNoPercibido(rad, nombrePagador, modo), [rad, modo]);
   const tablaPasos = useMemo(() => tablaFlujo(flujo), [flujo]);
   const leyenda = useMemo(() => leyendaFlujo(flujo), [flujo]);
   const avisos = textosAvisosIngresos(rad.avisos);
@@ -164,9 +164,9 @@ export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando, modo
           <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoPieIngresos(rad, anioReferencia, modo, tamanoCohorte)}</p>
           <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoSubIngresos(modo, anioReferencia, tamanoCohorte)}</p>
           {avisos.length > 0 ? <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]" aria-label={TX.notas}>{avisos.map((a) => <li key={a}>{a}</li>)}</ul> : null}
-          <Tabla titulo={FLUJO.tablaTitulo} tabla={tablaPasos} etiqueta={FLUJO.tablaAria} minimo="28rem" />
-          <Tabla titulo={TX.tablaIngresoTitulo} tabla={ingreso} etiqueta={TX.tablaAria} />
-          <Tabla titulo={TX.tablaNoPercibidoTitulo} tabla={noPercibido} etiqueta={TX.tablaAria} />
+          <Tabla titulo={modo === "reales" ? FLUJO.tablaTitulo : FLUJO.tablaTituloPorcentaje} tabla={tablaPasos} etiqueta={FLUJO.tablaAria} minimo="28rem" />
+          <Tabla titulo={modo === "reales" ? TX.tablaIngresoTitulo : TX.tablaIngresoTituloPorcentaje} tabla={ingreso} etiqueta={TX.tablaAria} />
+          <Tabla titulo={modo === "reales" ? TX.tablaNoPercibidoTitulo : TX.tablaNoPercibidoTituloPorcentaje} tabla={noPercibido} etiqueta={TX.tablaAria} />
         </div>
       </details>
     </section>

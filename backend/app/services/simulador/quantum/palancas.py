@@ -13,14 +13,20 @@ Rate levers scale only ``eliminacion`` + ``dejo_ucn`` (``retencion_primer_anio``
 ``egreso`` (``egreso_oportuno`` at slots >= duracion_nominal - 1); ``cambio_programa`` is never touched. The two ``pp`` levers solve, per program
 and per distinct year fraction, the factor ``f`` in ``[0, 20]`` by bisection on the base Dirichlet means so that the fresh-cohort retention (or
 timely graduation) moves by the target; a target out of reach uses the closest bound and reports ``saturada:<cod>``.
+
+The extras of a ``vacantes`` lever follow D131's own trajectory (D138): once every rate lever has written its multipliers, ``mezcla.aplicar`` mixes
+that curve into the cohort they join as one more multiplier on ``mult`` (composed last, on top of the other levers). A step without a curve (a
+scenario saved before D138) leaves its extras on the program's mean rates and reports ``vacantes_sin_trayectoria``.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Literal, Sequence, Tuple
+from typing import Any, Dict, List, Literal, Mapping, Sequence, Tuple
 
 import numpy as np
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
+from . import historia as modulo_historia
+from . import mezcla
 from .motor import Ajustes, DatosMotor, semestres_del_horizonte
 
 TipoPalanca = Literal["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "arancel",
@@ -73,11 +79,23 @@ class Aplicacion(BaseModel):
 
 
 class Palanca(BaseModel):
+    """A lever. ``referencia`` (D139, only ``retencion_primer_anio`` and ``salida_posterior``) replaces ``valor``, which is then ignored: each program
+    of the scope takes its own best year, worst year or recent average of the data version's history. Left out of the dump when ``None``, so a
+    scenario without it keeps its fingerprint and its stored form."""
+
     tipo: TipoPalanca
     alcance: Alcance
     valor: float
     unidad: Literal["absoluto", "porcentaje", "pp", "personas"]
     aplicacion: Aplicacion
+    referencia: Literal["mejor", "peor", "reciente"] | None = None
+
+    @model_serializer(mode="wrap")
+    def _sin_referencia_vacia(self, siguiente: Any) -> dict:
+        doc = siguiente(self)
+        if doc.get("referencia") is None:
+            doc.pop("referencia", None)
+        return doc
 
 
 class Escenario(BaseModel):
@@ -167,13 +185,20 @@ def _tramo(vacantes: Dict[str, List[dict]], cod: str, valor: float) -> dict | No
     return None
 
 
+def _con_tramo(idx: np.ndarray, datos: DatosMotor, vacantes: Dict[str, List[dict]], valor: float) -> np.ndarray:
+    """The programs of ``idx`` that have a D131 step with change ``valor``: the ones a ``vacantes`` lever can move."""
+    return np.array([i for i in idx if _tramo(vacantes, datos.programas[i], valor) is not None], dtype=np.int64)
+
+
 # --------------------------------------------------------------------------------------------------------------------------------------------
 # Validation
 # --------------------------------------------------------------------------------------------------------------------------------------------
 
-def validar(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], ingresos_base: np.ndarray | None = None) -> None:
+def validar(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], ingresos_base: np.ndarray | None = None, *,
+            historia: Mapping[str, Any] | None = None) -> None:
     """Raises ``ErrorPalanca`` for anything the engine should not be asked to run; returns ``None`` otherwise. ``ingresos_base`` (one entry per
-    program) bounds the absolute intake lever; without it that bound is not checked."""
+    program) bounds the absolute intake lever; without it that bound is not checked. ``historia`` (the yearly history of the data version) is
+    needed by the levers with a ``referencia``."""
     tope = TOPE_REALIZACIONES_UCN if esc.alcance_vista.tipo == "ucn" else TOPE_REALIZACIONES
     if not 1 <= esc.realizaciones <= tope:
         raise ErrorPalanca("realizaciones", f"El número de realizaciones debe estar entre 1 y {tope} para este alcance.")
@@ -183,10 +208,16 @@ def validar(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], 
     for lever in esc.palancas:
         if lever.unidad not in _UNIDADES[lever.tipo]:
             permitidas = " o ".join(_UNIDADES[lever.tipo])
-            raise ErrorPalanca("palancas", f"La palanca «{lever.tipo}» se expresa en {permitidas}, no en {lever.unidad}.")
-        if not np.isfinite(lever.valor):
+            raise ErrorPalanca("palancas", f"La variable «{lever.tipo}» se expresa en {permitidas}, no en {lever.unidad}.")
+        if lever.referencia is not None:
+            if lever.tipo not in modulo_historia.CON_REFERENCIA:
+                raise ErrorPalanca("palancas", f"La referencia histórica solo se puede usar en retención de primer año y salida posterior, no en «{lever.tipo}».")
+            if not historia:
+                raise ErrorPalanca("palancas", "Esta versión de datos no trae historia anual: no se puede usar una referencia histórica "
+                                               "(mejor año, peor año o promedio reciente).")
+        elif not np.isfinite(lever.valor):
             raise ErrorPalanca("palancas", f"El valor de «{lever.tipo}» debe ser un número finito.")
-        if lever.tipo in RANGOS and not (lever.tipo == "matricula_nueva" and lever.unidad == "absoluto"):
+        if lever.referencia is None and lever.tipo in RANGOS and not (lever.tipo == "matricula_nueva" and lever.unidad == "absoluto"):
             minimo, maximo = RANGOS[lever.tipo]
             if not minimo <= lever.valor <= maximo:
                 raise ErrorPalanca("palancas", f"El valor de «{lever.tipo}» debe estar entre {minimo:g} y {maximo:g}.")
@@ -201,12 +232,10 @@ def validar(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], 
                                                f"{tope:g}: el 50 % de los ingresos base de la carrera {datos.programas[quien]}, la de menos ingresos "
                                                "del alcance.")
         if lever.tipo == "vacantes":
-            for i in idx:
-                cod = datos.programas[i]
-                if not vacantes.get(cod):
-                    raise ErrorPalanca("palancas", f"La carrera {cod} no tiene tramos de vacantes disponibles.")
-                if _tramo(vacantes, cod, lever.valor) is None:
-                    raise ErrorPalanca("palancas", f"La carrera {cod} no tiene un tramo de vacantes con variación {lever.valor:g}.")
+            # Programs without a D131 step for this change are skipped (see ``resolver``); the lever is invalid only when none can move.
+            idx = _con_tramo(idx, datos, vacantes, lever.valor)
+            if idx.size == 0:
+                raise ErrorPalanca("palancas", f"Ninguna carrera del alcance tiene un tramo de vacantes con variación {lever.valor:g}.")
         if lever.tipo in ("vacantes", "matricula_nueva"):
             fr = _fracciones(lever.aplicacion, anios)
             for i in idx:
@@ -266,13 +295,17 @@ def _curva(tipo: str, medias: np.ndarray, tope: np.ndarray, duracion: np.ndarray
     return acumulado
 
 
-def _resolver_f(tipo: str, medias: np.ndarray, tope: np.ndarray, duracion: np.ndarray, objetivo_pp: float) -> Tuple[np.ndarray, np.ndarray]:
-    """Factor ``f`` per program that moves retention (or timely graduation) by ``objetivo_pp`` percentage points, and which programs saturated."""
+def _resolver_f(tipo: str, medias: np.ndarray, tope: np.ndarray, duracion: np.ndarray,
+                objetivo_pp: float | np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """Factor ``f`` per program that moves retention (or timely graduation) by ``objetivo_pp`` percentage points (one number for every program, or
+    one per program), and which programs saturated. A program with a target of 0 keeps ``f = 1``."""
     n = medias.shape[0]
-    if objetivo_pp == 0.0:
+    objetivo = np.broadcast_to(np.asarray(objetivo_pp, dtype=float), (n,))
+    cero = objetivo == 0.0
+    if cero.all():
         return np.ones(n), np.zeros(n, dtype=bool)
     base = _curva(tipo, medias, tope, duracion, np.ones(n))
-    meta = base - objetivo_pp / 100.0 if tipo == "retencion_primer_anio" else base + objetivo_pp / 100.0
+    meta = base - objetivo / 100.0 if tipo == "retencion_primer_anio" else base + objetivo / 100.0
     en_cero = _curva(tipo, medias, tope, duracion, np.full(n, _F_MIN))
     en_tope = _curva(tipo, medias, tope, duracion, np.full(n, _F_MAX))
     bajo, alto = np.full(n, _F_MIN), np.full(n, _F_MAX)
@@ -284,7 +317,7 @@ def _resolver_f(tipo: str, medias: np.ndarray, tope: np.ndarray, duracion: np.nd
     f = (bajo + alto) / 2.0
     f = np.where(meta <= en_cero + _TOLERANCIA, _F_MIN, np.where(meta >= en_tope - _TOLERANCIA, _F_MAX, f))
     saturada = (meta < en_cero - _TOLERANCIA) | (meta > en_tope + _TOLERANCIA)
-    return f, saturada
+    return np.where(cero, 1.0, f), saturada & ~cero
 
 
 def _aplicar_factor(mult: np.ndarray, semestres: np.ndarray, indices: np.ndarray, tipo: str, factor: np.ndarray, medias: np.ndarray,
@@ -309,13 +342,21 @@ def _aplicar_factor(mult: np.ndarray, semestres: np.ndarray, indices: np.ndarray
 # Resolution
 # --------------------------------------------------------------------------------------------------------------------------------------------
 
-def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], ingresos_base: np.ndarray) -> Tuple[Ajustes, List[str]]:
-    """Builds the engine ``Ajustes`` of a scenario (``ingresos`` ``(A, P)``, ``mult`` ``(S, P, J, 5)``) and the ``avisos`` codes."""
+def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], ingresos_base: np.ndarray, *,
+             con_mezcla: bool = True, historia: Mapping[str, Any] | None = None) -> Tuple[Ajustes, List[str]]:
+    """Builds the engine ``Ajustes`` of a scenario (``ingresos`` ``(A, P)``, ``mult`` ``(S, P, J, 5)``) and the ``avisos`` codes. ``con_mezcla=False``
+    leaves out the D138 trajectory of the extras of the ``vacantes`` levers (only their number changes): the radiography reads one multiplier per
+    ``j`` of a year and the mixture belongs to a cohort.
+
+    ``historia`` (D139): the yearly history of the data version. A lever with a ``referencia`` takes, per program, its best year, worst year or
+    recent average (``historia.valores_por_programa``) instead of ``valor`` and applies it with the usual per-program mechanics; a program without a
+    usable history is not moved and reports ``referencia_sin_historia:<cod>``. A manual value outside the observed range of the lever's scope
+    reports ``fuera_de_lo_observado:<tipo>`` (never blocks)."""
     p_total, j_total = np.asarray(datos.stock).shape
     base = np.asarray(ingresos_base, dtype=float)
     if base.shape != (p_total,) or not np.all(np.isfinite(base)) or np.any(base < 0):
         raise ValueError(f"ingresos_base must be a non-negative array of shape ({p_total},)")
-    validar(esc, datos, vacantes, base)
+    validar(esc, datos, vacantes, base, historia=historia)
     anios = _anios_proyectados(datos, esc)
     y0, semestres = anios[0] - 1, semestres_del_horizonte(esc.horizonte_anios)
     anio_semestre = np.array([y0 + (s + 1) // 2 for s in range(semestres)])
@@ -325,6 +366,11 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
     medias = _medias(np.asarray(datos.alfa, dtype=float))
     duracion = np.rint(np.asarray(datos.duracion_nominal, dtype=float)).astype(np.int64)
     saturadas: set = set()
+    omitidas: set = set()
+    sin_historia: set = set()
+    fuera: set = set()
+    aportes: Dict[Tuple[int, int], List[Tuple[float, mezcla.CurvaD131 | None]]] = {}  # (year index, program) -> extras and the curve of each
+    sin_trayectoria = False
 
     for lever in esc.palancas:
         if lever.tipo in CONTABLES:
@@ -339,26 +385,76 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
                     por_carrera = np.where(base[idx] > 0, lever.valor, 0.0) if lever.unidad == "absoluto" else base[idx] * lever.valor / 100.0
                     cambio[a, idx] += por_carrera * f
                 else:
-                    for i in idx:
+                    for i in _con_tramo(idx, datos, vacantes, lever.valor):
                         tramo = _tramo(vacantes, datos.programas[i], lever.valor)
-                        cambio[a, i] += (lever.valor - float(tramo.get("vacantes_sin_llenar") or 0.0)) * f
+                        extras = (lever.valor - float(tramo.get("vacantes_sin_llenar") or 0.0)) * f
+                        cambio[a, i] += extras
+                        if abs(extras) > 1e-12 and con_mezcla:
+                            curva = mezcla.curva_de_tramo(mezcla.acumulado(vacantes.get(datos.programas[i]), lever.valor) or {})
+                            sin_trayectoria |= curva is None
+                            aportes.setdefault((a, int(i)), []).append((extras, curva))
+            if lever.tipo == "vacantes":  # programs with intake but no step for this change do not move: say which ones
+                con_tramo = set(_con_tramo(idx, datos, vacantes, lever.valor).tolist())
+                omitidas.update(datos.programas[i] for i in idx if int(i) not in con_tramo and base[i] > 0)
             continue
+        if lever.referencia is not None:
+            por_programa, faltan = modulo_historia.valores_por_programa(historia, datos, lever.tipo, lever.referencia)
+            objetivo = por_programa[idx]
+            sin_historia.update(datos.programas[i] for i in idx if datos.programas[i] in faltan)
+        else:
+            objetivo = np.full(len(idx), lever.valor)
+            if lever.tipo in modulo_historia.CON_HISTORIA and lever.valor != 0:
+                banda = modulo_historia.franja(historia, datos, base, idx, lever.tipo)
+                if banda is not None and not banda["minimo"] - 1e-9 <= lever.valor <= banda["maximo"] + 1e-9:
+                    fuera.add(lever.tipo)
         for fraccion in np.unique(fr[fr > 0]):
             sems = np.flatnonzero(np.isin(anio_semestre, [y for y, f in zip(anios, fr) if f == fraccion]))
             if lever.tipo == "salida_posterior":
-                factor = np.full(len(idx), 1.0 + lever.valor * fraccion / 100.0)
+                factor = 1.0 + objetivo * fraccion / 100.0
                 recortada = _aplicar_factor(mult, sems, idx, lever.tipo, factor, medias, duracion)
                 alcanzada = recortada
             else:
                 tope = _tope_factor(medias[idx], _EVENTOS_SALIDA if lever.tipo == "retencion_primer_anio" else _EVENTOS_EGRESO)
-                factor, alcanzada = _resolver_f(lever.tipo, medias[idx], tope, duracion[idx], lever.valor * fraccion)
+                factor, alcanzada = _resolver_f(lever.tipo, medias[idx], tope, duracion[idx], objetivo * fraccion)
                 _aplicar_factor(mult, sems, idx, lever.tipo, factor, medias, duracion)  # clipped cells are already part of the solved curve
             saturadas.update(datos.programas[i] for i, marca in zip(idx, alcanzada) if marca)
 
+    if aportes:  # last: the survival the mixture is built on already includes every other rate lever
+        saturadas.update(datos.programas[i] for i in mezcla.aplicar(mult, medias, base, aportes))
     ingresos = np.maximum(ingresos + cambio, 0.0)
-    avisos = {f"saturada:{cod}" for cod in saturadas}
+    avisos = ({f"saturada:{cod}" for cod in saturadas} | {f"vacantes_omitida:{cod}" for cod in omitidas}
+              | {f"referencia_sin_historia:{cod}" for cod in sin_historia} | {f"fuera_de_lo_observado:{tipo}" for tipo in fuera})
+    if sin_trayectoria:
+        avisos.add("vacantes_sin_trayectoria")
     if any(lever.tipo in _EFECTO for lever in esc.palancas):
         avisos.add("supuesto_efecto")
     if any(lever.tipo in CONTABLES for lever in esc.palancas):
         avisos.add("contable_sin_efecto_matricula")
     return Ajustes(ingresos=ingresos, mult=mult), sorted(avisos)
+
+
+# --------------------------------------------------------------------------------------------------------------------------------------------
+# Base values of the effect levers (descriptor)
+# --------------------------------------------------------------------------------------------------------------------------------------------
+
+def metrica_base(tipo: str, datos: DatosMotor) -> np.ndarray:
+    """Base value, per program, of the measure ``tipo`` moves, from the engine's own expected rates (``f = 1``), as a fraction: the fresh cohort's
+    retention over slots 1-2 (``retencion_primer_anio``), its cumulative egreso up to ``duracion + 2`` (``egreso_oportuno``) and, for
+    ``salida_posterior``, the per-semester exit hazard (eliminacion + dejo_ucn) over slots 3 to ``duracion + 2``, weighted by the expected people at
+    risk of each slot."""
+    medias = _medias(np.asarray(datos.alfa, dtype=float))
+    n, j = medias.shape[:2]
+    duracion = np.rint(np.asarray(datos.duracion_nominal, dtype=float)).astype(np.int64)
+    if tipo == "retencion_primer_anio":
+        return 1.0 - _curva(tipo, medias, _tope_factor(medias, _EVENTOS_SALIDA), duracion, np.ones(n))
+    if tipo == "egreso_oportuno":
+        return _curva(tipo, medias, _tope_factor(medias, _EVENTOS_EGRESO), duracion, np.ones(n))
+    horizonte = np.where(duracion > 0, duracion + 2, j)  # last slot number counted
+    vivo, num, den = np.ones(n), np.zeros(n), np.zeros(n)
+    for k in range(int(horizonte.max())):
+        ev = medias[:, min(k, j - 1), :4]
+        dentro = (k >= 2) & (k + 1 <= horizonte)
+        num += np.where(dentro, vivo * (ev[:, 2] + ev[:, 3]), 0.0)
+        den += np.where(dentro, vivo, 0.0)
+        vivo = vivo * np.clip(1.0 - ev.sum(-1), 0.0, 1.0)
+    return np.where(den > 0, num / np.where(den > 0, den, 1.0), 0.0)

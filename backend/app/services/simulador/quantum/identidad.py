@@ -4,17 +4,39 @@ from __future__ import annotations
 import hashlib
 import json
 
-from pydantic import BaseModel
+from typing import Any
+
+from pydantic import BaseModel, model_serializer
 
 from app.services.simulador.quantum.motor import VERSION_MOTOR
 from app.services.simulador.quantum.palancas import Escenario
 
 
+class AnioD131(BaseModel):
+    """Expected people of a D131 step at the end of a calendar year (signed, as the mart gives them): still enrolled, graduated and gone."""
+
+    anio: int
+    siguen: float
+    egresados: float
+    salidas: float
+
+
 class TramoD131(BaseModel):
-    """One D131 vacancy step a saved scenario used: the change of vacancies and the expected vacancies left unfilled for that program."""
+    """One D131 vacancy step a saved scenario used: the change of vacancies and the expected vacancies left unfilled for that program, plus (D138)
+    the curve of the people of the step (``n`` effective people and their yearly outcomes) when the step had one. A scenario saved before D138 has
+    neither and keeps its two keys when dumped."""
 
     delta: float
     vacantes_sin_llenar: float
+    n: float | None = None
+    anios: list[AnioD131] | None = None
+    # The curve is the cumulative one of the 5-vacancy slices up to ``delta`` (``mezcla.acumulado``), so a replay never adds the slices again.
+    acumulado: bool | None = None
+
+    @model_serializer(mode="wrap")
+    def _sin_curva_vacia(self, siguiente: Any) -> dict:
+        doc = siguiente(self)
+        return {k: v for k, v in doc.items() if v is not None or k not in ("n", "anios", "acumulado")}
 
 
 # D131 steps used by a scenario, by program code (only the steps its ``vacantes`` levers use; ``{}`` when it has none).

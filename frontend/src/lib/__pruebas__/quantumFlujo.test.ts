@@ -1,11 +1,11 @@
-// Tests of the pure helpers of the DAI Quantum revenue flow (billed tariff -> destinations) and of the «per $100 billed» strip.
+// Tests of the pure helpers of the DAI Quantum revenue flow (billed tariff -> destinations) and of the «composition of the billed tuition (%)» strip.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { FilaRadiografiaIngresos, RadiografiaIngresos } from "../quantum";
 import { FONDO, PALETA } from "../paleta";
 import { COLOR_PAGADOR } from "../quantumGraficos";
-import { DISENO_FLUJO, MINIMO_CAMBIO_FLUJO, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, leyendaFlujo, porCada100, tablaFlujo, textoAriaFlujo } from "../quantumFlujo";
+import { DISENO_FLUJO, MINIMO_CAMBIO_FLUJO, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, leyendaFlujo, composicionArancel, tablaFlujo, textoAriaComposicion, textoAriaFlujo } from "../quantumFlujo";
 
 const PAG = ["gratuidad", "cae", "fscu", "becas_externas", "otros_beneficios", "saldo"];
 const NP = ["gratuidad_ucn", "rebaja_gratuidad", "becas_internas", "posicionamiento", "decil"];
@@ -178,10 +178,10 @@ describe("geometriaFlujo", () => {
   });
 });
 
-describe("porCada100", () => {
+describe("composicionArancel", () => {
   it("shares add up to 100 by largest remainder, for base and scenario", () => {
     const f = construirFlujo(rad([fila(1, { ingreso_escenario: [61.3, 9.1, 0, 0, 0, 31.7] })]), nombre);
-    const p = porCada100(f, 455);
+    const p = composicionArancel(f, 455);
     assert.equal(suma(p.escenario.map((s) => s.parte)), 100);
     assert.equal(suma(p.base.map((s) => s.parte)), 100);
   });
@@ -189,27 +189,27 @@ describe("porCada100", () => {
     const f = construirFlujo(rad([fila(1, {
       ingreso_base: [100 / 3, 0, 0, 0, 0, 100 / 3], ingreso_escenario: [100 / 3, 0, 0, 0, 0, 100 / 3 + 0.01], no_percibido_base: [100 / 3, 0, 0, 0, 0], no_percibido_escenario: [100 / 3 - 0.01, 0, 0, 0, 0],
     })]), nombre);
-    const partes = porCada100(f, 455).escenario.map((s) => s.parte);
+    const partes = composicionArancel(f, 455).escenario.map((s) => s.parte);
     assert.equal(suma(partes), 100);
     assert.deepEqual([...partes].sort(), [33, 33, 34]);
   });
   it("the same order and colours as the flow", () => {
     const f = construirFlujo(rad([fila(1)]), nombre);
-    const p = porCada100(f, 455);
+    const p = composicionArancel(f, 455);
     assert.deepEqual(p.escenario.map((s) => s.id), f.destinos.map((d) => d.id));
     assert.deepEqual(p.escenario.map((s) => s.color), f.destinos.map((d) => d.color));
   });
   it("shows the base bar only when some share differs by 0,5 points or more", () => {
-    const igual = porCada100(construirFlujo(rad([fila(1)]), nombre), 455);
+    const igual = composicionArancel(construirFlujo(rad([fila(1)]), nombre), 455);
     assert.equal(igual.mostrarBase, false);
-    const poco = porCada100(construirFlujo(rad([fila(1, { ingreso_escenario: [60.3, 10, 0, 0, 0, 30] })]), nombre), 455);
+    const poco = composicionArancel(construirFlujo(rad([fila(1, { ingreso_escenario: [60.3, 10, 0, 0, 0, 30] })]), nombre), 455);
     assert.equal(poco.mostrarBase, false);
-    const mucho = porCada100(construirFlujo(rad([fila(1, { ingreso_escenario: [70, 10, 0, 0, 0, 30] })]), nombre), 455);
+    const mucho = composicionArancel(construirFlujo(rad([fila(1, { ingreso_escenario: [70, 10, 0, 0, 0, 30] })]), nombre), 455);
     assert.equal(mucho.mostrarBase, true);
   });
   it("puts a label inside only the segments wide enough and the rest in a single line", () => {
     const f = construirFlujo(rad([fila(1, { ingreso_base: [60, 3, 0, 0, 0, 30], ingreso_escenario: [60, 3, 0, 0, 0, 30] })]), nombre);
-    const p = porCada100(f, 455);
+    const p = composicionArancel(f, 455);
     const dentro = p.escenario.filter((s) => s.dentro);
     const fuera = p.escenario.filter((s) => !s.dentro);
     assert.ok(dentro.length >= 2 && fuera.length >= 1);
@@ -218,13 +218,37 @@ describe("porCada100", () => {
     assert.ok(!dentro.some((s) => p.resto.includes(s.corto)));
     assert.ok(p.resto.includes(" · ") || fuera.length === 1);
   });
-  it("labels read «Nombre $parte»", () => {
-    const p = porCada100(construirFlujo(rad([fila(1)]), nombre), 700);
-    assert.match(p.escenario[0].texto, /^.+ \$\d+$/);
+  it("labels read «Nombre 43 %», with «<1 %» for a share that rounds to 0", () => {
+    const p = composicionArancel(construirFlujo(rad([fila(1)]), nombre), 700);
+    assert.match(p.escenario[0].texto, /^.+ \d+ %$/);
+    assert.ok(!p.escenario.some((s) => s.texto.includes("$")));
+    const f = construirFlujo(rad([fila(1, { ingreso_base: [60, 0.1, 0, 0, 0, 30], ingreso_escenario: [60, 0.1, 0, 0, 0, 30] })]), nombre);
+    assert.ok(composicionArancel(f, 700).escenario.some((s) => /<1 %$/.test(s.texto)));
+  });
+  it("words the strip title and aria as a composition in percent", () => {
+    const p = composicionArancel(construirFlujo(rad([fila(1)]), nombre), 700);
+    assert.match(textoAriaComposicion(p), /^Composición del arancel facturado del escenario, en porcentaje: .+ \d+ %/);
   });
   it("is empty without destinations", () => {
-    const p = porCada100({ unidad: "", facturadoBase: 0, facturadoEscenario: 0, destinos: [], hayCambios: false }, 455);
+    const p = composicionArancel({ unidad: "", facturadoBase: 0, facturadoEscenario: 0, destinos: [], hayCambios: false }, 455);
     assert.deepEqual([p.escenario.length, p.mostrarBase, p.resto], [0, false, ""]);
+  });
+});
+
+describe("flujo en modo porcentaje", () => {
+  const f = construirFlujo(rad([fila(1, { ingreso_escenario: [70, 10, 0, 0, 0, 30] })]), nombre, "porcentaje");
+  it("labels the unit, the billed amount, each destination and the differences in percent and points", () => {
+    assert.equal(f.unidad, "% del arancel facturado de la base (no recaudado)");
+    const g = geometriaFlujo(f, 560);
+    assert.match(g.origen.monto, /^[\d.,]+ %$/);
+    assert.match(g.origen.base ?? "", /^[\d.,]+ %$/);
+    assert.equal(f.destinos[0].etiquetaDelta, "+10 puntos");
+    assert.ok(g.etiquetas.every((e) => !e.monto.includes("M$") && (e.delta === null || e.delta.endsWith(" puntos"))));
+  });
+  it("keeps the table in percent with differences in points", () => {
+    const t = tablaFlujo(f);
+    assert.equal(t.filas[0][1], "135,9 %");
+    assert.ok(t.filas[1][3].startsWith("+10 puntos"));
   });
 });
 

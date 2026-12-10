@@ -309,6 +309,20 @@ def test_vacancy_lever_uses_the_d131_steps(api):
     assert ejecutar(api, esc([palanca("vacantes", 10.0, "personas", {"tipo": "carreras", "valores": ["A"]})])).status_code == 422
 
 
+def test_vacancy_lever_on_broad_scope_saves_a_snapshot_of_the_programs_that_move(api, estado):
+    estado["vacantes"]["programas"].append({"cod_programa": "B", "tramos": [{"delta": 5, "n": 90.0, "vacantes_sin_llenar": 2.0}]})
+    vac = palanca("vacantes", 5.0, "personas", {"tipo": "facultad", "valores": ["Ingenieria"]})
+    g = guardar(api, esc([vac])).json()
+    assert g["vacantes_d131"] == {"A": [{"delta": 5.0, "vacantes_sin_llenar": 1.0}], "B": [{"delta": 5.0, "vacantes_sin_llenar": 2.0}]}
+    ucn = palanca("vacantes", 5.0, "personas")
+    g2 = guardar(api, esc([ucn])).json()
+    assert sorted(g2["vacantes_d131"]) == ["A", "B"]
+    r = api.get(f"/simulador/quantum/escenarios/{g2['id']}/ejecutar", headers=_h(LECTOR)).json()
+    assert r["avisos"].count("vacantes_omitida:C") == 1 and r["diferencia"]["ingresos"][1]["esperado"] == pytest.approx(4.0 + 3.0)
+    base = api.get("/simulador/quantum/base", params={"tipo": "ucn", "valor": ""}, headers=_h(LECTOR)).json()
+    assert next(p for p in base["palancas"] if p["tipo"] == "vacantes")["pasos_alcance"] == [0.0, 5.0]
+
+
 def _vacantes_a(sin_llenar=1.0, con_tramo=True) -> dict:
     tramos = [{"delta": 0, "n": 100.0, "vacantes_sin_llenar": 0.0}]
     if con_tramo:

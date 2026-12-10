@@ -11,7 +11,7 @@ const ARCHIVOS = [
   "app/services/__init__.py",
   "app/services/simulador/__init__.py",
   `${BASE}/__init__.py`,
-  ...["datos", "finanzas", "identidad", "motor", "nucleo", "palancas", "radiografia", "schemas", "serializacion", "validacion"].map((m) => `${BASE}/${m}.py`),
+  ...["datos", "finanzas", "historia", "identidad", "mezcla", "motor", "nucleo", "palancas", "radiografia", "schemas", "serializacion", "validacion"].map((m) => `${BASE}/${m}.py`),
 ];
 const PROHIBIDOS = ["servicio.py", "escenarios.py"];
 /** Raíces de importación de primer nivel permitidas (biblioteca estándar usada + numpy + pydantic + el propio `app`). Una nueva obliga a revisar si Pyodide la tiene. */

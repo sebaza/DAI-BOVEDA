@@ -40,8 +40,8 @@ export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "esce
 }
 
 // ---- Avisos repetidos por carrera ----
-export interface GrupoAviso { clave: "finanzas_sin_datos" | "cobertura_recortada" | "saturada"; codigos: string[]; texto: string; explicacion: string; lista: string[] }
-const CLAVES_AGRUPADAS = ["finanzas_sin_datos", "cobertura_recortada", "saturada"] as const;
+export interface GrupoAviso { clave: "finanzas_sin_datos" | "cobertura_recortada" | "saturada" | "vacantes_omitida" | "referencia_sin_historia"; codigos: string[]; texto: string; explicacion: string; lista: string[] }
+const CLAVES_AGRUPADAS = ["finanzas_sin_datos", "cobertura_recortada", "saturada", "vacantes_omitida", "referencia_sin_historia"] as const;
 
 /** Lo que enriquece los avisos: el peso de los montos ajenos (parte 0 a 1, del servidor), el año al que se refiere y los nombres de las carreras por código. */
 export interface ContextoAvisos { pesoMontosAjenos?: number | null; anio?: number | null; nombres?: ReadonlyMap<string, string | null> }
@@ -107,6 +107,12 @@ export function filtrarUnidades(unidades: readonly FilaIngresoUnidad[], texto: s
 }
 
 // ---- Palancas ----
+/** Encabezado del riel: «Variables (ninguna activa)», «Variables (1 activa)», «Variables (3 activas)». */
+export function textoRielActivas(n: number): string {
+  const R = TX.riel;
+  return `${R.abrir} (${n <= 0 ? R.ninguna : n === 1 ? R.activa : R.activas.replace("{n}", String(n))})`;
+}
+
 export const GRUPOS_PALANCAS: readonly { id: "matricula" | "tasas" | "finanzas"; tipos: readonly TipoPalanca[] }[] = [
   { id: "matricula", tipos: ["matricula_nueva", "vacantes"] },
   { id: "tasas", tipos: ["retencion_primer_anio", "salida_posterior", "egreso_oportuno"] },

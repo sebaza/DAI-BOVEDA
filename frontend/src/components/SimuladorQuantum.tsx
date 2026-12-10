@@ -10,11 +10,11 @@ import { esCancelacion } from "../lib/neural";
 import type { BaseQuantum, EscenarioGuardado, FormatoExportacion, TipoAlcance, TipoPalanca } from "../lib/quantum";
 import { descargarExportacion, ErrorValidacion, exportarEscenariosLocales, importarEscenariosLocales, quantumApi, USA_MOTOR_NAVEGADOR } from "../lib/quantumApi";
 import {
-  alcanceDe, aniosProyectados, codigosDelAlcance, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo, huellaCompleta,
-  palancasDelError, pasosComunes, unidadInicial, valorNumerico, type EstadoPalanca,
+  alcanceDe, aniosProyectados, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo, huellaCompleta,
+  estaActiva, etiquetaAlcance, palancasDelError, pasosDelAlcance, unidadInicial, valorNumerico, type EstadoPalanca,
 } from "../lib/quantumPalancas";
 import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fallo, type FalloBase } from "../lib/quantumEjecucion";
-import { agruparAvisos, contextoAvisos, separarNotas } from "../lib/quantumTablero";
+import { agruparAvisos, contextoAvisos, separarNotas, textoRielActivas } from "../lib/quantumTablero";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { anioVigente, avisoMotorGuardado, avisoVersionGuardado, puedeModificar, repartirAvisos } from "../lib/quantumVista";
 import { usuarioDeEscenarios, type UsuarioEscenarios } from "../lib/quantumUsuario";
@@ -78,7 +78,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const [ejec, despachar] = useReducer(reducirEjecucion, "ucn|", ejecucionInicial);
   const peticion = useRef(0);
   const [reintento, setReintento] = useState(0);
-  // Un solo selector para las dos radiografías: «Por cada 100» (cohorte normalizada) o «Ingresos reales» (los ingresos del año de referencia a su tamaño proyectado).
+  // Un solo selector para las dos radiografías: «Porcentaje» (de los ingresos base y del arancel facturado base) o «Ingresos reales» (los ingresos del año de referencia a su tamaño proyectado).
   const [modoCohorte, setModoCohorte] = useState<ModoCohorte>(MODO_COHORTE_INICIAL);
   const [anioLinea, setAnioLinea] = useState<number | null>(null);
   // Por debajo de 1024 px el riel de palancas es un panel plegable sobre los resultados; desde 1024 px siempre está a la vista.
@@ -111,7 +111,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   // Un escenario que el formulario no puede representar siempre se calcula tal como se guardó, y no se puede sobrescribir desde el formulario.
   const usaGuardado = guardado !== null && (!editable || huellaCalculo(escenario) === huellaCalculo(guardado.escenario));
   const sucio = guardado !== null && editable && huellaCompleta(escenario) !== huellaCompleta(guardado.escenario);
-  const pasos = baseVigente ? pasosComunes(baseVigente.palancas.find((p) => p.tipo === "vacantes")?.pasos ?? null, codigosDelAlcance(inicial.catalogo, alcanceVista)) : null;
+  const pasos = baseVigente ? pasosDelAlcance(baseVigente.palancas.find((p) => p.tipo === "vacantes")?.pasos_alcance) : null;
 
   // Catálogo y palancas de la UCN (no cambian con el alcance); la lista de escenarios guardados.
   const refrescarLista = useCallback(async () => { setGuardados((await quantumApi.listar()).filter((g) => !g.archivado)); }, []);
@@ -158,7 +158,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
     const vacio = { porTipo: {} as Partial<Record<TipoPalanca, string>>, general: null as string | null };
     const f = ejec.fallo;
     if (!f || f.status !== 422) return vacio;
-    const activas = estados.filter((e) => valorNumerico(e.valor) !== 0).map((e) => e.tipo);
+    const activas = estados.filter(estaActiva).map((e) => e.tipo);
     const tipos = palancasDelError(f.campo ?? "", f.mensaje, activas);
     return tipos.length === 0 ? { ...vacio, general: f.mensaje } : { ...vacio, porTipo: Object.fromEntries(tipos.map((t) => [t, f.mensaje])) };
   }, [ejec.fallo, estados]);
@@ -248,7 +248,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const avisos = resultado ? repartirAvisos(resultado) : null;
   const avisosGenerales = avisos ? agruparAvisos(avisos.generales, contextoAvisos(resultado, inicial.catalogo)) : null;
   const notasMetodo = avisosGenerales ? separarNotas(avisosGenerales.sueltos) : null;
-  const palancasActivas = estados.filter((e) => valorNumerico(e.valor) !== 0).length;
+  const palancasActivas = estados.filter(estaActiva).length;
   const hayDetalle = resultado !== null && anio !== null && ejec.fase !== "error";
   // Editar un escenario guardado con una versión anterior: la vista previa usa la vigente, pero al guardar conserva la suya (PUT).
   const avisoVersion = avisoVersionGuardado(guardado, inicial.version_datos, usaGuardado, USA_MOTOR_NAVEGADOR);
@@ -281,12 +281,13 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
       <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(17rem,20rem)_minmax(0,1fr)]">
         <aside aria-label={RIEL.etiqueta} className="min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100vh-6rem)] lg:self-start lg:overflow-y-auto">
           <button type="button" className={`${BOTON} min-h-11 w-full lg:hidden`} aria-expanded={rielAbierto} aria-controls="quantum-riel" onClick={() => setRielAbierto((a) => !a)}>
-            {RIEL.abrir} ({palancasActivas > 0 ? RIEL.activas.replace("{n}", String(palancasActivas)) : RIEL.ninguna})
+            {textoRielActivas(palancasActivas)}
           </button>
           <div id="quantum-riel" className={`${rielAbierto ? "mt-3 block" : "hidden"} lg:mt-0 lg:block`}>
             <QuantumPalancas
               descriptores={inicial.palancas} estados={estados} onCambio={cambiarPalanca} anios={anios} pasosVacantes={pasos} errores={errores}
               saturadas={avisos?.saturadas ?? []} deshabilitado={!editable} descriptoresAlcance={baseVigente?.palancas ?? null} grupal={esGrupal(alcanceVista)}
+              nombreAlcance={etiquetaAlcance(alcanceVista, inicial.catalogo)}
             />
           </div>
         </aside>

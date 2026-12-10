@@ -13,7 +13,7 @@ Encoding (every value is plain JSON; ``json.dumps(..., allow_nan=False)`` always
 * The dataclasses of the package (``Paquete``, ``DatosMotor``, ``Finanzas``): ``{"$o": "<name>", "campos": {field: value}}``.
 
 Top level: ``formato`` (this layout, ``FORMATO``), ``version_motor`` (``VERSION_MOTOR`` of the exporter: the reader refuses another engine),
-``version_datos``, ``paquete``, ``vacantes``, ``finanzas`` (``null`` without finance data) and ``backtest`` (``null`` only for inputs without one).
+``version_datos``, ``paquete``, ``vacantes`` (the D131 steps with their yearly ``anios``: the curves of D138), ``finanzas`` (``null`` without finance data) and ``backtest`` (``null`` only for inputs without one).
 """
 from __future__ import annotations
 

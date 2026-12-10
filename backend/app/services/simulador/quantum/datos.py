@@ -1,7 +1,7 @@
 """Versioned loading of DAI Quantum: reads one immutable version of ``quantum_tasas`` (mart of Redes, migration 042) into the engine inputs.
 
 Read-only SQL with the table name unqualified on purpose (the connection URL sets ``search_path``), like ``repository.py``. The document shape is the
-one written by ``Redes/evaluation/quantum_documento.py``: rows ``meta``, ``backtest`` and one per program.
+one written by ``Redes/evaluation/quantum_documento.py``: rows ``meta``, ``backtest``, optionally ``historia`` (D139) and one per program.
 """
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from app.services.simulador.quantum.motor import DatosMotor
 
 META = "meta"
 BACKTEST = "backtest"
+HISTORIA = "historia"
 HISTORICO_DESDE = 2022  # the source is left-truncated: UCN gap vs SIES is -58.7 % in 2016 ... -5.6 % in 2022; earlier years are not served
 MAX_VERSIONES = 4
 
@@ -74,7 +75,7 @@ class CacheVersiones:
 class Paquete:
     """One loaded data version. ``motor`` and ``ingresos_base`` (one entry per program of ``motor.programas``) are the engine inputs;
     ``serie`` / ``oficial`` hold the history served by the API (years >= ``historico_desde``); ``serie_completa`` keeps every stored year and is
-    used only by the backtest baselines; ``interrupcion[cod]`` is the share of the stock on interruption."""
+    used only by the backtest baselines; ``historia`` is the aggregate of the yearly history (``None`` without it); ``interrupcion[cod]`` is the share of the stock on interruption."""
 
     meta: dict
     motor: DatosMotor
@@ -86,6 +87,8 @@ class Paquete:
     backtest: dict
     historico_desde: int = HISTORICO_DESDE
     serie_completa: Dict[str, List[dict]] = field(default_factory=dict)
+    # Yearly history of the lever measures (D139, the ``historia`` row of the version); ``None`` for a version or package that does not carry it.
+    historia: dict | None = None
 
 
 # ------------------------------------------------------------------------------------------------------ engine inputs
@@ -172,7 +175,8 @@ def _paquete(filas: Sequence[Mapping[str, Any]], version: str) -> Paquete:
     if not isinstance(meta, dict):
         raise VersionNoEncontrada(f"la versión {version!r} no existe")
     bt = next((_json(f["contenido"]) for f in filas if f["cod_programa"] == BACKTEST), None)
-    docs = sorted((_json(f["contenido"]) for f in filas if f["cod_programa"] not in (META, BACKTEST)), key=lambda d: str(d["cod_programa"]))
+    historia = next((_json(f["contenido"]) for f in filas if f["cod_programa"] == HISTORIA), None)
+    docs = sorted((_json(f["contenido"]) for f in filas if f["cod_programa"] not in (META, BACKTEST, HISTORIA)), key=lambda d: str(d["cod_programa"]))
     docs = [d for d in docs if isinstance(d, dict)]
     modelables = [d for d in docs if d.get("tasas")]
     motor = armar_motor(modelables, str(meta.get("corte", "202610")))
@@ -185,7 +189,8 @@ def _paquete(filas: Sequence[Mapping[str, Any]], version: str) -> Paquete:
         oficial={str(d["cod_programa"]): _anios_desde(d.get("oficial") or [], HISTORICO_DESDE) for d in docs},
         interrupcion={str(d["cod_programa"]): float(d["interrupcion_pct"]) for d in docs if d.get("interrupcion_pct") is not None},
         backtest=bt if isinstance(bt, dict) else {"origenes": []}, historico_desde=HISTORICO_DESDE,
-        serie_completa={str(d["cod_programa"]): list(d.get("serie") or []) for d in docs})
+        serie_completa={str(d["cod_programa"]): list(d.get("serie") or []) for d in docs},
+        historia=historia if isinstance(historia, dict) else None)
 
 
 _CACHE = CacheVersiones(MAX_VERSIONES)

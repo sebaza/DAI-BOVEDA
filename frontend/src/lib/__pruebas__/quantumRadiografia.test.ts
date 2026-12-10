@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import type { FilaRadiografia, FilaRadiografiaIngresos, ResultadoRadiografia } from "../quantum";
 import {
   DESENLACES, DISENO, apilar, escalaLineal, geometria, listaPalancas, maximoRedondo, porcentaje, tablaPersonas, tablaTasas, tarjetasTotales, textoAria,
-  textoCola, textoPie, textosAvisos, leyendaMotor, ubicacionEjes, lineaCifras, signoDiferencia, tablaTotales, escalarRadiografia, descripcionCohorte, cifraPersonas,
+  textoCola, textoPie, textosAvisos, diferenciaPersonas, marcaEje, cifraMonto, diferenciaMonto, leyendaMotor, ubicacionEjes, lineaCifras, signoDiferencia, tablaTotales, escalarRadiografia, descripcionCohorte, cifraPersonas,
 } from "../quantumRadiografia";
 
 const fila = (semestre: number, extra: Partial<FilaRadiografia> = {}): FilaRadiografia => ({
@@ -99,16 +99,16 @@ describe("geometria", () => {
 });
 
 describe("totales y etiquetas", () => {
-  it("shows base, scenario and a signed difference with its percentage", () => {
+  it("shows base, scenario and a signed difference in points, as percentages of the base entrants", () => {
     const t = tarjetasTotales(radiografia([fila(1)]));
     assert.deepEqual(t.map((x) => x.id), ["egresan", "salen_ucn", "cambian_programa", "semestres_matriculados"]);
-    assert.deepEqual([t[0].base, t[0].escenario, t[0].diferencia], ["38,2", "40,1", "+1,9 (+5,0 %)"]);
-    assert.equal(t[1].diferencia, "−2 (−10,0 %)");
-    assert.equal(t[2].diferencia, "0");
-    assert.equal(t[3].escenario, "630");
+    assert.deepEqual([t[0].base, t[0].escenario, t[0].diferencia], ["38,2 %", "40,1 %", "+1,9 puntos"]);
+    assert.equal(t[1].diferencia, "−2 puntos");
+    assert.equal(t[2].diferencia, "0 puntos");
+    assert.deepEqual([t[3].base, t[3].escenario, t[3].diferencia], ["6 por ingreso", "6,3 por ingreso", "+0,3 por ingreso"]);
   });
   it("writes the caption with the data version and the reference year", () => {
-    assert.equal(textoPie("q2026", { anio_referencia: 2031 }), "Tasas reales de la versión de datos q2026; cohorte normalizada de 100 ingresos; año de referencia 2031.");
+    assert.equal(textoPie("q2026", { anio_referencia: 2031 }), "Tasas reales de la versión de datos q2026; cohorte expresada como porcentaje de los ingresos base del año de referencia; año de referencia 2031.");
   });
   it("labels the levers in Spanish and keeps unknown ones as they come", () => {
     assert.equal(listaPalancas(["retencion_primer_anio", "salida_posterior"]), "Retención de primer año, Salida en años posteriores");
@@ -137,9 +137,10 @@ describe("tablas accesibles", () => {
     const t = tablaPersonas(rad);
     assert.equal(t.filas.length, 3);
     assert.ok(t.filas.every((f) => f.length === t.columnas.length));
-    assert.deepEqual(t.filas[0].slice(0, 4), ["1", "500", "100 → 100", "100 a 100"]);
+    assert.deepEqual(t.filas[0].slice(0, 4), ["1", "500", "100 % → 100 %", "100 % a 100 %"]);
     assert.equal(t.filas[0][t.columnas.length - 1], "Retención de primer año");
-    assert.equal(t.filas[0][6], "5 → 4");
+    assert.equal(t.filas[0][6], "5 % → 4 %");
+    assert.equal(tablaPersonas(rad, "reales").filas[0][6], "5 → 4");
   });
   it("marks few cases and missing risk counts", () => {
     const t = tablaPersonas(rad);
@@ -193,8 +194,8 @@ describe("linea compacta de cifras", () => {
   it("keeps the label and base to scenario of each figure, one item per tile", () => {
     assert.deepEqual(l.map((i) => i.id), t.map((x) => x.id));
     assert.equal(l[0].etiqueta, "Egresan");
-    assert.equal(l[0].base, "38,2");
-    assert.equal(l[0].escenario, "40,1");
+    assert.equal(l[0].base, "38,2 %");
+    assert.equal(l[0].escenario, "40,1 %");
   });
   it("carries the delta only when it is not zero, with its sign", () => {
     assert.equal(l[0].signo, 1);
@@ -215,11 +216,11 @@ describe("linea compacta de cifras", () => {
     const tabla = tablaTotales(radiografia([fila(1)]));
     assert.equal(tabla.filas.length, 4);
     assert.ok(tabla.filas.every((f) => f.length === tabla.columnas.length));
-    assert.deepEqual(tabla.filas[0].slice(0, 3), ["Egresan", "38,2", "40,1"]);
+    assert.deepEqual(tabla.filas[0].slice(0, 3), ["Egresan", "38,2 %", "40,1 %"]);
   });
 });
 
-describe("modo de cohorte: por cada 100 o ingresos reales", () => {
+describe("modo de cohorte: porcentaje o ingresos reales", () => {
   const filaIng = (semestre: number): FilaRadiografiaIngresos => ({
     semestre, ingreso_base: [10, 20], ingreso_escenario: [11, 21], no_percibido_base: [1, 2], no_percibido_escenario: [1.5, 2.5], ingreso_p5: 30, ingreso_p95: 34, ingreso_escenario_total: 32,
   });
@@ -236,9 +237,50 @@ describe("modo de cohorte: por cada 100 o ingresos reales", () => {
   });
   const F = 2.5;
 
-  it("is the identity for «cada100» (same values, not mutated)", () => {
+  it("keeps people as they come in «porcentaje» when the cohort is normalized to 100 (49,7 is 49,7 %)", () => {
+    const e = escalarRadiografia(base(), "porcentaje");
+    assert.equal(e.tamano_cohorte_base, 100);
+    assert.equal(e.tamano_cohorte_escenario, 110);
+    assert.equal(e.restan_escenario, 3);
+    assert.deepEqual(e.filas[0].salidas_escenario, [10, 2, 4, 3]);
+    assert.deepEqual(e.totales.egresan, { base: 38.2, escenario: 40.1 });
+  });
+  it("scales people by 100 over the base cohort when it is not 100", () => {
+    const e = escalarRadiografia({ ...base(), tamano_cohorte_base: 50, tamano_cohorte_escenario: 52 }, "porcentaje");
+    assert.equal(e.tamano_cohorte_base, 100);
+    assert.equal(e.tamano_cohorte_escenario, 104);
+    assert.equal(e.filas[0].siguen_base, 200);
+  });
+  it("scales money so the billed tuition of the base is 100 % and the scenario sits on the same base", () => {
+    const i = escalarRadiografia(base(), "porcentaje").ingresos!;
+    const k = 100 / 66;
+    assert.ok(Math.abs(i.totales.ingreso_total.base + i.totales.no_percibido_total.base - 100) < 1e-9);
+    assert.ok(Math.abs(i.totales.ingreso_total.escenario - 64 * k) < 1e-9);
+    assert.ok(Math.abs(i.filas[0].ingreso_escenario[0] - 11 * k) < 1e-9);
+    // per enrolled semester is shown relative to the base (100 %)
+    assert.ok(Math.abs(i.totales.ingreso_por_semestre_matriculado.base - 100) < 1e-9);
+    assert.ok(Math.abs(i.totales.ingreso_por_semestre_matriculado.escenario - (0.31 / 0.3) * 100) < 1e-9);
+  });
+  it("does not mutate the input in «porcentaje»", () => {
     const r = base();
-    assert.deepEqual(escalarRadiografia(r, "cada100"), base());
+    escalarRadiografia(r, "porcentaje");
+    assert.deepEqual(r, base());
+  });
+  it("formats people, differences, money and axis ticks in the mode", () => {
+    assert.equal(cifraPersonas(49.7, "porcentaje"), "49,7 %");
+    assert.equal(diferenciaPersonas(49.7, 52.2, "porcentaje"), "+2,5 puntos");
+    assert.equal(diferenciaPersonas(52.2, 49.7, "porcentaje"), "−2,5 puntos");
+    assert.equal(diferenciaPersonas(100, 105, "reales"), "+5 (+5,0 %)");
+    assert.equal(marcaEje(50, "porcentaje"), "50 %");
+    assert.equal(marcaEje(1500, "reales"), "1.500");
+    assert.equal(cifraMonto(110, "porcentaje"), "110 %");
+    assert.equal(cifraMonto(1234.5, "reales"), "1.234,5 M$");
+    assert.equal(diferenciaMonto(100, 110, "porcentaje"), "+10 puntos");
+    assert.equal(diferenciaMonto(100, 110, "reales"), "+10 M$ (+10,0 %)");
+  });
+  it("words the tail and the scenario size note in percent terms", () => {
+    assert.equal(textoCola({ restan_base: 2, restan_escenario: 3.5 }, "porcentaje"), "Después del último semestre siguen matriculados el 2 % de los ingresos base en la base y el 3,5 % en el escenario.");
+    assert.match(textoCola({ restan_base: 2, restan_escenario: 3.5 }, "reales")!, /siguen matriculados 2 en la base y 4 en el escenario/);
   });
   it("multiplies every linear field by real size / normalized size", () => {
     const r = base();
@@ -299,18 +341,18 @@ describe("modo de cohorte: por cada 100 o ingresos reales", () => {
   });
   it("rounds people to whole numbers only in real mode", () => {
     assert.equal(cifraPersonas(1234.56, "reales"), "1.235");
-    assert.equal(cifraPersonas(1234.56, "cada100"), "1.234,6");
+    assert.equal(cifraPersonas(1234.56, "porcentaje"), "1.234,6 %");
     assert.equal(cifraPersonas(0.2, "reales"), "0");
   });
   it("describes the cohort for each mode", () => {
-    assert.equal(descripcionCohorte("cada100", 100, 2031), "cohorte normalizada de 100 ingresos");
+    assert.equal(descripcionCohorte("porcentaje", 100, 2031), "cohorte expresada como porcentaje de los ingresos base del año de referencia");
     assert.equal(descripcionCohorte("reales", 3215.4, 2031), "cohorte de 3.215 ingresos proyectados para 2031");
   });
   it("words the caption and the aria text by mode", () => {
     const r = escalarRadiografia(base(), "reales");
     assert.equal(textoPie("q2026", r, "reales"), "Tasas reales de la versión de datos q2026; cohorte de 250 ingresos proyectados para 2031; año de referencia 2031.");
     assert.ok(textoAria(r, "reales").includes("Cohorte de 250 ingresos proyectados para 2031"));
-    assert.ok(textoAria(r, "cada100").includes("Cohorte normalizada de 100 ingresos"));
+    assert.ok(textoAria(r, "porcentaje").includes("Cohorte expresada como porcentaje de los ingresos base del año de referencia"));
   });
   it("shows whole people in the totals in real mode", () => {
     const e = escalarRadiografia(base(), "reales");
