@@ -250,3 +250,81 @@ def test_derived_t3_query_guard_checks_the_full_select_prefix():
         D.derivar_q_t3(sin_select)
     with pytest.raises(RuntimeError):
         D.derivar_q_t3(VH.Q_T3 + "\n-- trailing")
+
+
+# --------------------------------------------------------------------------- D139: the yearly history row
+HISTORIA = {"version": 1, "anio_desde": 2015, "min_n": 30, "ventana": ["202120", "202610"],
+            "programas": {"8616": {"facultad": "Ingeniería", "cohortes": [{"anio": 2021, "n": 40, "retencion": 0.8, "egreso_oportuno": None}],
+                                   "salida": [{"anio": 2021, "n_riesgo": 100, "tasa": 0.05}], "agrupada": {"n": 200, "retencion": 0.82}}},
+            "facultades": {}}
+
+
+def test_rows_put_the_history_after_the_backtest_when_the_document_has_it():
+    doc = documento()
+    doc["historia"] = HISTORIA
+    filas = MQ.filas(doc)
+    assert [f[1] for f in filas] == ["meta", "backtest", "historia", "8101", "8616"]
+    assert filas[2][2] == MQ.UCN and json.loads(filas[2][3]) == HISTORIA
+
+
+def test_write_inserts_the_history_row_with_the_version_and_refuses_person_keys_in_it():
+    doc = documento()
+    doc["historia"] = HISTORIA
+    c = FakeConn()
+    assert MQ.escribir(c, doc) == {"quantum_tasas": 5}
+    sucio = documento()
+    sucio["historia"] = {**HISTORIA, "persona_key": "x"}
+    with pytest.raises(ValueError, match="persona_key"):
+        MQ.escribir(FakeConn(), sucio)
+
+
+def test_replacing_the_history_of_an_existing_version_touches_only_that_row():
+    c = FakeConn(existentes=["q202612021200"])
+    assert MQ.reemplazar_historia(c, "q202612021200", HISTORIA) == {"quantum_tasas_historia": 1}
+    assert c.en_transaccion == 1 and len(c.rows) == 1
+    version, clave, facultad, contenido = c.rows[0]
+    assert (version, clave, facultad) == ("q202612021200", "historia", MQ.UCN) and json.loads(contenido) == HISTORIA
+    sql = c.sql[-1].upper()
+    assert "INSERT INTO NEURAL_MART.QUANTUM_TASAS" in sql and "ON CONFLICT (VERSION_DATOS, COD_PROGRAMA) DO UPDATE" in sql
+    assert not any(w in " ".join(c.sql).upper() for w in ("DELETE", "TRUNCATE", "DROP"))
+
+
+def test_replacing_the_history_needs_an_existing_version_clean_of_person_keys():
+    c = FakeConn()
+    with pytest.raises(ValueError, match="q202612021200"):
+        MQ.reemplazar_historia(c, "q202612021200", HISTORIA)
+    assert c.rows == []
+    with pytest.raises(ValueError, match="rut"):
+        MQ.reemplazar_historia(FakeConn(existentes=["q202612021200"]), "q202612021200", {**HISTORIA, "rut": 1})
+    with pytest.raises(ValueError):
+        MQ.reemplazar_historia(FakeConn(existentes=["q202612021200"]), "q202612021200", HISTORIA, mart_schema="public")
+
+
+def test_document_carries_the_yearly_history_of_the_same_exposure_rows():
+    from evaluation.quantum_documento import construir_con
+
+    doc = construir_con(_entradas(), None)
+    h = doc["historia"]
+    assert MQ.claves_de_persona(doc) == [] and h["ventana"] == ["202120", "202610"] and h["min_n"] == 30
+    assert set(h["programas"]) == {"100"} and set(h["facultades"]) == {"Ingeniería"}
+    assert [f["anio"] for f in h["programas"]["100"]["cohortes"]][0] == 2015 and all(f["n"] == 6 for f in h["programas"]["100"]["cohortes"])
+    assert all(f["retencion"] is None for f in h["programas"]["100"]["cohortes"])      # six people a cohort: below the minimum
+    assert [f[1] for f in MQ.filas(doc)][:3] == ["meta", "backtest", "historia"]
+    assert doc["meta"]["huella"] == MQ.huella(doc["programas"])                         # the rates' fingerprint does not move
+
+
+def test_history_only_command_replaces_the_row_of_an_existing_version_and_nothing_else():
+    from evaluation import quantum_documento as D
+
+    c = FakeConn(existentes=["q202612031430"])
+    assert D.reemplazar_historia(c, "q202612031430", _entradas()) == {"quantum_tasas_historia": 1}
+    assert [r[1] for r in c.rows] == ["historia"] and c.rows[0][0] == "q202612031430"
+    with pytest.raises(ValueError, match="q209901010000"):
+        D.reemplazar_historia(FakeConn(), "q209901010000", _entradas())
+
+
+def test_history_flag_is_part_of_the_command_line():
+    from evaluation import quantum_documento as D
+
+    args = D.leer_argumentos(["--solo-historia", "q202612031430"])
+    assert args.solo_historia == "q202612031430" and D.leer_argumentos([]).solo_historia is None
