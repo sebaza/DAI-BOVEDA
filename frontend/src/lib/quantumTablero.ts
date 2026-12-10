@@ -1,7 +1,7 @@
 // Lógica pura del tablero «Escenarios»: tarjetas del resumen, avisos repetidos por carrera agrupados, filtro de la tabla por facultad y carrera y grupos de
 // palancas. Sin React ni DOM.
-import type { FilaIngresoUnidad, ResultadoEjecucion, TipoPalanca } from "./quantum";
-import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones } from "./quantum";
+import type { CatalogoPrograma, FilaIngresoUnidad, ResultadoEjecucion, TipoPalanca } from "./quantum";
+import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones, formatoPorcentaje } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.tablero;
@@ -40,11 +40,17 @@ export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "esce
 }
 
 // ---- Avisos repetidos por carrera ----
-export interface GrupoAviso { clave: "finanzas_sin_datos" | "cobertura_recortada" | "saturada"; codigos: string[]; texto: string; explicacion: string }
+export interface GrupoAviso { clave: "finanzas_sin_datos" | "cobertura_recortada" | "saturada"; codigos: string[]; texto: string; explicacion: string; lista: string[] }
 const CLAVES_AGRUPADAS = ["finanzas_sin_datos", "cobertura_recortada", "saturada"] as const;
 
-/** Separa los avisos `<clave>:<carrera>` (uno por carrera) de los demás: cada clave pasa a un solo grupo con sus carreras ordenadas y sin repetir. */
-export function agruparAvisos(avisos: readonly string[]): { sueltos: string[]; grupos: GrupoAviso[] } {
+/** Lo que enriquece los avisos: el peso de los montos ajenos (parte 0 a 1, del servidor), el año al que se refiere y los nombres de las carreras por código. */
+export interface ContextoAvisos { pesoMontosAjenos?: number | null; anio?: number | null; nombres?: ReadonlyMap<string, string | null> }
+
+/**
+ * Separa los avisos `<clave>:<carrera>` (uno por carrera) de los demás: cada clave pasa a un solo grupo con sus carreras ordenadas y sin repetir (`lista`:
+ * «nombre (código)» cuando se conoce el nombre). Con `pesoMontosAjenos` y `anio`, el aviso de montos de facultad dice cuánto del ingreso representa.
+ */
+export function agruparAvisos(avisos: readonly string[], contexto: ContextoAvisos = {}): { sueltos: string[]; grupos: GrupoAviso[] } {
   const sueltos: string[] = [];
   const porClave = new Map<GrupoAviso["clave"], Set<string>>();
   for (const a of avisos) {
@@ -57,9 +63,20 @@ export function agruparAvisos(avisos: readonly string[]): { sueltos: string[]; g
   const grupos = CLAVES_AGRUPADAS.filter((c) => porClave.has(c)).map((clave): GrupoAviso => {
     const codigos = [...(porClave.get(clave) as Set<string>)].sort((a, b) => a.localeCompare(b, "es", { numeric: true }));
     const T = TX.avisosAgrupados[clave];
-    return { clave, codigos, texto: (codigos.length === 1 ? T.uno : T.varias).replace("{n}", String(codigos.length)), explicacion: TX.avisosAgrupados.explica[clave] };
+    const peso = clave === "finanzas_sin_datos" ? contexto.pesoMontosAjenos : null;
+    const conPeso = peso != null && contexto.anio != null;
+    const pct = conPeso ? formatoPorcentaje(peso) : "";
+    const texto = (codigos.length === 1 ? T.uno : T.varias).replace("{n}", String(codigos.length)) + (conPeso ? TX.avisosAgrupados.finanzas_sin_datos.peso.replace("{pct}", pct) : "");
+    const explicacion = TX.avisosAgrupados.explica[clave] + (conPeso ? TX.avisosAgrupados.explica.finanzas_sin_datos_peso[codigos.length === 1 ? "uno" : "varias"].replace("{pct}", pct).replace("{anio}", String(contexto.anio)) : "");
+    const lista = codigos.map((c) => { const n = contexto.nombres?.get(c); return n ? `${n} (${c})` : c; });
+    return { clave, codigos, texto, explicacion, lista };
   });
   return { sueltos, grupos };
+}
+
+/** El contexto de los avisos de una ejecución: el peso de los montos ajenos del último año proyectado y los nombres del catálogo. */
+export function contextoAvisos(r: Pick<ResultadoEjecucion, "anios" | "finanzas"> | null, catalogo: readonly CatalogoPrograma[]): ContextoAvisos {
+  return { pesoMontosAjenos: r?.finanzas?.peso_montos_ajenos ?? null, anio: r && r.anios.length > 0 ? r.anios[r.anios.length - 1] : null, nombres: new Map(catalogo.map((c) => [c.cod_programa, c.nombre])) };
 }
 
 // ---- Notas del método ----

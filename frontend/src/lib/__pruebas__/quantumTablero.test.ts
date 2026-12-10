@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Banda, FilaIngresoUnidad, ResultadoFinanzas, Serie } from "../quantum";
-import { GRUPOS_PALANCAS, agruparAvisos, separarNotas, filtrarUnidades, tarjetasKpi } from "../quantumTablero";
+import { GRUPOS_PALANCAS, agruparAvisos, contextoAvisos, separarNotas, filtrarUnidades, tarjetasKpi } from "../quantumTablero";
 import { ORDEN_PALANCAS } from "../quantumPalancas";
 
 const banda = (esperado: number): Banda => ({ esperado, p5: esperado, p50: esperado, p95: esperado, extrapolado: false });
@@ -60,6 +60,37 @@ describe("agruparAvisos", () => {
     assert.deepEqual(g.sueltos, []);
     assert.deepEqual(g.grupos[0].codigos, ["X", "Y"]);
     assert.match(g.grupos[0].texto, /^2 carreras donde/);
+  });
+  it("adds the weight of the borrowed amounts to the chip and the explanation, and lists «name (code)»", () => {
+    const g = agruparAvisos(["finanzas_sin_datos:8273", "finanzas_sin_datos:8193", "cobertura_recortada:8273"], {
+      pesoMontosAjenos: 0.0161, anio: 2036, nombres: new Map([["8273", "Ing. Civil en Construcción"]]),
+    });
+    const f = g.grupos[0];
+    assert.equal(f.texto, "2 carreras con montos de facultad o UCN · 1,6 % del ingreso");
+    assert.match(f.explicacion, /^Carreras nuevas o con grupos muy pequeños: los datos de deudas llegan hasta 2024, así que se usó el promedio de su facultad o de la UCN\. Pesan 1,6 % del ingreso por arancel de 2036 en este alcance\.$/);
+    assert.deepEqual(f.lista, ["8193", "Ing. Civil en Construcción (8273)"]);
+    assert.equal(g.grupos[1].texto, "1 carrera con la cobertura de gratuidad limitada a 0–100 %");  // the weight belongs to the revenue group only
+    assert.deepEqual(g.grupos[1].lista, ["Ing. Civil en Construcción (8273)"]);
+  });
+  it("omits the weight when it is null, absent or the year is unknown", () => {
+    for (const ctx of [{ pesoMontosAjenos: null, anio: 2036 }, {}, { pesoMontosAjenos: 0.02, anio: null }]) {
+      const f = agruparAvisos(["finanzas_sin_datos:A1"], ctx).grupos[0];
+      assert.equal(f.texto, "1 carrera con montos de facultad o UCN");
+      assert.ok(!/Pesan?/.test(f.explicacion));
+    }
+  });
+  it("uses the singular verb when one program carries the weight", () => {
+    const f = agruparAvisos(["finanzas_sin_datos:8273"], { pesoMontosAjenos: 0.279, anio: 2036 }).grupos[0];
+    assert.equal(f.texto, "1 carrera con montos de facultad o UCN · 27,9 % del ingreso");
+    assert.match(f.explicacion, / Pesa 27,9 % del ingreso por arancel de 2036 en este alcance\.$/);
+  });
+  it("builds the context from the run: weight, last projected year and catalog names", () => {
+    const cat = [{ cod_programa: "A1", nombre: "Carrera A1", facultad: null, sede: null, duracion_nominal_sem: null, fuente: null }];
+    const c = contextoAvisos({ anios: [2026, 2036], finanzas: { ...fin(), peso_montos_ajenos: 0.05 } }, cat);
+    assert.equal(c.pesoMontosAjenos, 0.05);
+    assert.equal(c.anio, 2036);
+    assert.equal(c.nombres?.get("A1"), "Carrera A1");
+    assert.deepEqual([contextoAvisos(null, []).pesoMontosAjenos, contextoAvisos(null, []).anio], [null, null]);
   });
   it("is empty without notices", () => {
     assert.deepEqual(agruparAvisos([]), { sueltos: [], grupos: [] });

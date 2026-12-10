@@ -2,8 +2,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { escenarioBase, formatoCifra, formatoDiferencia, formatoMillones, textoAviso, AVISOS_CONOCIDOS } from "../quantum";
+import { escenarioBase, formatoPorcentaje, formatoCifra, formatoDiferencia, formatoMillones, textoAviso, AVISOS_CONOCIDOS } from "../quantum";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
+
+describe("formatoPorcentaje", () => {
+  it("turns a share into a percentage with one decimal and decimal comma", () => {
+    assert.equal(formatoPorcentaje(0.0161), "1,6 %");
+    assert.equal(formatoPorcentaje(0.28), "28,0 %");
+    assert.equal(formatoPorcentaje(0), "0,0 %");
+  });
+});
 
 describe("number format", () => {
   it("uses decimal comma and thousands dot", () => {

@@ -1,6 +1,6 @@
 "use client";
 
-// «Cómo se forma el ingreso por arancel»: la misma cohorte normalizada de 100 ingresos de la radiografía del motor, en pesos. Vista principal: el flujo del arancel facturado hacia
+// «Cómo se forma el ingreso por arancel»: la misma cohorte de la radiografía del motor (normalizada de 100 ingresos o a su tamaño real, según su selector), en pesos. Vista principal: el flujo del arancel facturado hacia
 // sus destinos (quién paga y lo que la UCN no percibe), con el escenario en el alto de cada destino y la base como marca punteada; debajo, la tira «Por cada $100 facturados».
 // Presentacional: el dibujo es SVG sin animación; los mismos números (y los de cada semestre) están en las tablas plegadas. Monto facturado, no recaudado.
 import { useMemo } from "react";
@@ -9,8 +9,8 @@ import type { ResultadoRadiografia } from "../lib/quantum";
 import { formatoCifra } from "../lib/quantum";
 import { PALETA } from "../lib/paleta";
 import { COLOR_CASCADA, DISENO_FLUJO, DISENO_TIRA, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, leyendaFlujo, porCada100, tablaFlujo, textoAriaFlujo, textoAriaPorCien, type Flujo, type PorCada100 } from "../lib/quantumFlujo";
-import { lineaCifras, type TablaTexto } from "../lib/quantumRadiografia";
-import { tablaIngresos, tablaNoPercibido, tarjetasIngresos, textoPieIngresos, textosAvisosIngresos } from "../lib/quantumRadiografiaIngresos";
+import { descripcionCohorte, lineaCifras, type ModoCohorte, type TablaTexto } from "../lib/quantumRadiografia";
+import { tablaIngresos, tablaNoPercibido, tarjetasIngresos, textoPieIngresos, textoSubIngresos, textosAvisosIngresos } from "../lib/quantumRadiografiaIngresos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { CARD, FILA, TablaScroll, TD, TH, useAncho } from "./NeuralUI";
 import { EncabezadoTarjeta, LineaCifras } from "./QuantumRadiografia";
@@ -51,7 +51,7 @@ const colorDelta = (signo: number): string => (signo > 0 ? PALETA.azulClaro : PA
 const esNoPercibido = (id: string): boolean => id === "noPercibido";
 const relleno = (id: string, color: string): string => (esNoPercibido(id) ? COLOR_CASCADA.resta : color);
 
-function DibujoFlujo({ flujo, ancho }: { flujo: Flujo; ancho: number }) {
+function DibujoFlujo({ flujo, ancho, cohorte }: { flujo: Flujo; ancho: number; cohorte: string }) {
   const g = useMemo(() => geometriaFlujo(flujo, ancho), [flujo, ancho]);
   const D = DISENO_FLUJO;
   const o = g.origen;
@@ -59,7 +59,7 @@ function DibujoFlujo({ flujo, ancho }: { flujo: Flujo; ancho: number }) {
   const yTexto = o.y + o.alto / 2 - (lineasOrigen.length * D.lineaAlto) / 2 + 12;
   const unidad = envolverTexto(flujo.unidad, 14);
   return (
-    <svg role="img" aria-label={textoAriaFlujo(flujo)} width={g.ancho} height={g.alto} viewBox={`0 0 ${g.ancho} ${g.alto}`} style={TEXTO} className="block max-w-none">
+    <svg role="img" aria-label={textoAriaFlujo(flujo, cohorte)} width={g.ancho} height={g.alto} viewBox={`0 0 ${g.ancho} ${g.alto}`} style={TEXTO} className="block max-w-none">
       {g.cintas.map((c) => <path key={c.id} d={c.d} fill={relleno(c.id, c.color)} fillOpacity={esNoPercibido(c.id) ? 1 : 0.35} />)}
       <rect x={o.x} y={o.y} width={o.ancho} height={o.alto} fill={COLOR_CASCADA.total} />
       <text textAnchor="end" fill={PALETA.fg}>
@@ -133,7 +133,7 @@ function DibujoTira({ tira, ancho }: { tira: PorCada100; ancho: number }) {
   );
 }
 
-export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando }: { rad: NonNullable<ResultadoRadiografia["ingresos"]>; anioReferencia: number; cargando: boolean }) {
+export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando, modo, tamanoCohorte }: { rad: NonNullable<ResultadoRadiografia["ingresos"]>; anioReferencia: number; cargando: boolean; modo: ModoCohorte; tamanoCohorte: number }) {
   const [medida, ancho] = useAncho<HTMLDivElement>();
   const linea = useMemo(() => lineaCifras(tarjetasIngresos(rad, nombrePagador)), [rad]);
   const flujo = useMemo(() => construirFlujo(rad, nombrePagador), [rad]);
@@ -143,6 +143,7 @@ export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando }: { 
   const tablaPasos = useMemo(() => tablaFlujo(flujo), [flujo]);
   const leyenda = useMemo(() => leyendaFlujo(flujo), [flujo]);
   const avisos = textosAvisosIngresos(rad.avisos);
+  const cohorte = descripcionCohorte(modo, tamanoCohorte, anioReferencia);
   return (
     <section className={`${CARD} flex h-full min-w-0 flex-col gap-2.5 ${opacidadCarga(cargando)}`} aria-label={TX.titulo} aria-busy={cargando}>
       <EncabezadoTarjeta titulo={TX.titulo} leyenda={leyenda} />
@@ -150,7 +151,7 @@ export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando }: { 
         <div ref={medida} className="space-y-2 overflow-x-auto">
           {flujo.destinos.length > 0 ? (
             <>
-              <DibujoFlujo flujo={flujo} ancho={ancho} />
+              <DibujoFlujo flujo={flujo} ancho={ancho} cohorte={cohorte} />
               <DibujoTira tira={tira} ancho={Math.max(ancho, DISENO_FLUJO.anchoMinimo)} />
             </>
           ) : <p className="p-3 text-sm text-[var(--portal-muted)]">{FLUJO.sinDatos}</p>}
@@ -160,8 +161,8 @@ export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando }: { 
       <details className="rounded-md border border-[var(--boveda-linea)] px-3 py-2">
         <summary className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--portal-fg)]">{TX.tablaTitulo}</summary>
         <div className="mt-3 space-y-4">
-          <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoPieIngresos(rad, anioReferencia)}</p>
-          <p className="text-sm leading-6 text-[var(--portal-muted)]">{TX.sub}</p>
+          <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoPieIngresos(rad, anioReferencia, modo, tamanoCohorte)}</p>
+          <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoSubIngresos(modo, anioReferencia, tamanoCohorte)}</p>
           {avisos.length > 0 ? <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]" aria-label={TX.notas}>{avisos.map((a) => <li key={a}>{a}</li>)}</ul> : null}
           <Tabla titulo={FLUJO.tablaTitulo} tabla={tablaPasos} etiqueta={FLUJO.tablaAria} minimo="28rem" />
           <Tabla titulo={TX.tablaIngresoTitulo} tabla={ingreso} etiqueta={TX.tablaAria} />

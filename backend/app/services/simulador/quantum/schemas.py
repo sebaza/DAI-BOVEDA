@@ -99,6 +99,9 @@ class ResultadoFinanzas(BaseModel):
     # Whole-UCN base-year reconciliation (pesos): ``total_fuente_anio_base`` is the income of ``meta.totales`` and ``total_reconstruido_anio_base``
     # the sum over the aligned programs of students x mean income per student.
     conciliacion: dict[str, float]
+    # Share (0-1) of the scope's expected BASE revenue of the last projected year (the ``unidades`` rows) that comes from programs with projected
+    # students but no amounts of their own (``finanzas_sin_datos``: they got the faculty or UCN mean). ``None`` when there are none or the total is 0.
+    peso_montos_ajenos: float | None = None
 
 
 class FilaRadiografia(BaseModel):
@@ -186,6 +189,10 @@ class ResultadoRadiografia(BaseModel):
     desenlaces: list[str]
     tamano_cohorte_base: float
     tamano_cohorte_escenario: float
+    # Real size of the same cohort: the base entrants of the scope projected for ``anio_referencia`` (sum over the programs with base entrants).
+    # Everything that counts people or money is linear in the cohort, so multiplying it by ``ingresos_reales_base / tamano_cohorte_base`` shows
+    # the radiography at real size. It is still ONE entering cohort, not the enrolled stock.
+    ingresos_reales_base: float
     carreras: int
     carreras_facultad: int
     duracion_nominal: float | None = None

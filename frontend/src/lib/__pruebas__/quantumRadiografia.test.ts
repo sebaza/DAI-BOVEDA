@@ -2,10 +2,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { FilaRadiografia, ResultadoRadiografia } from "../quantum";
+import type { FilaRadiografia, FilaRadiografiaIngresos, ResultadoRadiografia } from "../quantum";
 import {
   DESENLACES, DISENO, apilar, escalaLineal, geometria, listaPalancas, maximoRedondo, porcentaje, tablaPersonas, tablaTasas, tarjetasTotales, textoAria,
-  textoCola, textoPie, textosAvisos, leyendaMotor, ubicacionEjes, lineaCifras, signoDiferencia, tablaTotales,
+  textoCola, textoPie, textosAvisos, leyendaMotor, ubicacionEjes, lineaCifras, signoDiferencia, tablaTotales, escalarRadiografia, descripcionCohorte, cifraPersonas,
 } from "../quantumRadiografia";
 
 const fila = (semestre: number, extra: Partial<FilaRadiografia> = {}): FilaRadiografia => ({
@@ -14,7 +14,7 @@ const fila = (semestre: number, extra: Partial<FilaRadiografia> = {}): FilaRadio
   siguen_base: 100, siguen_escenario: 100, siguen_p5: 100, siguen_p95: 100, salidas_base: [10, 2, 5, 3], salidas_escenario: [10, 2, 4, 3], ...extra,
 });
 const radiografia = (filas: FilaRadiografia[], extra: Partial<ResultadoRadiografia> = {}): ResultadoRadiografia => ({
-  anio_referencia: 2031, desenlaces: [...DESENLACES], tamano_cohorte_base: 100, tamano_cohorte_escenario: 100, carreras: 3, carreras_facultad: 0, duracion_nominal: null,
+  anio_referencia: 2031, desenlaces: [...DESENLACES], tamano_cohorte_base: 100, tamano_cohorte_escenario: 100, ingresos_reales_base: 100, carreras: 3, carreras_facultad: 0, duracion_nominal: null,
   filas, totales: {
     egresan: { base: 38.2, escenario: 40.1 }, salen_ucn: { base: 20, escenario: 18 }, cambian_programa: { base: 0, escenario: 0 },
     semestres_matriculados: { base: 600, escenario: 630 },
@@ -23,12 +23,14 @@ const radiografia = (filas: FilaRadiografia[], extra: Partial<ResultadoRadiograf
 });
 
 describe("escalas", () => {
-  it("rounds the maximum up to 1, 2, 5 or 10 times a power of ten", () => {
+  it("rounds the maximum up to 1, 1.5, 2, 2.5, 3, 4, 5, 6, 8 or 10 times a power of ten", () => {
     assert.equal(maximoRedondo(87), 100);
     assert.equal(maximoRedondo(100), 100);
-    assert.equal(maximoRedondo(120), 200);
-    assert.equal(maximoRedondo(30), 50);
-    assert.equal(maximoRedondo(0.7), 1);
+    assert.equal(maximoRedondo(120), 150);
+    assert.equal(maximoRedondo(30), 30);
+    assert.equal(maximoRedondo(2686), 3000);
+    assert.equal(maximoRedondo(410), 500);
+    assert.equal(maximoRedondo(0.7), 0.8);
     assert.equal(maximoRedondo(0), 1);
     assert.equal(maximoRedondo(Number.NaN), 1);
   });
@@ -61,16 +63,16 @@ describe("geometria", () => {
     assert.ok(g.columnas[1].x > g.columnas[0].x && g.columnas[0].centro > g.columnas[0].x);
   });
   it("scales the bars up with a rounded maximum that covers the scenario, the base and the whisker", () => {
-    assert.equal(g.maxArriba, 200);
+    assert.equal(g.maxArriba, 150);
     const c = g.columnas[0];
-    assert.ok(Math.abs(c.arriba.altoEscenario - (120 / 200) * DISENO.altoArriba) < 1e-9);
-    assert.ok(Math.abs(c.arriba.altoBase - (100 / 200) * DISENO.altoArriba) < 1e-9);
+    assert.ok(Math.abs(c.arriba.altoEscenario - (120 / 150) * DISENO.altoArriba) < 1e-9);
+    assert.ok(Math.abs(c.arriba.altoBase - (100 / 150) * DISENO.altoArriba) < 1e-9);
     assert.ok(Math.abs(c.arriba.yEscenario + c.arriba.altoEscenario - g.ejeArriba) < 1e-9);
   });
   it("draws the whisker between p5 and p95, p95 above p5", () => {
     const c = g.columnas[1];
     assert.ok(c.arriba.yP95 < c.arriba.yP5);
-    assert.ok(Math.abs(g.ejeArriba - c.arriba.yP5 - (50 / 200) * DISENO.altoArriba) < 1e-9);
+    assert.ok(Math.abs(g.ejeArriba - c.arriba.yP5 - (50 / 150) * DISENO.altoArriba) < 1e-9);
   });
   it("stacks the scenario exits downwards from the region start with their own scale and outlines the base total", () => {
     assert.equal(g.maxAbajo, 20);
@@ -85,7 +87,7 @@ describe("geometria", () => {
     assert.deepEqual(g.columnas.map((c) => c.pocos), [false, true]);
   });
   it("gives ticks at zero, half and the maximum", () => {
-    assert.deepEqual(g.marcasArriba.map((m) => m.valor), [0, 100, 200]);
+    assert.deepEqual(g.marcasArriba.map((m) => m.valor), [0, 75, 150]);
     assert.equal(g.marcasArriba[0].y, g.ejeArriba);
     assert.equal(g.marcasAbajo[0].y, g.inicioAbajo);
   });
@@ -214,5 +216,107 @@ describe("linea compacta de cifras", () => {
     assert.equal(tabla.filas.length, 4);
     assert.ok(tabla.filas.every((f) => f.length === tabla.columnas.length));
     assert.deepEqual(tabla.filas[0].slice(0, 3), ["Egresan", "38,2", "40,1"]);
+  });
+});
+
+describe("modo de cohorte: por cada 100 o ingresos reales", () => {
+  const filaIng = (semestre: number): FilaRadiografiaIngresos => ({
+    semestre, ingreso_base: [10, 20], ingreso_escenario: [11, 21], no_percibido_base: [1, 2], no_percibido_escenario: [1.5, 2.5], ingreso_p5: 30, ingreso_p95: 34, ingreso_escenario_total: 32,
+  });
+  const base = (): ResultadoRadiografia => radiografia([fila(1, { n_riesgo: 500, pocos_casos: false }), fila(2, { n_riesgo: 8, pocos_casos: true })], {
+    tamano_cohorte_base: 100, tamano_cohorte_escenario: 110, ingresos_reales_base: 250, restan_base: 2, restan_escenario: 3,
+    ingresos: {
+      unidad: "M$ de 2024, facturado", pagadores_ingreso: ["gratuidad", "saldo"], pagadores_no_percibido: ["gratuidad_ucn", "rebaja_gratuidad"], filas: [filaIng(1), filaIng(2)],
+      totales: {
+        ingreso_total: { base: 60, escenario: 64 }, no_percibido_total: { base: 6, escenario: 8 }, ingreso_por_semestre_matriculado: { base: 0.3, escenario: 0.31 },
+        por_pagador: { gratuidad: { base: 20, escenario: 22 }, saldo: { base: 40, escenario: 42 } },
+      },
+      avisos: ["monto_constante_por_semestre"],
+    },
+  });
+  const F = 2.5;
+
+  it("is the identity for «cada100» (same values, not mutated)", () => {
+    const r = base();
+    assert.deepEqual(escalarRadiografia(r, "cada100"), base());
+  });
+  it("multiplies every linear field by real size / normalized size", () => {
+    const r = base();
+    const e = escalarRadiografia(r, "reales");
+    assert.equal(e.tamano_cohorte_base, 250);
+    assert.equal(e.tamano_cohorte_escenario, 110 * F);
+    assert.equal(e.restan_base, 2 * F);
+    assert.equal(e.restan_escenario, 3 * F);
+    const f = e.filas[0];
+    assert.deepEqual([f.siguen_base, f.siguen_escenario, f.siguen_p5, f.siguen_p95], [100 * F, 100 * F, 100 * F, 100 * F]);
+    assert.deepEqual(f.salidas_base, [10 * F, 2 * F, 5 * F, 3 * F]);
+    assert.deepEqual(f.salidas_escenario, [10 * F, 2 * F, 4 * F, 3 * F]);
+    assert.deepEqual(e.totales.egresan, { base: 38.2 * F, escenario: 40.1 * F });
+    assert.deepEqual(e.totales.semestres_matriculados, { base: 600 * F, escenario: 630 * F });
+    const i = e.ingresos!;
+    assert.deepEqual(i.filas[0].ingreso_base, [10 * F, 20 * F]);
+    assert.deepEqual(i.filas[0].ingreso_escenario, [11 * F, 21 * F]);
+    assert.deepEqual(i.filas[0].no_percibido_base, [1 * F, 2 * F]);
+    assert.deepEqual(i.filas[0].no_percibido_escenario, [1.5 * F, 2.5 * F]);
+    assert.deepEqual([i.filas[0].ingreso_p5, i.filas[0].ingreso_p95, i.filas[0].ingreso_escenario_total], [30 * F, 34 * F, 32 * F]);
+    assert.deepEqual(i.totales.ingreso_total, { base: 60 * F, escenario: 64 * F });
+    assert.deepEqual(i.totales.no_percibido_total, { base: 6 * F, escenario: 8 * F });
+    assert.deepEqual(i.totales.por_pagador.saldo, { base: 40 * F, escenario: 42 * F });
+  });
+  it("leaves rates, historical counts, shares, ratios and labels untouched", () => {
+    const e = escalarRadiografia(base(), "reales");
+    const f = e.filas[1];
+    assert.deepEqual(f.tasas_base, [0.1, 0.02, 0.05, 0.03]);
+    assert.deepEqual(f.tasas_escenario, [0.1, 0.02, 0.04, 0.03]);
+    assert.equal(f.n_riesgo, 8);
+    assert.equal(f.pocos_casos, true);
+    assert.equal(f.semestre, 2);
+    assert.equal(e.anio_referencia, 2031);
+    assert.equal(e.carreras, 3);
+    assert.deepEqual(e.avisos, ["cambio_programa_sale_de_la_vista"]);
+    // revenue per enrolled semester is a ratio: it does not change with the size of the cohort
+    assert.deepEqual(e.ingresos!.totales.ingreso_por_semestre_matriculado, { base: 0.3, escenario: 0.31 });
+    assert.deepEqual(e.ingresos!.pagadores_ingreso, ["gratuidad", "saldo"]);
+    assert.equal(e.ingresos!.unidad, "M$ de 2024, facturado");
+  });
+  it("does not mutate the input and returns a new object", () => {
+    const r = base();
+    const e = escalarRadiografia(r, "reales");
+    assert.deepEqual(r, base());
+    assert.notEqual(e, r);
+    assert.notEqual(e.filas[0].salidas_base, r.filas[0].salidas_base);
+  });
+  it("works without the revenue block", () => {
+    const e = escalarRadiografia({ ...base(), ingresos: null }, "reales");
+    assert.equal(e.ingresos, null);
+    assert.equal(e.tamano_cohorte_base, 250);
+  });
+  it("returns it unscaled when the normalized cohort is empty or the real size is not usable", () => {
+    const r = { ...base(), tamano_cohorte_base: 0 };
+    assert.deepEqual(escalarRadiografia(r, "reales"), r);
+    const s = { ...base(), ingresos_reales_base: Number.NaN };
+    assert.deepEqual(escalarRadiografia(s, "reales"), s);
+  });
+  it("rounds people to whole numbers only in real mode", () => {
+    assert.equal(cifraPersonas(1234.56, "reales"), "1.235");
+    assert.equal(cifraPersonas(1234.56, "cada100"), "1.234,6");
+    assert.equal(cifraPersonas(0.2, "reales"), "0");
+  });
+  it("describes the cohort for each mode", () => {
+    assert.equal(descripcionCohorte("cada100", 100, 2031), "cohorte normalizada de 100 ingresos");
+    assert.equal(descripcionCohorte("reales", 3215.4, 2031), "cohorte de 3.215 ingresos proyectados para 2031");
+  });
+  it("words the caption and the aria text by mode", () => {
+    const r = escalarRadiografia(base(), "reales");
+    assert.equal(textoPie("q2026", r, "reales"), "Tasas reales de la versión de datos q2026; cohorte de 250 ingresos proyectados para 2031; año de referencia 2031.");
+    assert.ok(textoAria(r, "reales").includes("Cohorte de 250 ingresos proyectados para 2031"));
+    assert.ok(textoAria(r, "cada100").includes("Cohorte normalizada de 100 ingresos"));
+  });
+  it("shows whole people in the totals in real mode", () => {
+    const e = escalarRadiografia(base(), "reales");
+    const t = tarjetasTotales(e, "reales");
+    assert.equal(t[1].base, "50");
+    assert.equal(t[3].escenario, "1.575");
+    assert.equal(t[0].diferencia.replace(/ \(.*/, ""), "+5");
   });
 });

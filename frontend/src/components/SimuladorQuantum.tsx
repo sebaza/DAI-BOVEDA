@@ -14,7 +14,7 @@ import {
   palancasDelError, pasosComunes, unidadInicial, valorNumerico, type EstadoPalanca,
 } from "../lib/quantumPalancas";
 import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fallo, type FalloBase } from "../lib/quantumEjecucion";
-import { agruparAvisos, separarNotas } from "../lib/quantumTablero";
+import { agruparAvisos, contextoAvisos, separarNotas } from "../lib/quantumTablero";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { anioVigente, avisoMotorGuardado, avisoVersionGuardado, puedeModificar, repartirAvisos } from "../lib/quantumVista";
 import { getStoredUser, type AuthUser } from "../lib/session";
@@ -25,6 +25,7 @@ import { QuantumEscenarios } from "./QuantumEscenarios";
 import { QuantumIngresosGrafico } from "./QuantumIngresos";
 import { QuantumMetodologia } from "./QuantumMetodologia";
 import { QuantumPalancas } from "./QuantumPalancas";
+import { MODO_COHORTE_INICIAL, escalarRadiografia, type ModoCohorte } from "../lib/quantumRadiografia";
 import { QuantumRadiografia } from "./QuantumRadiografia";
 import { QuantumRadiografiaIngresos } from "./QuantumRadiografiaIngresos";
 import { QuantumMatricula } from "./QuantumResultados";
@@ -73,6 +74,8 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const [ejec, despachar] = useReducer(reducirEjecucion, "ucn|", ejecucionInicial);
   const peticion = useRef(0);
   const [reintento, setReintento] = useState(0);
+  // Un solo selector para las dos radiografías: «Por cada 100» (cohorte normalizada) o «Ingresos reales» (los ingresos del año de referencia a su tamaño proyectado).
+  const [modoCohorte, setModoCohorte] = useState<ModoCohorte>(MODO_COHORTE_INICIAL);
   const [anioLinea, setAnioLinea] = useState<number | null>(null);
   // Por debajo de 1024 px el riel de palancas es un panel plegable sobre los resultados; desde 1024 px siempre está a la vista.
   const [rielAbierto, setRielAbierto] = useState(false);
@@ -144,6 +147,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const resultado = alcanceCompleto && ejec.alcance === claveAlcance ? ejec.resultado : null;
   const anio = resultado ? anioVigente(resultado.anios, anioLinea) : null;
   const cargando = ejec.fase === "cargando";
+  const radiografia = useMemo(() => (resultado?.radiografia ? escalarRadiografia(resultado.radiografia, modoCohorte) : null), [resultado, modoCohorte]);
 
   // Errores 422 junto a la palanca; el que no es de una palanca va como mensaje general.
   const errores = useMemo(() => {
@@ -231,7 +235,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const exportar = (f: FormatoExportacion) => accion(async () => { await descargarExportacion(guardado!.id, f); return TX.filtros.descargado; }, true);
 
   const avisos = resultado ? repartirAvisos(resultado) : null;
-  const avisosGenerales = avisos ? agruparAvisos(avisos.generales) : null;
+  const avisosGenerales = avisos ? agruparAvisos(avisos.generales, contextoAvisos(resultado, inicial.catalogo)) : null;
   const notasMetodo = avisosGenerales ? separarNotas(avisosGenerales.sueltos) : null;
   const palancasActivas = estados.filter((e) => valorNumerico(e.valor) !== 0).length;
   const hayDetalle = resultado !== null && anio !== null && ejec.fase !== "error";
@@ -284,13 +288,13 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
           : resultado && baseVigente ? (
             <div className="min-w-0 space-y-4">
               <QuantumResumen r={resultado} cargando={cargando} />
-              {resultado.radiografia ? (
+              {radiografia ? (
                 <section aria-label={TX.tablero.principales} className="grid items-stretch gap-4 xl:grid-cols-2">
-                  <div className={`min-w-0 ${resultado.radiografia.ingresos ? "" : "xl:col-span-2"}`}>
-                    <QuantumRadiografia rad={resultado.radiografia} versionDatos={resultado.version_datos} cargando={cargando} />
+                  <div className={`min-w-0 ${radiografia.ingresos ? "" : "xl:col-span-2"}`}>
+                    <QuantumRadiografia rad={radiografia} versionDatos={resultado.version_datos} cargando={cargando} modo={modoCohorte} onModo={setModoCohorte} />
                   </div>
-                  {resultado.radiografia.ingresos ? (
-                    <div className="min-w-0"><QuantumRadiografiaIngresos rad={resultado.radiografia.ingresos} anioReferencia={resultado.radiografia.anio_referencia} cargando={cargando} /></div>
+                  {radiografia.ingresos ? (
+                    <div className="min-w-0"><QuantumRadiografiaIngresos rad={radiografia.ingresos} anioReferencia={radiografia.anio_referencia} cargando={cargando} modo={modoCohorte} tamanoCohorte={radiografia.tamano_cohorte_base} /></div>
                   ) : null}
                 </section>
               ) : null}

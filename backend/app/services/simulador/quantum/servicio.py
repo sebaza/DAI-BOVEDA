@@ -437,12 +437,20 @@ def _finanzas(esc: Escenario, motor, paquete: datos.Paquete, fin: Finanzas, proy
     conciliacion = {"total_fuente_anio_base": float(sum(float(fin.totales_fuente.get(pg) or 0.0) for pg in fin.pagadores[:k])),
                     "total_reconstruido_anio_base": float((alumnos[:, None] * montos_b[0, :, :k]).sum())}
     codigos = {motor.programas[i] for i in idx}
+    # Only programs with projected students (expectation, base, any year) count as "in force": a closed program has no revenue, so the faculty/UCN
+    # fallback changes nothing for it and flagging it would only add noise.
+    vigentes = {motor.programas[i] for pos, i in enumerate(idx) if float(mat_b[0, :, pos].max()) > 0.0}
+    sin_datos = {a.split(":", 1)[1] for a in fin.avisos if a.startswith("finanzas_sin_datos:")} & vigentes
+    total_ultimo = sum(c.base for c in carreras)
+    peso_ajenos = sum(c.base for c in carreras if c.codigo in sin_datos) / total_ultimo if sin_datos and total_ultimo > 0 else None
+    avisos_alcance = [a for a in list(fin.avisos) + avisos_e if not a.startswith("finanzas_sin_datos:") or a.split(":", 1)[1] in vigentes]
     resultado = ResultadoFinanzas(
         version_finanzas=fin.version, anio_base=fin.anio_base, nota=f"Monto facturado, no recaudado. Pesos de {fin.anio_base} sin ajuste por inflación.",
         ingreso_base=_bandas(total_b), ingreso_escenario=_bandas(total_e), ingreso_diferencia=_bandas(total_e - total_b),
         no_percibido_base=[float(v) for v in esp_b[:, :, k:].sum((1, 2))], no_percibido_escenario=[float(v) for v in esp_e[:, :, k:].sum((1, 2))],
-        por_pagador=por_pagador, unidades=facultades + sorted(carreras, key=lambda c: (c.facultad, c.codigo)), conciliacion=conciliacion)
-    return resultado, _de_alcance(list(fin.avisos) + avisos_e, codigos)
+        por_pagador=por_pagador, unidades=facultades + sorted(carreras, key=lambda c: (c.facultad, c.codigo)), conciliacion=conciliacion,
+        peso_montos_ajenos=peso_ajenos)
+    return resultado, _de_alcance(avisos_alcance, codigos)
 
 
 # ------------------------------------------------------------------------------------------------------ saved scenarios

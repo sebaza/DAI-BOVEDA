@@ -1,9 +1,9 @@
-// Lógica pura de la radiografía de ingresos de DAI Quantum: barras apiladas por quién paga, tarjetas, pie y tablas de la cohorte normalizada. Sin React ni DOM.
+// Lógica pura de la radiografía de ingresos de DAI Quantum: barras apiladas por quién paga, tarjetas, pie y tablas de la cohorte (normalizada de 100 ingresos o a su tamaño real). Sin React ni DOM.
 import type { RadiografiaIngresos } from "./quantum";
 import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones } from "./quantum";
 import { PALETA } from "./paleta";
 import { COLOR_PAGADOR } from "./quantumGraficos";
-import { DISENO, FRACCION_BARRA, escalaLineal, maximoRedondo, type ItemLeyenda, type Marca, type TablaTexto } from "./quantumRadiografia";
+import { DISENO, FRACCION_BARRA, cifraPersonas, descripcionCohorte, escalaLineal, maximoRedondo, type ItemLeyenda, type ModoCohorte, type Marca, type TablaTexto } from "./quantumRadiografia";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.radiografiaIngresos;
@@ -131,15 +131,22 @@ export function tarjetasIngresos(r: Pick<RadiografiaIngresos, "pagadores_ingreso
 /** Año de los montos dentro de la unidad del servidor («M$ de 2024, facturado»); `null` si no viene. */
 const anioDeLaUnidad = (unidad: string): string | null => unidad.match(/\b(\d{4})\b/)?.[1] ?? null;
 
-/** «Cohorte normalizada de 100 ingresos · M$ de 2024, monto facturado (no recaudado) · año de referencia 2031». */
-export function textoPieIngresos(r: Pick<RadiografiaIngresos, "unidad">, anioReferencia: number): string {
+const mayuscula = (t: string): string => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** «Cohorte normalizada de 100 ingresos · M$ de 2024, monto facturado (no recaudado) · año de referencia 2031» (en «reales»: «Cohorte de N ingresos proyectados para 2031 · …»). */
+export function textoPieIngresos(r: Pick<RadiografiaIngresos, "unidad">, anioReferencia: number, modo: ModoCohorte = "cada100", tamano = 100): string {
   const anio = anioDeLaUnidad(r.unidad);
   const unidad = anio ? TX.unidadMonto.replace("{anio}", anio) : r.unidad;
-  return TX.pie.replace("{unidad}", unidad).replace("{anio}", String(anioReferencia));
+  return TX.pie.replace("{cohorte}", mayuscula(descripcionCohorte(modo, tamano, anioReferencia))).replace("{unidad}", unidad).replace("{anio}", String(anioReferencia));
 }
 
-export function textoAriaIngresos(r: Pick<RadiografiaIngresos, "filas">): string {
-  return TX.aria.replace("{j}", String(r.filas.length));
+/** Texto que presenta la cohorte en la explicación de la tarjeta de ingresos. */
+export function textoSubIngresos(modo: ModoCohorte, anioReferencia: number, tamano: number): string {
+  return modo === "reales" ? TX.subReales.replace("{n}", cifraPersonas(tamano, "reales")).replace("{anio}", String(anioReferencia)) : TX.sub;
+}
+
+export function textoAriaIngresos(r: Pick<RadiografiaIngresos, "filas">, modo: ModoCohorte = "cada100", anioReferencia = 0, tamano = 100): string {
+  return TX.aria.replace("{cohorte}", descripcionCohorte(modo, tamano, anioReferencia)).replace("{j}", String(r.filas.length));
 }
 
 /** Textos de los avisos de la radiografía de ingresos; los que no se conocen se omiten. */

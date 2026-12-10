@@ -194,7 +194,7 @@ def calcular(motor: DatosMotor, base: Ajustes, escenario: Ajustes, idx, esc: Esc
                              np.asarray(montos_escenario, dtype=float)[sel], sig_b, sig_e, ajenos, anio_montos)
     return ResultadoRadiografia(
         anio_referencia=int(str(motor.corte)[:4]) + esc.horizonte_anios, desenlaces=list(DESENLACES), tamano_cohorte_base=float(tamano_b.sum()),
-        tamano_cohorte_escenario=float(tamano_e.sum()), carreras=int(sel.size), carreras_facultad=int(facultad),
+        tamano_cohorte_escenario=float(tamano_e.sum()), ingresos_reales_base=float(entran_b.sum()), carreras=int(sel.size), carreras_facultad=int(facultad),
         duracion_nominal=float(motor.duracion_nominal[sel[0]]) if idx.size == 1 else None, filas=filas,
         totales=TotalesRadiografia(**{k: TotalRadiografia(base=tb[k], escenario=te[k]) for k in tb}),
         restan_base=float(resto_b), restan_escenario=float(resto_e), palancas_ingreso=palancas_ingreso, avisos=avisos,

@@ -244,8 +244,9 @@ export function porCada100(f: Flujo, ancho: number): PorCada100 {
 }
 
 // ---- Textos y tabla accesible ----
-export function textoAriaFlujo(f: Pick<Flujo, "destinos">): string {
-  return F.aria.replace("{n}", String(f.destinos.length));
+/** `cohorte`: la frase de la cohorte (`descripcionCohorte`); sin ella, la cohorte normalizada de 100 ingresos. */
+export function textoAriaFlujo(f: Pick<Flujo, "destinos">, cohorte: string = QUANTUM_TEXTOS.radiografia.cohorte.cada100): string {
+  return F.aria.replace("{cohorte}", cohorte).replace("{n}", String(f.destinos.length));
 }
 export function textoAriaPorCien(p: Pick<PorCada100, "escenario" | "mostrarBase">): string {
   return `${F.porCien.aria} ${p.escenario.map((s) => s.texto).join(", ")}.${p.mostrarBase ? ` ${F.porCien.conBase}` : ""}`;

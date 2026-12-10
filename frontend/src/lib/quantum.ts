@@ -64,6 +64,8 @@ export interface ResultadoFinanzas {
   por_pagador: IngresoPagador[];
   unidades: FilaIngresoUnidad[];
   conciliacion: Record<string, number>;
+  /** Parte (0 a 1) del ingreso base esperado del último año proyectado que viene de carreras vigentes sin montos propios (`finanzas_sin_datos`); `null` si no hay. */
+  peso_montos_ajenos?: number | null;
 }
 /** Un semestre desde el ingreso `j` (`semestre`) de la cohorte normalizada. Las tasas son condicionales a estar en riesgo al inicio de `j`, en el orden de
  * `ResultadoRadiografia.desenlaces`; `sigue` = 1 − su suma. `siguen_*` son las personas de la cohorte en riesgo al inicio de `j`; `salidas_*`, las salidas de
@@ -126,6 +128,9 @@ export interface ResultadoRadiografia {
   desenlaces: string[];
   tamano_cohorte_base: number;
   tamano_cohorte_escenario: number;
+  /** Tamaño real de esa misma cohorte: los ingresos base proyectados para `anio_referencia` en el alcance. Todo lo que cuenta personas o pesos es lineal en la cohorte:
+   * multiplicarlo por `ingresos_reales_base / tamano_cohorte_base` da la radiografía a tamaño real (sigue siendo UNA cohorte, no la matrícula). */
+  ingresos_reales_base: number;
   carreras: number;
   carreras_facultad: number;
   /** Solo cuando el alcance es exactamente una carrera. */
@@ -292,6 +297,11 @@ const conSigno = (v: number, texto: string, explicito: boolean): string => {
 /** «12.345,6»: una decimal como máximo; sin decimales cuando es entero. */
 export function formatoCifra(n: number): string {
   return conSigno(n, numeroAbs(Math.abs(n), 1, false), false);
+}
+
+/** Una parte (0 a 1) como porcentaje con una decimal y coma decimal: «1,6 %». */
+export function formatoPorcentaje(parte: number): string {
+  return `${numeroAbs(parte * 100, 1, true)} %`;
 }
 
 /** Pesos en millones con coma decimal: «12.345,6 M$». */

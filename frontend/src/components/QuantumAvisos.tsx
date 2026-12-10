@@ -24,7 +24,7 @@ export function ChipAvisos({ grupos }: { grupos: readonly GrupoAviso[] }) {
           <div key={g.clave}>
             {grupos.length > 1 ? <p className="font-medium text-[var(--portal-fg)]">{g.texto}</p> : null}
             <p>{g.explicacion}</p>
-            <p>{TX.codigos.replace("{lista}", g.codigos.join(", "))}</p>
+            <p>{TX.codigos.replace("{lista}", g.lista.join(", "))}</p>
           </div>
         ))}
       </div>

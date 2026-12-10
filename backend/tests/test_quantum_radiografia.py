@@ -364,3 +364,18 @@ def test_revenue_payload_has_no_per_program_fields():
     assert set(r.model_dump()) == {"unidad", "pagadores_ingreso", "pagadores_no_percibido", "filas", "totales", "avisos"}
     assert set(r.filas[0].model_dump()) == {"semestre", "ingreso_base", "ingreso_escenario", "no_percibido_base", "no_percibido_escenario",
                                             "ingreso_p5", "ingreso_p95", "ingreso_escenario_total"}
+
+
+def test_real_size_is_the_sum_of_base_entrants_of_the_scope_in_the_reference_year():
+    datos = hacer_datos()
+    esc = escenario(horizonte=3)
+    base, _ = resolver(esc.model_copy(update={"palancas": []}), datos, {}, BASE)
+    entran = np.asarray(base.ingresos, dtype=float)[-1]
+    r, _ = correr(horizonte=3)
+    assert r.ingresos_reales_base == pytest.approx(float(entran.sum()))
+    # scaling the normalized cohort by real / normalized gives the real entrants
+    assert r.tamano_cohorte_base * (r.ingresos_reales_base / r.tamano_cohorte_base) == pytest.approx(float(entran.sum()))
+    # a sub-scope counts only its own programs
+    r1, _ = correr(horizonte=3, idx=[1, 2])
+    assert r1.ingresos_reales_base == pytest.approx(float(entran[[1, 2]].sum()))
+    assert r1.tamano_cohorte_base == pytest.approx(100.0)

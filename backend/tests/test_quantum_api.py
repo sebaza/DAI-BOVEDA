@@ -768,6 +768,49 @@ def test_missing_program_notice_goes_to_avisos_only_for_programs_in_the_view(api
     assert "finanzas_sin_datos:C" not in ejecutar(api, esc(vista={"tipo": "carreras", "valores": ["A"]})).json()["avisos"]
 
 
+def _finanzas_directo(estado, codigos, anular=()):
+    """Runs ``servicio._finanzas`` over every program with the expectation stock of the programs in ``anular`` zeroed (closed programs)."""
+    paquete = estado["paquetes"]["v1"]
+    fin = hacer_finanzas(paquete, codigos=codigos)
+    e = servicio.Escenario.model_validate(esc(realizaciones=1))
+    n, slots = paquete.motor.stock.shape
+    ajustes = Ajustes(ingresos=np.tile(paquete.ingresos_base, (6, 1)), mult=np.ones((11, n, slots, 5)))
+    proy = proyectar(paquete.motor, ajustes, 11, 0, 7)
+    for cod in anular:
+        proy.matricula_activa[..., paquete.motor.programas.index(cod)] = 0.0
+    return servicio._finanzas(e, paquete.motor, paquete, fin, proy, proy, np.arange(n), proy.anios)
+
+
+def test_missing_program_notice_skips_programs_without_projected_enrollment(estado):
+    f, avisos = _finanzas_directo(estado, codigos=("A",), anular=("B",))
+    assert avisos == ["finanzas_sin_datos:C"]  # B is also missing from the data, but it has no projected students
+    f_todos, avisos_todos = _finanzas_directo(estado, codigos=("A",))
+    assert sorted(avisos_todos) == ["finanzas_sin_datos:B", "finanzas_sin_datos:C"]
+
+
+def test_weight_of_borrowed_amounts_is_the_flagged_share_of_the_last_year_base_revenue(estado):
+    f, avisos = _finanzas_directo(estado, codigos=("A", "B"), anular=())
+    carreras = {u.codigo: u.base for u in f.unidades if u.tipo == "carrera"}
+    assert avisos == ["finanzas_sin_datos:C"]
+    assert f.peso_montos_ajenos == pytest.approx(carreras["C"] / sum(carreras.values())) and 0 < f.peso_montos_ajenos < 1
+    f_cerrada, _ = _finanzas_directo(estado, codigos=("A", "B"), anular=("C",))
+    assert f_cerrada.peso_montos_ajenos is None
+
+
+def test_weight_of_borrowed_amounts_is_none_when_nothing_is_flagged(estado):
+    f, avisos = _finanzas_directo(estado, codigos=("A", "B", "C"))
+    assert avisos == [] and f.peso_montos_ajenos is None
+
+
+def test_weight_of_borrowed_amounts_is_served(api, estado):
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"], codigos=("A", "B"))
+    f = ejecutar(api, esc()).json()["finanzas"]
+    carreras = {u["codigo"]: u["base"] for u in f["unidades"] if u["tipo"] == "carrera"}
+    assert f["peso_montos_ajenos"] == pytest.approx(carreras["C"] / sum(carreras.values()))
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"])
+    assert ejecutar(api, esc()).json()["finanzas"]["peso_montos_ajenos"] is None
+
+
 def test_clipped_coverage_notice_goes_to_avisos(api, estado):
     fin = hacer_finanzas(estado["paquetes"]["v1"])
     fin.prop_gratuidad[2] = 0.95  # program C
@@ -826,7 +869,8 @@ def test_radiografia_block_shape_allow_list_and_disclosure(api):
     r = j["radiografia"]
     assert r["anio_referencia"] == 2031 == j["anios"][-1] and r["desenlaces"] == ["egreso", "cambio_programa", "eliminacion", "dejo_ucn"]
     assert set(r) == {"anio_referencia", "desenlaces", "tamano_cohorte_base", "tamano_cohorte_escenario", "carreras", "carreras_facultad",
-                      "duracion_nominal", "filas", "totales", "restan_base", "restan_escenario", "palancas_ingreso", "rango", "avisos", "ingresos"}
+                      "duracion_nominal", "filas", "totales", "restan_base", "restan_escenario", "palancas_ingreso", "rango", "avisos", "ingresos",
+                      "ingresos_reales_base"}
     assert r["rango"] == "solo_incertidumbre_tasas" and r["duracion_nominal"] == 8.0 and r["carreras"] == 1 and r["carreras_facultad"] == 0
     assert [f["semestre"] for f in r["filas"]] == [1, 2, 3, 4]
     assert set(r["filas"][0]) == {"semestre", "n_riesgo", "pocos_casos", "palancas", "saturada", "tasas_base", "tasas_escenario", "siguen_base",

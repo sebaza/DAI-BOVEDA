@@ -56,11 +56,11 @@ describe("geometria de ingresos", () => {
     assert.ok(c.arriba.yP95 < c.arriba.yP5);
   });
   it("draws what is not received downwards from the axis with its own scale and the base outline", () => {
-    assert.equal(g.maxAbajo, 10);
+    assert.equal(g.maxAbajo, 8);
     const c = g.columnas[0];
     assert.deepEqual(c.abajo.segmentos.map((s) => s.pagador), ["gratuidad_ucn"]);
     assert.equal(c.abajo.segmentos[0].y, g.inicioAbajo);
-    assert.ok(Math.abs(c.abajo.altoBase - (5 / 10) * DISENO.altoAbajo) < 1e-9);
+    assert.ok(Math.abs(c.abajo.altoBase - (5 / 8) * DISENO.altoAbajo) < 1e-9);
   });
   it("is safe with all zeros", () => {
     const z = geometriaIngresos(rad([fila(1, { ingreso_base: [0, 0, 0, 0, 0, 0], ingreso_escenario: [0, 0, 0, 0, 0, 0], no_percibido_base: [0, 0, 0, 0, 0], no_percibido_escenario: [0, 0, 0, 0, 0],
@@ -153,5 +153,14 @@ describe("leyendaIngresos", () => {
   it("drops the not-received row when nothing is left unreceived", () => {
     const l = leyendaIngresos(rad([fila(1, { no_percibido_escenario: [0, 0, 0, 0, 0] })]), nombre);
     assert.equal(l.length, 1);
+  });
+});
+
+describe("textos por modo de cohorte", () => {
+  it("names the real-size cohort in the caption and the aria text", () => {
+    const pie = textoPieIngresos({ unidad: "M$ de 2024, facturado" }, 2031, "reales", 3215);
+    assert.match(pie, /^Cohorte de 3\.215 ingresos proyectados para 2031 · M\$ de 2024, monto facturado \(no recaudado\) · año de referencia 2031/);
+    assert.ok(textoAriaIngresos({ filas: [fila(1)] }, "reales", 2031, 3215).includes("cohorte de 3.215 ingresos proyectados para 2031"));
+    assert.ok(textoAriaIngresos({ filas: [fila(1)] }).includes("cohorte normalizada de 100 ingresos"));
   });
 });
