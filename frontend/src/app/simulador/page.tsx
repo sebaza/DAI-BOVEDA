@@ -1,13 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
 
 import { BovedaCabecera } from "../../components/BovedaCabecera";
-import { Pestanas } from "../../components/NeuralUI";
-import { SimuladorQuantum } from "../../components/SimuladorQuantum";
-import { SimuladorVacantes } from "../../components/SimuladorVacantes";
-import { QUANTUM_TEXTOS } from "../../lib/quantumTextos";
+import { SimuladorContenido } from "../../components/SimuladorContenido";
 import { PaginaPages } from "../../components/PaginaPages";
 import { PaginaProtegida } from "../../components/PaginaProtegida";
 
@@ -26,35 +22,6 @@ function TarjetaCentrada({ kicker, titulo, texto }: { kicker: string; titulo: st
         Volver al recibidor
       </Link>
     </div>
-  );
-}
-
-type Seccion = "escenarios" | "vacantes";
-const PREFIJO = "simulador";
-
-/** «Escenarios» primero y «Vacantes» después (solo en la rama protegida; la rama Pages muestra solo Vacantes). Cada sección se monta al abrirla por primera vez y conserva su estado. */
-function ContenidoSimulador() {
-  const T = QUANTUM_TEXTOS.pagina.pestanas;
-  const [activa, setActiva] = useState<Seccion>("escenarios");
-  const [visitadas, setVisitadas] = useState<ReadonlySet<Seccion>>(new Set<Seccion>(["escenarios"]));
-  const cambiar = (id: Seccion) => {
-    setActiva(id);
-    setVisitadas((v) => (v.has(id) ? v : new Set(v).add(id)));
-  };
-  const panel = (id: Seccion, contenido: ReactNode) => (
-    <div key={id} role="tabpanel" id={`${PREFIJO}-panel-${id}`} aria-labelledby={`${PREFIJO}-tab-${id}`} hidden={activa !== id} className="pt-5">
-      {visitadas.has(id) ? contenido : null}
-    </div>
-  );
-  return (
-    <>
-      <Pestanas
-        pestanas={[{ id: "escenarios", label: T.escenarios }, { id: "vacantes", label: T.vacantes }] as const}
-        activa={activa} onCambio={cambiar} etiqueta={T.etiqueta} prefijo={PREFIJO}
-      />
-      {panel("escenarios", <SimuladorQuantum />)}
-      {panel("vacantes", <SimuladorVacantes />)}
-    </>
   );
 }
 
@@ -79,7 +46,7 @@ function PaginaSimulador() {
                   </li>
                 </ol>
               </nav>
-              <ContenidoSimulador />
+              <SimuladorContenido />
             </main>
           </div>
         ) : (

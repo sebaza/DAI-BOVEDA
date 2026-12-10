@@ -137,8 +137,8 @@ sobre las tablas, Neural muestra «Los datos de DAI Neural aún no están public
 
 ## DAI Simulador en Pages
 
-DAI Simulador (Vacantes) se publica con el mismo acceso por clave (PIN), de solo lectura. DAI Quantum
-no se publica: necesita la API local (escenarios guardados, auditoría y ejecución).
+DAI Simulador (Vacantes) se publica con el mismo acceso por clave (PIN), de solo lectura. DAI Quantum se publica solo como el paquete JSON de insumos de su motor (`GET /simulador/quantum/paquete`, D137): el navegador
+calcula con el mismo motor Python; no hay escenarios guardados ni auditoría de servidor en Pages.
 
 ### Qué se publica
 
@@ -147,6 +147,7 @@ no se publica: necesita la API local (escenarios guardados, auditoría y ejecuci
   vacía) y `percepcion.simulador_publicacion` (fecha y tamaño de la última publicación).
 - wh-api la lee con el mismo PIN (`GET /simulador/vacantes`, solo lectura). El exportador revisa las
   claves (no los valores) y aborta si encuentra alguna de identidad.
+- Con la misma corrida se guarda la respuesta de `GET /simulador/quantum/paquete` (ruta `/simulador/quantum/paquete`, consulta vacía): los insumos de la versión de datos vigente de Quantum, con la misma revisión de claves de identidad.
 - Las tablas reciben los mismos permisos `SELECT` que `percepcion.percepcion_hecho_diario`.
 
 ### Publicar los datos
@@ -193,3 +194,23 @@ simulador muestra «Tu cuenta no tiene acceso a DAI Simulador.». Datos antes qu
 - `GET /simulador/vacantes` con un token del PIN (`Authorization: Bearer ...`) responde 200 con el
   JSON de Vacantes (`disponible: true`).
 - En el sitio, DAI Simulador carga Vacantes sin mensaje de error.
+
+### DAI Quantum en Pages
+
+La pestaña «Escenarios» funciona en Pages con las palancas en vivo, sin servidor de cálculo (D137): el navegador corre el **mismo motor Python** del backend.
+
+**Cómo corre.** Un Web Worker (`frontend/src/workers/quantumMotor.worker.ts`) carga [Pyodide](https://pyodide.org) 0.28.3 desde jsDelivr (versión fija), instala `numpy` y `pydantic`, escribe en su sistema de archivos virtual los módulos de `frontend/public/quantum-py/` y arma los insumos con `serializacion.insumos_de_json`. Después responde `base`, `ejecutar`, `validacion` y las exportaciones CSV/JSON llamando a `nucleo`; el protocolo está en `frontend/src/lib/quantumMotorProtocolo.ts` (si llegan varias `ejecutar` mientras se calcula una, solo corre la más nueva). La primera visita muestra «Preparando el motor en su navegador…» (unos 2 s de descarga más ~3,5 s del primer cálculo con 500 realizaciones; mover una palanca después tarda ~1,7 s).
+
+**Fuentes Python.** `frontend/scripts/copiar-quantum-py.mjs` copia a `frontend/public/quantum-py/` (no se versiona) solo los módulos del núcleo sin base de datos, con un `manifest.json` y un hash que invalida la caché del navegador. Corre solo antes de `npm run dev`, `npm run build` y `npm run build:pages`. Nunca copia `servicio.py` ni `escenarios.py`; la prueba `src/lib/__pruebas__/quantumPy.test.ts` (`npm run test:lib`) falla si un módulo copiado importa algo que no se copia o una biblioteca fuera de la estándar, numpy y pydantic. Si el núcleo del backend agrega un módulo, súmelo a `ARCHIVOS` en `frontend/scripts/quantumPy.cjs`.
+
+**Datos.** El navegador baja `GET ${NEXT_PUBLIC_API_BASE_URL}/simulador/quantum/paquete` de wh-api con el token del PIN (igual que `/simulador/vacantes`; ~2,4 MB, con `ETag`, así que las visitas siguientes revalidan por la caché normal del navegador). Si el paquete es de otra versión del motor, el sitio muestra «El paquete de datos no corresponde a esta versión del motor.»: hay que volver a publicar los datos con el motor vigente.
+
+**Escenarios guardados.** Viven en `localStorage` del navegador (clave `boveda-dai-quantum-escenarios-v1`), con autor «Este navegador»; cada persona edita y archiva los suyos. Para compartirlos están «Exportar escenarios» e «Importar escenarios» (archivo JSON). Un escenario guardado con otra versión de datos se calcula con la vigente y la pantalla lo avisa.
+
+**CSP.** Se agregaron `'wasm-unsafe-eval'` en `script-src` (WebAssembly de Pyodide), `https://cdn.jsdelivr.net` en `connect-src` (`.wasm`, índice y ruedas de numpy/pydantic) y `worker-src 'self'` (el worker es un archivo propio del build). Detalle en `cspPages()` de `frontend/src/app/layout.tsx`.
+
+**Orden de despliegue.** (1) Publicar los datos con `scripts/publicar_warehouse_simulador.py` (guarda también el paquete de Quantum); (2) desplegar wh-api con la ruta `/simulador/quantum/paquete`; (3) subir el frontend. Con el frontend antes que wh-api, «Escenarios» muestra «Los datos de DAI Quantum aún no están publicados para este módulo.» (404) o «Tu cuenta no tiene acceso a DAI Simulador.» (403).
+
+**Probar el motor del navegador en local.** Con la API local en marcha, inicie el frontend con `NEXT_PUBLIC_QUANTUM_MOTOR=navegador` (por ejemplo `NEXT_PUBLIC_QUANTUM_MOTOR=navegador npm run dev`, o `$env:NEXT_PUBLIC_QUANTUM_MOTOR="navegador"` en PowerShell; hay que reiniciar el servidor de desarrollo porque la variable se incorpora al compilar). El motor queda en el navegador y baja el paquete de `GET /simulador/quantum/paquete` de la API local con la sesión local; sin el indicador, el modo local sigue usando el servidor como siempre. La CDN de Pyodide exige conexión a internet.
+
+**Verificación posterior.** Con un token del PIN, `GET /simulador/quantum/paquete` responde 200 con `formato` y `version_motor`; en el sitio, la pestaña «Escenarios» muestra los pasos de preparación una vez, calcula la línea base y recalcula al mover una palanca; el paquete compilado no debe contener `curacion`, `forzar`, `dev-login` ni `accounts.google.com` (lo revisa `.github/workflows/pages.yml`).

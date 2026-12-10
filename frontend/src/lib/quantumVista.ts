@@ -89,10 +89,12 @@ export function textoAcumulado(anios: readonly number[]): string {
 /**
  * Aviso de versión de un escenario guardado: si se ejecuta tal como se guardó (`usaGuardado`) usa su versión anterior; si se está editando, la
  * vista previa usa la vigente pero al guardar (PUT) conserva la suya. `null` si no hay escenario guardado o las versiones coinciden.
+ * `enNavegador`: el motor corre en el navegador, que solo tiene la versión vigente de los datos: un escenario guardado con otra se calcula siempre con la vigente.
  */
-export function avisoVersionGuardado(g: Pick<EscenarioGuardado, "version_datos"> | null, versionVigente: string, usaGuardado: boolean): string | null {
+export function avisoVersionGuardado(g: Pick<EscenarioGuardado, "version_datos"> | null, versionVigente: string, usaGuardado: boolean, enNavegador = false): string | null {
   if (!g || g.version_datos === versionVigente) return null;
   const F = QUANTUM_TEXTOS.filtros;
+  if (enNavegador && usaGuardado) return F.versionAnteriorNavegador.split("{guardada}").join(g.version_datos).replace("{vigente}", versionVigente);
   return usaGuardado ? F.versionAnterior.replace("{version}", versionVigente)
     : F.editandoVersionAnterior.split("{guardada}").join(g.version_datos).replace("{vigente}", versionVigente);
 }
