@@ -372,7 +372,7 @@ def test_the_route_runs_the_sweep_on_the_current_version_and_audits_it(api, repo
     assert [f["grupo"] for f in doc["filas"]] == ["Ciencias", "Ingenieria"]
     assert doc["version_datos"] == "v1" and doc["version_vigente"] is True
     assert set(doc["filas"][0]) == {"grupo", "nombre", "facultad", "n_carreras", "ingresos_base", "motivo", "delta_matricula", "delta_egresos",
-                                    "delta_ingreso", "por100_matricula", "por100_egresos", "por100_ingreso", "avisos"}
+                                    "delta_ingreso", "delta_titulados", "por100_matricula", "por100_egresos", "por100_ingreso", "avisos"}
     assert [g["grupo"] for g in doc["grupos_todos"]] == ["Ciencias", "Ingenieria"]
     parcial = api.post("/simulador/quantum/barrido", json=cuerpo(agrupar_por="facultad", grupos=["Ingenieria"]), headers=_h(LECTOR)).json()
     assert [f["grupo"] for f in parcial["filas"]] == ["Ingenieria"] and parcial["filas"][0] == doc["filas"][1]

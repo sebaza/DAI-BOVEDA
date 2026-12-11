@@ -358,3 +358,20 @@ Una variable de tasa en un grupo sin ingresos base sí tiene cifras (el grupo co
 
 **Pages.** El worker de Pyodide recibe un mensaje nuevo que llama a `nucleo.barrido`; no hay cambio de paquete ni de `wh-api`, y no hace falta volver a publicar datos. Basta reconstruir el frontend.
 
+## 20. Titulación y salidas por tipo (D141)
+
+**Versión del motor:** 1.7.0 (antes 1.6.0). El paquete no gana datos (`prop_titulo` y la separación de salidas ya viajan en él), pero sube de versión: hay que volver a publicarlo y reconstruir Pages.
+
+**Titulación.** `tipo = "titulacion"`, unidad `pp`, `valor` entre −20 y +20. `resolver` no toca `mult`: entrega `Ajustes.titulacion[s, p]`, los puntos que se suman a `prop_titulo[p]` para los egresos del semestre `s` (según el año del egreso y la aplicación de la variable). `_titulados` usa `clip(prop_titulo + titulacion/100, 0, 1)` por semestre de egreso, de modo que la matrícula, los egresos, los ingresos y la radiografía no cambian. Con ajuste 0 el resultado es idéntico bit a bit. Las variables repetidas o con alcances que se cruzan en una carrera suman sus puntos antes de limitar.
+
+- **Saturación:** si la suma lleva la proporción bajo 0 o sobre 100 % en alguna carrera se emite `saturada:<cod>` (el aviso que ya existe).
+- **Medible:** sin titulados medibles en la vista (proporción ponderada por egresos menor que 80 %), `ejecutar` y `barrido` rechazan la variable con `ErrorPalanca` («Los titulados no se pueden medir en este alcance…»). El descriptor lo informa en `medible`.
+- **Descriptor:** `base` es el porcentaje de egresados que se titula en el alcance (ponderado por los egresos base esperados a 5 años); no tiene historia ni referencias.
+- **Barrido:** `FilaBarrido.delta_titulados` suma los titulados de los años proyectados contra la base; solo se llena con esta variable (`null` en las demás).
+
+**Salidas por tipo.** `Palanca.afecta` (`ambas` | `eliminacion` | `abandono`) solo vale en `retencion_primer_anio` y `salida_posterior`; en otra variable, o junto con `referencia`, se rechaza. Eventos que mueve: `ambas` → (2, 3) eliminación y abandono; `eliminacion` → (2,); `abandono` → (3,). `_tope_factor`, `_curva`, `_resolver_f` y `_aplicar_factor` reciben los eventos. La meta de retención sigue medida en la salida total (eliminación + abandono); el factor se resuelve solo sobre la salida elegida, y si no alcanza (por ejemplo, +5 puntos solo con eliminación) se aplica el máximo posible con `saturada:<cod>`. El valor de salida posterior es un porcentaje sobre la salida elegida. Con `ambas` el resultado y la huella son los de antes (el campo no se guarda).
+
+- **Descriptor:** `parte_eliminacion` (0–1) es la parte de las salidas que es eliminación en el alcance, sobre los tramos de cada variable (1–2 para retención, desde el 3 para salida posterior), ponderada por la matrícula en riesgo: `Σ stock·eliminación / Σ stock·(eliminación + abandono)` con las tasas medias del motor.
+- **Fuera de lo observado:** con `afecta` distinto de `ambas` no se calcula la franja observada (la historia guarda las dos salidas juntas).
+- **Barrido:** la plantilla acepta `afecta`.
+

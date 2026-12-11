@@ -34,7 +34,7 @@ from typing import Callable, Dict, List, Literal, Optional, Sequence, Tuple, Uni
 
 import numpy as np
 
-VERSION_MOTOR = "1.6.0"
+VERSION_MOTOR = "1.7.0"
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 _EGRESO, _CAMBIO, _ELIMINACION, _DEJO, _SIGUE = range(5)
 _FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
@@ -86,10 +86,13 @@ class DatosMotor:
 @dataclass(frozen=True, eq=False)
 class Ajustes:
     """Scenario inputs: ``ingresos[a, p]`` entrants of each projected year (``anios`` order; the cut year is unused) and ``mult[s, p, j, k]``
-    multipliers of the four events of each projected semester (the ``sigue`` column is ignored and recomputed)."""
+    multipliers of the four events of each projected semester (the ``sigue`` column is ignored and recomputed). ``titulacion[s, p]`` (optional,
+    percentage points): added to ``prop_titulo[p]`` for the egresses of semester ``s`` (the share is clipped to ``[0, 1]``); it only moves the
+    titles, never the stock nor the flows. ``None`` is the same as all zeros."""
 
     ingresos: np.ndarray  # (A, P)
     mult: np.ndarray  # (S, P, J, 5)
+    titulacion: Optional[np.ndarray] = None  # (S, P) pp
 
 
 @dataclass(eq=False)
@@ -201,6 +204,11 @@ def _validar(datos: DatosMotor, ajustes: Ajustes, semestres, realizaciones, semi
     cal = _calendario(corte, semestres, j)
     ingresos = _arreglo("ingresos", ajustes.ingresos, (len(cal.anios), p))
     mult = _arreglo("mult", ajustes.mult, (semestres, p, j, 5))
+    if ajustes.titulacion is not None:  # the share of each egress semester: ``prop_titulo`` plus the adjustment, in [0, 1]
+        ajuste = np.asarray(ajustes.titulacion, dtype=float)
+        if ajuste.shape != (semestres, p) or not np.all(np.isfinite(ajuste)):
+            raise ValueError(f"titulacion must be a finite array of shape {(semestres, p)}, got {ajuste.shape}")
+        prop_titulo = np.clip(prop_titulo[None, :] + ajuste / 100.0, 0.0, 1.0)
     total = destinos.sum(1, keepdims=True)
     fuera = np.zeros(p + 1)
     fuera[-1] = 1.0
@@ -341,13 +349,13 @@ def _anual(por_semestre: np.ndarray, anio_sem: np.ndarray, anios: int) -> np.nda
 
 
 def _titulados(egresos_sem: np.ndarray, rezago: np.ndarray, prop_titulo: np.ndarray, cal: _Calendario) -> np.ndarray:
-    """Expected titles by year of the title semester: egresses of semester ``s`` give ``rezago[p, l] * prop_titulo[p]`` titles in ``s + l``;
-    titles past the horizon are dropped."""
+    """Expected titles by year of the title semester: egresses of semester ``s`` give ``rezago[p, l] * prop_titulo`` titles in ``s + l``;
+    titles past the horizon are dropped. ``prop_titulo`` is ``(P,)`` or, when a scenario adjusts it, ``(S, P)`` by egress semester."""
     semestres = egresos_sem.shape[1]
-    peso = rezago * prop_titulo[:, None]
+    prop = np.broadcast_to(prop_titulo, (semestres, rezago.shape[0]))
     por_semestre = np.zeros_like(egresos_sem)
-    for rezago_l in range(min(peso.shape[1], semestres)):
-        por_semestre[:, rezago_l:] += egresos_sem[:, :semestres - rezago_l] * peso[:, rezago_l]
+    for rezago_l in range(min(rezago.shape[1], semestres)):
+        por_semestre[:, rezago_l:] += egresos_sem[:, :semestres - rezago_l] * (rezago[:, rezago_l] * prop[:semestres - rezago_l])
     return _anual(por_semestre, cal.anio_sem, len(cal.anios))
 
 

@@ -26,8 +26,8 @@ from app.services.simulador.quantum.finanzas import AjustesFinanzas, Finanzas
 from app.services.simulador.quantum.identidad import huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, semestres_del_horizonte, sortear_tasas
 from app.services.simulador.quantum.palancas import (
-    _EFECTO, _UNIDADES, CONTABLES, RANGOS, Alcance, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo, limite_absoluto, metrica_base,
-    resolver, validar)
+    _EFECTO, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, RANGOS, Alcance, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
+    limite_absoluto, metrica_base, parte_eliminacion, resolver, titulacion_base, validar)
 from app.services.simulador.quantum.schemas import (
     Banda, BaseQuantum, CatalogoPrograma, FilaCohorte, FilaIngresoUnidad, Flujo, HistoricoPalanca, IngresoPagador, Metricas, OrigenValidado,
     PalancaDescriptor,
@@ -39,6 +39,8 @@ SERIES = ("matricula_activa", "ingresos", "traslados_entrantes", "egresos", "tit
 FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
 HORIZONTES = [1, 3, 5, 10, 15]
 UMBRAL_TITULACION = 0.80
+MOTIVO_TITULACION = ("Los titulados no se pueden medir en este alcance (menos del 80 % de los egresados enlaza con un título): "
+                     "la variable de titulación no se puede aplicar.")
 
 SUPUESTOS = [
     "Las tasas de egreso, cambio de programa y salida se estiman con los últimos cinco años cerrados y se suponen estables durante todo el horizonte.",
@@ -58,7 +60,7 @@ SUPUESTO_INGRESOS = ("El ingreso de cada año es la matrícula activa proyectada
                      "repartido por quién paga. Es monto facturado, no recaudado, en pesos de {anio} sin ajuste por inflación. El rango de ingresos "
                      "es solo el de la simulación (Monte Carlo): no se validó con años pasados.")
 SUPUESTO_CONTABLE = "Las variables de arancel, cobertura de gratuidad y becas propias son reglas contables: no cambian la matrícula ni los flujos."
-SUPUESTO_EFECTO = ("El efecto de las variables de retención, salida posterior y egreso oportuno es un supuesto del escenario: "
+SUPUESTO_EFECTO = ("El efecto de las variables de retención, salida posterior, egreso oportuno y titulación es un supuesto del escenario: "
                    "no se midió una intervención equivalente.")
 
 
@@ -254,7 +256,7 @@ def _en_cache(cache: CacheVersiones, clave, *duenos):
 
 def _firma(ajustes: Ajustes) -> str:
     h = hashlib.sha256()
-    for x in (ajustes.ingresos, ajustes.mult):
+    for x in (ajustes.ingresos, ajustes.mult) + (() if ajustes.titulacion is None else (ajustes.titulacion,)):
         x = np.ascontiguousarray(x, dtype=float)
         h.update(repr(x.shape).encode())
         h.update(x.tobytes())
@@ -341,6 +343,8 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
     agg_b, agg_e = agregar(proy_b, idx), agregar(proy_e, idx)
     medidas = _medidas(bt, esc.alcance_vista)
     medible = _titulacion_medible(proy_b, motor, idx)
+    if not medible and any(p.tipo == "titulacion" for p in esc.palancas):
+        raise ErrorPalanca("palancas", MOTIVO_TITULACION)
     base, rangos_b = _serie(agg_b, medible, medidas)
     escenario, rangos_e = _serie(agg_e, medible, medidas)
     rangos = {n: "ensanchado_backtest" if "ensanchado_backtest" in (rangos_b[n], rangos_e[n]) else rangos_b[n] for n in SERIES}
@@ -385,7 +389,7 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
     if usa_vacantes:
         supuestos.append(SUPUESTO_VACANTES)
         supuestos.append(SUPUESTO_TRAYECTORIA_VACANTES)
-    if any(p.tipo in _EFECTO for p in esc.palancas):
+    if any(p.tipo in CON_SUPUESTO for p in esc.palancas):
         supuestos.append(SUPUESTO_EFECTO)
     if fin is not None:
         supuestos.append(SUPUESTO_INGRESOS.format(anio=fin.anio_base))
@@ -512,7 +516,7 @@ def barrido(insumos: Insumos, solicitud: SolicitudBarrido, *, cancelada: Callabl
 
     def palanca_de(indices: Sequence[int]) -> Palanca:
         return Palanca(tipo=plantilla.tipo, valor=plantilla.valor, unidad=plantilla.unidad, aplicacion=plantilla.aplicacion,
-                       referencia=plantilla.referencia, alcance=Alcance(tipo="carreras", valores=[motor.programas[i] for i in indices]))
+                       referencia=plantilla.referencia, afecta=plantilla.afecta, alcance=Alcance(tipo="carreras", valores=[motor.programas[i] for i in indices]))
 
     esc_base = Escenario(nombre="Barrido", alcance_vista=solicitud.alcance_vista, horizonte_anios=solicitud.horizonte_anios, palancas=[],
                          semilla=solicitud.semilla, realizaciones=solicitud.realizaciones)
@@ -530,6 +534,8 @@ def barrido(insumos: Insumos, solicitud: SolicitudBarrido, *, cancelada: Callabl
     ajustes_base, _ = resolver(esc_base, motor, vacantes, base_ingresos, historia=paquete.historia)
     proy_b = _proyeccion(paquete, usada, ajustes_base, esc_base, cancelada)
     idx = np.unique(np.asarray(idx_vista, dtype=np.int64))
+    if plantilla.tipo == "titulacion" and not _titulacion_medible(proy_b, motor, idx):
+        raise ErrorPalanca("palancas", MOTIVO_TITULACION)
     agg_b = agregar(proy_b, idx)
     montos = None
     if fin is not None:
@@ -566,7 +572,8 @@ def barrido(insumos: Insumos, solicitud: SolicitudBarrido, *, cancelada: Callabl
             d_mat = float((agg["matricula_activa"][0] - agg_b["matricula_activa"][0])[-1])
             d_egr = float((agg["egresos"][0] - agg_b["egresos"][0])[1:].sum())
             d_ing = None if ingreso_b is None else float((ingreso(proy) - ingreso_b)[-1])
-            filas.append(FilaBarrido(**fila, delta_matricula=d_mat, delta_egresos=d_egr, delta_ingreso=d_ing,
+            d_tit = float((agg["titulados"][0] - agg_b["titulados"][0])[1:].sum()) if plantilla.tipo == "titulacion" else None
+            filas.append(FilaBarrido(**fila, delta_matricula=d_mat, delta_egresos=d_egr, delta_ingreso=d_ing, delta_titulados=d_tit,
                                      por100_matricula=_por_100(d_mat, entrantes), por100_egresos=_por_100(d_egr, entrantes),
                                      por100_ingreso=_por_100(d_ing, entrantes), avisos=[a for a in avisos if a != "supuesto_efecto"]))
         if progreso is not None:
@@ -634,6 +641,18 @@ def _agregado_anual(series: Mapping[str, Sequence[Mapping[str, Any]]], cods: Seq
     return [{"anio": a, **v} for a, v in sorted(por_anio.items())]
 
 
+def _titulacion(p: datos.Paquete, idx: np.ndarray) -> Tuple[Optional[float], bool]:
+    """``(base percent, measurable)`` of the ``titulacion`` descriptor in the programs ``idx``: the share of egresses that get a title, weighted by
+    the expected base egresses (a 5-year run of the base, expectation only) of each program."""
+    if idx.size == 0:
+        return None, False
+    ajustes = Ajustes(ingresos=np.tile(np.asarray(p.ingresos_base, dtype=float), (6, 1)),
+                      mult=np.ones((semestres_del_horizonte(5),) + np.asarray(p.motor.alfa).shape[:2] + (5,)))
+    proy = proyectar(p.motor, ajustes, semestres_del_horizonte(5), 0, 0)
+    media = titulacion_base(p.motor, idx, proy.egresos[0][:, idx].sum(0))
+    return (None if media is None else 100.0 * media), media is not None and media >= UMBRAL_TITULACION
+
+
 def _efecto(p: datos.Paquete, idx: np.ndarray, tipo: str) -> Tuple[Optional[float], Optional[HistoricoPalanca]]:
     """``(base, history)`` of the descriptor of an effect lever in the programs ``idx`` (D139): the base value of what it moves, in percent, from
     the engine's own rates weighted by base entrants, and the observed band of the scope (``None`` when the data version has no history)."""
@@ -656,12 +675,15 @@ def base(insumos: Insumos, tipo: str, valor: str) -> BaseQuantum:
     pasos_alcance = sorted({d for c in pasos for d in pasos[c]}) or None
     tope, _ = limite_absoluto(idx, p.ingresos_base)
     con_ingresos = int((np.asarray(p.ingresos_base)[idx] > 0).sum())
+    titulos = _titulacion(p, idx)
     palancas = [PalancaDescriptor(tipo=t, unidades=list(u), minimo=RANGOS.get(t, (None, None))[0], maximo=RANGOS.get(t, (None, None))[1],
-                                  supuesto_efecto=t in _EFECTO, pasos=pasos if t == "vacantes" else None,
+                                  supuesto_efecto=t in CON_SUPUESTO, pasos=pasos if t == "vacantes" else None,
                                   pasos_alcance=pasos_alcance if t == "vacantes" else None,
                                   carreras=con_ingresos if t == "matricula_nueva" else len(idx),
                                   absoluto_maximo=tope if t == "matricula_nueva" else None,
-                                  **dict(zip(("base", "historico"), _efecto(p, idx, t))))
+                                  parte_eliminacion=parte_eliminacion(t, p.motor, idx) if t in CON_AFECTA else None,
+                                  medible=titulos[1] if t == "titulacion" else None,
+                                  **dict(zip(("base", "historico"), (titulos[0], None) if t == "titulacion" else _efecto(p, idx, t))))
                for t, u in _UNIDADES.items() if fin is not None or t not in CONTABLES]
     historico = [PuntoHistorico(**f) for f in _agregado_anual(p.serie, cods, p.historico_desde, list(PuntoHistorico.model_fields)[1:])]
     oficial = []

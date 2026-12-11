@@ -30,7 +30,7 @@ from . import mezcla
 from .motor import Ajustes, DatosMotor, semestres_del_horizonte
 
 TipoPalanca = Literal["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "arancel",
-                      "cobertura_gratuidad", "becas_propias"]
+                      "cobertura_gratuidad", "becas_propias", "titulacion"]
 
 # Allowed value of each lever that has a numeric range; ``vacantes`` only accepts the steps present in D131 for the program. The absolute
 # intake lever (``matricula_nueva`` in ``absoluto``) adds its value to EACH program of the group with base entrants, bounded per program by
@@ -38,12 +38,19 @@ TipoPalanca = Literal["matricula_nueva", "vacantes", "retencion_primer_anio", "s
 RANGOS: Dict[str, Tuple[float, float]] = {
     "matricula_nueva": (-50.0, 50.0), "salida_posterior": (-50.0, 50.0),
     "retencion_primer_anio": (-20.0, 20.0), "egreso_oportuno": (-20.0, 20.0),
-    "arancel": (-30.0, 30.0), "cobertura_gratuidad": (-20.0, 20.0), "becas_propias": (-50.0, 50.0)}
+    "arancel": (-30.0, 30.0), "cobertura_gratuidad": (-20.0, 20.0), "becas_propias": (-50.0, 50.0),
+    "titulacion": (-20.0, 20.0)}
 _UNIDADES: Dict[str, Tuple[str, ...]] = {
     "matricula_nueva": ("absoluto", "porcentaje"), "vacantes": ("personas",), "retencion_primer_anio": ("pp",),
     "salida_posterior": ("porcentaje",), "egreso_oportuno": ("pp",), "arancel": ("porcentaje",), "cobertura_gratuidad": ("pp",),
-    "becas_propias": ("porcentaje",)}
+    "becas_propias": ("porcentaje",), "titulacion": ("pp",)}
 _EFECTO = ("retencion_primer_anio", "salida_posterior", "egreso_oportuno")
+# Levers whose effect is an assumption of the scenario: the rate levers plus ``titulacion`` (D141), which moves only the titles.
+CON_SUPUESTO = _EFECTO + ("titulacion",)
+# D141: levers that can act on one exit only, and the events each choice of ``afecta`` moves.
+CON_AFECTA = ("retencion_primer_anio", "salida_posterior")
+_EVENTOS_AFECTA = {"ambas": (2, 3), "eliminacion": (2,), "abandono": (3,)}
+Afecta = Literal["ambas", "eliminacion", "abandono"]
 # Accounting levers of the revenue layer (``finanzas``): they never reach ``Ajustes`` nor the stock; they need the finance mart (stage 1).
 CONTABLES = ("arancel", "cobertura_gratuidad", "becas_propias")
 TOPE_ABSOLUTO = 0.5
@@ -81,7 +88,8 @@ class Aplicacion(BaseModel):
 class Palanca(BaseModel):
     """A lever. ``referencia`` (D139, only ``retencion_primer_anio`` and ``salida_posterior``) replaces ``valor``, which is then ignored: each program
     of the scope takes its own best year, worst year or recent average of the data version's history. Left out of the dump when ``None``, so a
-    scenario without it keeps its fingerprint and its stored form."""
+    scenario without it keeps its fingerprint and its stored form. ``afecta`` (D141, only those two levers) picks the exits the lever moves:
+    ``ambas`` (eliminacion + dejo_ucn, the default and the only value that is dumped nowhere), ``eliminacion`` or ``abandono`` (dejo_ucn)."""
 
     tipo: TipoPalanca
     alcance: Alcance
@@ -89,12 +97,15 @@ class Palanca(BaseModel):
     unidad: Literal["absoluto", "porcentaje", "pp", "personas"]
     aplicacion: Aplicacion
     referencia: Literal["mejor", "peor", "reciente"] | None = None
+    afecta: Afecta = "ambas"
 
     @model_serializer(mode="wrap")
-    def _sin_referencia_vacia(self, siguiente: Any) -> dict:
+    def _sin_campos_vacios(self, siguiente: Any) -> dict:
         doc = siguiente(self)
         if doc.get("referencia") is None:
             doc.pop("referencia", None)
+        if doc.get("afecta") == "ambas":
+            doc.pop("afecta", None)
         return doc
 
 
@@ -209,6 +220,11 @@ def validar(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], 
         if lever.unidad not in _UNIDADES[lever.tipo]:
             permitidas = " o ".join(_UNIDADES[lever.tipo])
             raise ErrorPalanca("palancas", f"La variable «{lever.tipo}» se expresa en {permitidas}, no en {lever.unidad}.")
+        if lever.afecta != "ambas":
+            if lever.tipo not in CON_AFECTA:
+                raise ErrorPalanca("palancas", f"La opción «afecta a» solo se puede usar en retención de primer año y salida posterior, no en «{lever.tipo}».")
+            if lever.referencia is not None:
+                raise ErrorPalanca("palancas", "La referencia histórica guarda las dos salidas juntas: solo se puede usar con «afecta a» ambas.")
         if lever.referencia is not None:
             if lever.tipo not in modulo_historia.CON_REFERENCIA:
                 raise ErrorPalanca("palancas", f"La referencia histórica solo se puede usar en retención de primer año y salida posterior, no en «{lever.tipo}».")
@@ -276,42 +292,51 @@ def _mascara_slots(tipo: str, duracion: np.ndarray, j: int) -> np.ndarray:
     return (slot >= (duracion[:, None] - 2)) | (slot == j - 1)  # slot number j + 1 >= duracion - 1; the tail slot stands for every later one
 
 
-def _curva(tipo: str, medias: np.ndarray, tope: np.ndarray, duracion: np.ndarray, f: np.ndarray) -> np.ndarray:
+def _eventos_de(tipo: str, afecta: str = "ambas") -> Tuple[int, ...]:
+    """Events a lever of ``tipo`` scales: the chosen exits for the two exit levers (D141), egreso for the timely-graduation lever."""
+    return _EVENTOS_EGRESO if tipo == "egreso_oportuno" else _EVENTOS_AFECTA[afecta]
+
+
+def _curva(tipo: str, medias: np.ndarray, tope: np.ndarray, duracion: np.ndarray, f: np.ndarray,
+           eventos: Tuple[int, ...] | None = None) -> np.ndarray:
     """Cumulative incidence (competing risks) of a fresh cohort under factor ``f`` per program: exits (eliminacion + dejo_ucn) over slots 1-2 for
-    the retention lever, egreso up to slot ``duracion + 2`` for the timely-graduation lever. Increasing in ``f``."""
+    the retention lever, egreso up to slot ``duracion + 2`` for the timely-graduation lever. Increasing in ``f``. ``eventos``: the events ``f``
+    scales (default: those of the type); what is accumulated stays the whole measure, so a lever on one exit still moves total retention."""
     n, j = medias.shape[:2]
     slots = 2 if tipo == "retencion_primer_anio" else int(duracion.max()) + 2
     aplica_slot = _mascara_slots(tipo, duracion, j)
-    eventos = _EVENTOS_SALIDA if tipo == "retencion_primer_anio" else _EVENTOS_EGRESO
+    medidos = list(_EVENTOS_SALIDA if tipo == "retencion_primer_anio" else _EVENTOS_EGRESO)
+    escalados = list(_eventos_de(tipo) if eventos is None else eventos)
     vivo, acumulado = np.ones(n), np.zeros(n)
     for k in range(slots):
         jj = min(k, j - 1)
         ev = medias[:, jj, :4].copy()
         fe = np.where(aplica_slot[:, jj], np.minimum(f, tope[:, jj]), 1.0)
-        ev[:, list(eventos)] *= fe[:, None]
+        ev[:, escalados] *= fe[:, None]
         en_riesgo = vivo if tipo == "retencion_primer_anio" else vivo * (k + 1 <= duracion + 2)
-        acumulado += en_riesgo * ev[:, list(eventos)].sum(-1)
+        acumulado += en_riesgo * ev[:, medidos].sum(-1)
         vivo = vivo * np.clip(1.0 - ev.sum(-1), 0.0, 1.0)
     return acumulado
 
 
 def _resolver_f(tipo: str, medias: np.ndarray, tope: np.ndarray, duracion: np.ndarray,
-                objetivo_pp: float | np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
-    """Factor ``f`` per program that moves retention (or timely graduation) by ``objetivo_pp`` percentage points (one number for every program, or
-    one per program), and which programs saturated. A program with a target of 0 keeps ``f = 1``."""
+                objetivo_pp: float | np.ndarray, eventos: Tuple[int, ...] | None = None) -> Tuple[np.ndarray, np.ndarray]:
+    """Factor ``f`` per program, applied to ``eventos`` (default: those of the type), that moves retention (or timely graduation) by
+    ``objetivo_pp`` percentage points (one number for every program, or one per program), and which programs saturated. A program with a target
+    of 0 keeps ``f = 1``."""
     n = medias.shape[0]
     objetivo = np.broadcast_to(np.asarray(objetivo_pp, dtype=float), (n,))
     cero = objetivo == 0.0
     if cero.all():
         return np.ones(n), np.zeros(n, dtype=bool)
-    base = _curva(tipo, medias, tope, duracion, np.ones(n))
+    base = _curva(tipo, medias, tope, duracion, np.ones(n), eventos)
     meta = base - objetivo / 100.0 if tipo == "retencion_primer_anio" else base + objetivo / 100.0
-    en_cero = _curva(tipo, medias, tope, duracion, np.full(n, _F_MIN))
-    en_tope = _curva(tipo, medias, tope, duracion, np.full(n, _F_MAX))
+    en_cero = _curva(tipo, medias, tope, duracion, np.full(n, _F_MIN), eventos)
+    en_tope = _curva(tipo, medias, tope, duracion, np.full(n, _F_MAX), eventos)
     bajo, alto = np.full(n, _F_MIN), np.full(n, _F_MAX)
     for _ in range(_ITERACIONES):
         medio = (bajo + alto) / 2.0
-        por_debajo = _curva(tipo, medias, tope, duracion, medio) < meta
+        por_debajo = _curva(tipo, medias, tope, duracion, medio, eventos) < meta
         bajo = np.where(por_debajo, medio, bajo)
         alto = np.where(por_debajo, alto, medio)
     f = (bajo + alto) / 2.0
@@ -321,10 +346,10 @@ def _resolver_f(tipo: str, medias: np.ndarray, tope: np.ndarray, duracion: np.nd
 
 
 def _aplicar_factor(mult: np.ndarray, semestres: np.ndarray, indices: np.ndarray, tipo: str, factor: np.ndarray, medias: np.ndarray,
-                    duracion: np.ndarray) -> np.ndarray:
-    """Multiplies the events of ``tipo`` of programs ``indices`` by ``factor`` (per program) in ``semestres``, clipped so that no mean row exceeds
-    1. Returns the programs where the clip was active."""
-    eventos = _EVENTOS_EGRESO if tipo == "egreso_oportuno" else _EVENTOS_SALIDA
+                    duracion: np.ndarray, eventos: Tuple[int, ...] | None = None) -> np.ndarray:
+    """Multiplies the ``eventos`` (default: those of ``tipo``) of programs ``indices`` by ``factor`` (per program) in ``semestres``, clipped so
+    that no mean row exceeds 1. Returns the programs where the clip was active."""
+    eventos = _eventos_de(tipo) if eventos is None else eventos
     tope = _tope_factor(medias[indices], eventos)
     slots = _mascara_slots(tipo, duracion[indices], medias.shape[1])
     recortada = np.zeros(len(indices), dtype=bool)
@@ -365,6 +390,7 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
     mult = np.ones((semestres, p_total, j_total, 5))
     medias = _medias(np.asarray(datos.alfa, dtype=float))
     duracion = np.rint(np.asarray(datos.duracion_nominal, dtype=float)).astype(np.int64)
+    titulos = np.zeros((semestres, p_total))  # pp added to ``prop_titulo`` by semester of egress (D141)
     saturadas: set = set()
     omitidas: set = set()
     sin_historia: set = set()
@@ -377,6 +403,11 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
             continue
         idx = _indices(lever.alcance, datos, "palancas")
         fr = _fracciones(lever.aplicacion, anios)
+        if lever.tipo == "titulacion":  # only the titles move: the share applies to the egresses of the years the lever is in force
+            for y, f in zip(anios, fr):
+                if f > 0:
+                    titulos[np.ix_(np.flatnonzero(anio_semestre == y), idx)] += lever.valor * f
+            continue
         if lever.tipo in ("matricula_nueva", "vacantes"):
             for a, f in enumerate(fr, start=1):
                 if f == 0:
@@ -403,22 +434,28 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
             sin_historia.update(datos.programas[i] for i in idx if datos.programas[i] in faltan)
         else:
             objetivo = np.full(len(idx), lever.valor)
-            if lever.tipo in modulo_historia.CON_HISTORIA and lever.valor != 0:
+            if lever.tipo in modulo_historia.CON_HISTORIA and lever.valor != 0 and lever.afecta == "ambas":
                 banda = modulo_historia.franja(historia, datos, base, idx, lever.tipo)
                 if banda is not None and not banda["minimo"] - 1e-9 <= lever.valor <= banda["maximo"] + 1e-9:
                     fuera.add(lever.tipo)
+        eventos = _eventos_de(lever.tipo, lever.afecta)
         for fraccion in np.unique(fr[fr > 0]):
             sems = np.flatnonzero(np.isin(anio_semestre, [y for y, f in zip(anios, fr) if f == fraccion]))
             if lever.tipo == "salida_posterior":
                 factor = 1.0 + objetivo * fraccion / 100.0
-                recortada = _aplicar_factor(mult, sems, idx, lever.tipo, factor, medias, duracion)
+                recortada = _aplicar_factor(mult, sems, idx, lever.tipo, factor, medias, duracion, eventos)
                 alcanzada = recortada
             else:
-                tope = _tope_factor(medias[idx], _EVENTOS_SALIDA if lever.tipo == "retencion_primer_anio" else _EVENTOS_EGRESO)
-                factor, alcanzada = _resolver_f(lever.tipo, medias[idx], tope, duracion[idx], objetivo * fraccion)
-                _aplicar_factor(mult, sems, idx, lever.tipo, factor, medias, duracion)  # clipped cells are already part of the solved curve
+                tope = _tope_factor(medias[idx], eventos)
+                factor, alcanzada = _resolver_f(lever.tipo, medias[idx], tope, duracion[idx], objetivo * fraccion, eventos)
+                _aplicar_factor(mult, sems, idx, lever.tipo, factor, medias, duracion, eventos)  # clipped cells are already part of the solved curve
             saturadas.update(datos.programas[i] for i, marca in zip(idx, alcanzada) if marca)
 
+    titulacion = None
+    if any(lever.tipo == "titulacion" for lever in esc.palancas):
+        titulacion = titulos
+        crudo = np.asarray(datos.prop_titulo, dtype=float)[None, :] + titulos / 100.0  # levers that add up past 0 % or 100 % are clipped by the engine
+        saturadas.update(datos.programas[i] for i in np.flatnonzero(np.any((titulos != 0) & ((crudo > 1.0 + 1e-9) | (crudo < -1e-9)), axis=0)))
     if aportes:  # last: the survival the mixture is built on already includes every other rate lever
         saturadas.update(datos.programas[i] for i in mezcla.aplicar(mult, medias, base, aportes))
     ingresos = np.maximum(ingresos + cambio, 0.0)
@@ -426,11 +463,11 @@ def resolver(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]],
               | {f"referencia_sin_historia:{cod}" for cod in sin_historia} | {f"fuera_de_lo_observado:{tipo}" for tipo in fuera})
     if sin_trayectoria:
         avisos.add("vacantes_sin_trayectoria")
-    if any(lever.tipo in _EFECTO for lever in esc.palancas):
+    if any(lever.tipo in CON_SUPUESTO for lever in esc.palancas):
         avisos.add("supuesto_efecto")
     if any(lever.tipo in CONTABLES for lever in esc.palancas):
         avisos.add("contable_sin_efecto_matricula")
-    return Ajustes(ingresos=ingresos, mult=mult), sorted(avisos)
+    return Ajustes(ingresos=ingresos, mult=mult, titulacion=titulacion), sorted(avisos)
 
 
 # --------------------------------------------------------------------------------------------------------------------------------------------
@@ -458,3 +495,27 @@ def metrica_base(tipo: str, datos: DatosMotor) -> np.ndarray:
         den += np.where(dentro, vivo, 0.0)
         vivo = vivo * np.clip(1.0 - ev.sum(-1), 0.0, 1.0)
     return np.where(den > 0, num / np.where(den > 0, den, 1.0), 0.0)
+
+
+def parte_eliminacion(tipo: str, datos: DatosMotor, idx: np.ndarray) -> float | None:
+    """Share, in ``[0, 1]``, of the exits (eliminacion + dejo_ucn) of the programs ``idx`` that is academic elimination, over the slots lever
+    ``tipo`` acts on (``retencion_primer_anio`` or ``salida_posterior``). Weighted by the people at risk: the expected exits of each slot are the
+    current stock times the mean event rates, so the figure is ``sum(stock * eliminacion) / sum(stock * (eliminacion + dejo_ucn))``. ``None``
+    when the scope has no expected exits in those slots."""
+    medias = _medias(np.asarray(datos.alfa, dtype=float))[np.asarray(idx, dtype=np.int64)]
+    stock = np.asarray(datos.stock, dtype=float)[np.asarray(idx, dtype=np.int64)]
+    duracion = np.rint(np.asarray(datos.duracion_nominal, dtype=float)).astype(np.int64)[np.asarray(idx, dtype=np.int64)]
+    aplica = _mascara_slots(tipo, duracion, medias.shape[1])
+    elim = float((stock * medias[..., 2] * aplica).sum())
+    total = elim + float((stock * medias[..., 3] * aplica).sum())
+    return elim / total if total > 0 else None
+
+
+def titulacion_base(datos: DatosMotor, idx: np.ndarray, pesos: np.ndarray) -> float | None:
+    """Share, in ``[0, 1]``, of the egresses of the programs ``idx`` that get a title: ``prop_titulo`` weighted by ``pesos`` (expected egresses of
+    each program of ``idx``; plain mean if they add up to 0). ``None`` for an empty scope."""
+    prop = np.asarray(datos.prop_titulo, dtype=float)[np.asarray(idx, dtype=np.int64)]
+    if prop.size == 0:
+        return None
+    pesos = np.asarray(pesos, dtype=float)
+    return float(np.average(prop, weights=pesos if pesos.sum() > 0 else None))

@@ -6,11 +6,11 @@ figures are aggregates over a scope (program-level aggregates are the finest, as
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
-from app.services.simulador.quantum.palancas import Alcance, Aplicacion, TipoPalanca
+from app.services.simulador.quantum.palancas import Afecta, Alcance, Aplicacion, TipoPalanca
 
 
 class Banda(BaseModel):
@@ -300,6 +300,12 @@ class PalancaDescriptor(BaseModel):
     # ``salida_posterior``). ``historico``: ``None`` when the data version carries no history.
     base: float | None = None
     historico: HistoricoPalanca | None = None
+    # D141. ``parte_eliminacion`` (only ``retencion_primer_anio`` and ``salida_posterior``): share in [0, 1] of the exits (eliminacion + dejo_ucn) of
+    # the scope that is academic elimination, over the slots the lever acts on, weighted by the people at risk (current stock times the mean event
+    # rates). ``titulacion``: ``base`` is the percent of egresses that get a title, weighted by the expected base egresses of each program, and
+    # ``medible`` says whether titles are measurable in the scope (weighted share >= 80 %); the lever needs it.
+    parte_eliminacion: float | None = None
+    medible: bool | None = None
 
 
 class PuntoHistorico(BaseModel):
@@ -388,7 +394,15 @@ class PlantillaPalanca(BaseModel):
     unidad: Literal["absoluto", "porcentaje", "pp", "personas"]
     aplicacion: Aplicacion
     referencia: Literal["mejor", "peor", "reciente"] | None = None
+    afecta: Afecta = "ambas"  # D141: only ``retencion_primer_anio`` and ``salida_posterior``; left out of the dump when ``ambas``
     alcance: Alcance | None = None
+
+    @model_serializer(mode="wrap")
+    def _sin_afecta_por_defecto(self, siguiente: Any) -> dict:
+        doc = siguiente(self)
+        if doc.get("afecta") == "ambas":
+            doc.pop("afecta", None)
+        return doc
 
 
 class SolicitudBarrido(BaseModel):
@@ -420,6 +434,7 @@ class FilaBarrido(BaseModel):
     delta_matricula: float | None = None
     delta_egresos: float | None = None
     delta_ingreso: float | None = None
+    delta_titulados: float | None = None  # D141: titles over the horizon against the base; only for the ``titulacion`` lever, ``None`` otherwise
     por100_matricula: float | None = None
     por100_egresos: float | None = None
     por100_ingreso: float | None = None

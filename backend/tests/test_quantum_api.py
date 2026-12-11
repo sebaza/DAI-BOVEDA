@@ -578,7 +578,7 @@ def test_base_describes_scope_history_and_levers(api):
     j = api.get("/simulador/quantum/base", params={"tipo": "carreras", "valor": "A,B"}, headers=_h(LECTOR)).json()
     assert j["version_datos"] == "v1" and j["horizontes"] == [1, 3, 5, 10, 15]
     assert {c["cod_programa"] for c in j["catalogo"]} == {"A", "B", "C"}
-    assert {p["tipo"] for p in j["palancas"]} == {"matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"}
+    assert {p["tipo"] for p in j["palancas"]} == {"matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"}
     assert [h["anio"] for h in j["historico"]] == [2022, 2023, 2024, 2025, 2026] and j["historico"][0]["matricula_activa"] == 2000.0
     assert j["oficial"] == [{"anio": 2022, "matricula_oficial": 1100, "programas": 1}] and j["interrupcion_pct"] == pytest.approx(3.0, abs=1.0)
     ucn = api.get("/simulador/quantum/base", headers=_h(LECTOR)).json()

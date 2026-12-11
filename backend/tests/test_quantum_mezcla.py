@@ -70,7 +70,7 @@ def sd_semestral(siguen) -> np.ndarray:
 # The multiplier
 # --------------------------------------------------------------------------- #
 def test_engine_version_is_1_5_0():
-    assert VERSION_MOTOR == "1.6.0"
+    assert VERSION_MOTOR == "1.7.0"
 
 
 def test_zero_change_leaves_every_multiplier_untouched():
@@ -406,7 +406,7 @@ def test_package_round_trip_with_curves_is_exact():
 
 def test_package_rejects_another_layout_or_engine_version():
     doc = serializacion.insumos_a_json(_insumos([tramo(5)]))
-    assert doc["version_motor"] == "1.6.0"
+    assert doc["version_motor"] == "1.7.0"
     with pytest.raises(serializacion.PaqueteIncompatible):
         serializacion.insumos_de_json({**doc, "version_motor": "1.4.0"})
     with pytest.raises(serializacion.PaqueteIncompatible):
