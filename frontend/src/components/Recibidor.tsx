@@ -26,7 +26,7 @@ const CATALOGO: Record<string, ModuloInfo> = {
   },
   simulador: {
     ruta: "/simulador",
-    descripcion: "Simulación de decisiones institucionales (vacantes de admisión)",
+    descripcion: "Escenarios de matrícula e ingresos para decisiones institucionales",
   },
 };
 
