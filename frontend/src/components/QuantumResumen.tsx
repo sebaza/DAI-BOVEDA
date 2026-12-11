@@ -23,10 +23,14 @@ export function QuantumResumen({ r, cargando }: { r: ResultadoEjecucion; cargand
     anterior.current = r;
   }, [r, m]);
   return (
-    <section aria-label={TX.etiqueta} aria-busy={cargando} className="space-y-1">
-      <p role="status" className="min-h-5 text-sm font-medium text-[var(--ucn-azul-claro)]">
-        {cargando ? `${QUANTUM_TEXTOS.pagina.calculando} ${QUANTUM_TEXTOS.pagina.desactualizado}` : ""}
-      </p>
+    <section aria-label={TX.etiqueta} aria-busy={cargando} className="relative">
+      {/* The notice floats over the cards instead of reserving a line, so the cards never jump and leave no gap. */}
+      <p role="status" className="sr-only">{cargando ? `${QUANTUM_TEXTOS.pagina.calculando} ${QUANTUM_TEXTOS.pagina.desactualizado}` : ""}</p>
+      {cargando ? (
+        <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-md border border-[var(--boveda-linea-fuerte)] bg-[var(--portal-panel-strong)] px-3 py-1 text-sm font-medium text-[var(--ucn-azul-claro)] shadow">
+          {QUANTUM_TEXTOS.pagina.calculando}
+        </span>
+      ) : null}
       <div ref={m.raiz} className={`grid grid-cols-2 gap-2 xl:grid-cols-4 ${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`}>
         {tarjetas.map((t) => <Metrica key={t.id} etiqueta={t.etiqueta} valor={`${t.base} ${QUANTUM_TEXTOS.radiografia.flecha} ${t.escenario}`} detalle={t.diferencia} />)}
       </div>

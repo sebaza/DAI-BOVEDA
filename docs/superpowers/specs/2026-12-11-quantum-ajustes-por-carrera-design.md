@@ -2,7 +2,11 @@
 
 **Estado:** Implementada (11-12-2026), con un cambio de forma en A respecto de la propuesta.
 
-- **A.** La selección múltiple vive en el selector de alcance de arriba: «Carrera» o «Facultad», como lista desplegable con casillas. Las variables se aplican a cada carrera elegida. Se quitó el selector de destino por variable. Los ajustes con destino propio siguen existiendo por dentro, y nacen de «Agregar al escenario» (B) o de un escenario guardado.
+- **A.** La selección múltiple vive en el selector de alcance de arriba: «Carrera» o «Facultad», como lista desplegable con casillas. Las variables se aplican a cada carrera elegida. Se quitó el selector de destino por variable.
+  - Al cambiar el alcance, los cambios quedan guardados en la vista anterior como ajustes con destino propio.
+  - Al volver a esa vista, reaparecen en los deslizadores. Así cada carrera conserva sus cambios.
+  - Los ajustes fuera de la vista se conservan y se marcan «fuera de la vista».
+  - Las fichas se agrupan por destino.
 - **Escenarios.** «Guardar como nuevo» guarda los cambios como otro escenario, para variar sin pisar el anterior. El nombre se sugiere a partir de las variables activas.
 - **B.** El barrido «Comparar dónde rinde» corre con `nucleo.barrido` y `POST /simulador/quantum/barrido`.
 - **Verificación.** Se probó con datos reales en modo backend y con el motor del navegador, con los mismos resultados. En el navegador, 14 facultades tardan unos 5 s, en lotes de 4 con avance.

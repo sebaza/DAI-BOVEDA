@@ -132,20 +132,45 @@ export function parametrosBaseVista(vista: Alcance, catalogo: readonly CatalogoP
 /** Parámetros de `base(tipo, valor)` para un destino: el servicio recibe los valores separados por coma. */
 export const parametrosBase = (a: Alcance): { tipo: Alcance["tipo"]; valor: string } => ({ tipo: a.tipo, valor: a.valores.join(",") });
 
-/** Al cambiar el alcance de la vista, cada destino se reduce a lo que cae dentro de la nueva vista; el que queda vacío se quita. */
-export function recortarAjustes(estados: EstadoPalanca[], catalogo: readonly CatalogoPrograma[], vista: Alcance): EstadoPalanca[] {
-  const facultades = new Set(facultadesDelAlcance(catalogo, vista));
-  const carreras = new Set(codigosDelAlcance(catalogo, vista));
-  return estados.map((e) => {
-    if (!e.extras || e.extras.length === 0) return e;
-    const extras = e.extras.flatMap((x): Ajuste[] => {
-      const dentro = x.destino.tipo === "facultad" ? x.destino.valores.filter((v) => facultades.has(v)) : x.destino.tipo === "carreras" ? x.destino.valores.filter((v) => carreras.has(v)) : x.destino.valores;
-      if (dentro.length === 0) return [];
-      if (dentro.length === x.destino.valores.length) return [x];
-      return [{ ...x, destino: { tipo: x.destino.tipo, valores: dentro }, ...(e.tipo === "vacantes" ? { valor: "0" } : {}) }];
-    });
-    return { ...e, extras };
+/**
+ * Al cambiar el alcance de la vista, los cambios puestos en la vista anterior se quedan con sus carreras: cada ajuste principal activo pasa a ser un
+ * ajuste adicional con la vista anterior como destino, y el principal vuelve a 0. Si la vista nueva coincide exactamente con el destino de un ajuste
+ * adicional (mismo tipo y mismo conjunto de valores), ese ajuste vuelve a ser el principal, así que A → B → A muestra de nuevo lo de A. Los ajustes
+ * fuera de la vista nueva se conservan (solo lo que cae dentro de la vista cuenta en las cifras). Un ajuste de vacantes cuyo destino queda en parte
+ * dentro y en parte fuera de la vista nueva vuelve a 0, porque sus tramos dependen del alcance. `movidos`: cuántos principales se guardaron.
+ */
+export function reubicarAjustes(estados: EstadoPalanca[], catalogo: readonly CatalogoPrograma[], vistaVieja: Alcance, vistaNueva: Alcance): { estados: EstadoPalanca[]; movidos: number } {
+  if (claveVista(vistaVieja) === claveVista(vistaNueva)) return { estados, movidos: 0 };
+  const enVista = new Set(codigosDelAlcance(catalogo, vistaNueva));
+  const parcial = (d: Alcance): boolean => {
+    const cods = codigosDelAlcance(catalogo, d);
+    const dentro = cods.filter((c) => enVista.has(c)).length;
+    return dentro > 0 && dentro < cods.length;
+  };
+  const destinoViejo: Alcance = { tipo: vistaVieja.tipo, valores: [...vistaVieja.valores] };
+  const claveNueva = claveVista(vistaNueva);
+  let trabajo = estados;
+  let movidos = 0;
+  const resultado = estados.map((e0) => {
+    let e: EstadoPalanca = e0;
+    if (estaActiva(e)) {
+      const { tipo: _t, extras: _x, ...parte } = e;
+      const id = siguienteIdAjuste(trabajo);
+      e = { ...e, valor: "0", referencia: null, modo: "inmediata", desde: null, hasta: null, extras: [...(e.extras ?? []), { ...parte, id, destino: destinoViejo }] };
+      trabajo = trabajo.map((t) => (t.tipo === e.tipo ? e : t));
+      movidos += 1;
+    }
+    let extras = e.extras ?? [];
+    if (e.tipo === "vacantes") extras = extras.map((x) => (parcial(x.destino) ? { ...x, valor: "0" } : x));
+    const k = extras.findIndex((x) => claveDestino(x.destino) === claveNueva);
+    if (k >= 0) {
+      const { id: _id, destino: _d, ...parte } = extras[k];
+      e = { ...e, ...parte, extras: extras.filter((_, n) => n !== k) };
+    } else e = { ...e, extras };
+    trabajo = trabajo.map((t) => (t.tipo === e.tipo ? e : t));
+    return e;
   });
+  return { estados: resultado, movidos };
 }
 
 // ---- Años y carreras de cada ajuste ----

@@ -132,7 +132,9 @@ export function destinoEfectivo(destino: Alcance, catalogo: readonly CatalogoPro
   const coma = destino.valores.some((v) => v.includes(","));
   if (vista.tipo === "ucn" && !coma) return destino;
   const enVista = new Set(codigosDelAlcance(catalogo, vista));
-  return { tipo: "carreras", valores: codigosDelAlcance(catalogo, destino).filter((c) => enVista.has(c)) };
+  const dentro = codigosDelAlcance(catalogo, destino).filter((c) => enVista.has(c));
+  // Sin ninguna carrera dentro de la vista el destino no cambia (nada de él se ve en las cifras, y una lista vacía no es un alcance válido para el motor).
+  return dentro.length === 0 && !coma ? destino : { tipo: "carreras", valores: dentro };
 }
 
 export interface ParamsEscenario {

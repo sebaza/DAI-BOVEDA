@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import type { Alcance, CatalogoPrograma, PalancaDescriptor } from "../quantum";
 import {
   agregarAjuste, aniosEnVigor, avisoSuperposicion, bloqueoIngreso, cambiarAjuste, carrerasPorFacultad, claveDestino, destinoValido, etiquetaDestino, facultadesDelAlcance, parametrosBaseVista, claveVista, alcanceCompleto,
-  filtrarCarreras, MAX_AJUSTES, puedeAgregarAjuste, quitarAjuste, totalAjustes, recortarAjustes, resumenAjustes, sumaFueraDeRango, textoBloqueo, type ContextoAjustes,
+  filtrarCarreras, MAX_AJUSTES, puedeAgregarAjuste, quitarAjuste, totalAjustes, reubicarAjustes, resumenAjustes, sumaFueraDeRango, textoBloqueo, type ContextoAjustes,
 } from "../quantumAjustes";
 import { ID_PRINCIPAL, alcanceDeValores, destinoEfectivo, aniosProyectados, alcanceDe, construirEscenario, desdeEscenario, estadosIniciales, huellaCalculo, todosLosAjustes, type EstadoPalanca } from "../quantumPalancas";
 
@@ -183,20 +183,6 @@ describe("destinations", () => {
   it("keys a scope the same way whatever the order of its values", () => {
     assert.equal(claveDestino({ tipo: "carreras", valores: ["b", "a"] }), claveDestino({ tipo: "carreras", valores: ["a", "b"] }));
     assert.notEqual(claveDestino(MEDICINA), claveDestino(INGENIERIA));
-  });
-  it("clips the destinations to a new view scope and drops the ones left empty", () => {
-    let e = ajuste(inicial(), "arancel", { tipo: "facultad", valores: ["Facultad de Medicina", "Facultad de Derecho"] });
-    e = ajuste(e, "arancel", INGENIERIA);
-    const vista = alcanceDe("sede", "Coquimbo");
-    const r = recortarAjustes(e, CATALOGO, vista).find((x) => x.tipo === "arancel")!;
-    assert.deepEqual(r.extras!.map((a) => a.destino.valores), [["Facultad de Medicina"], ["Escuela de Ingeniería"]]);
-    const solo = recortarAjustes(e, CATALOGO, alcanceDe("carreras", "D1")).find((x) => x.tipo === "arancel")!;
-    assert.deepEqual(solo.extras!.map((a) => a.destino.valores), [["Facultad de Derecho"]]);
-  });
-  it("clips program destinations to the programs of the view", () => {
-    const e = ajuste(inicial(), "arancel", { tipo: "carreras", valores: ["M1", "I2"] });
-    const r = recortarAjustes(e, CATALOGO, alcanceDe("sede", "Coquimbo")).find((x) => x.tipo === "arancel")!;
-    assert.deepEqual(r.extras![0].destino.valores, ["M1"]);
   });
 });
 
@@ -382,5 +368,87 @@ describe("multi-value view scope", () => {
     assert.deepEqual(esc.alcance_vista.valores, ["M1", "I1"]);
     const { estados } = desdeEscenario(JSON.parse(JSON.stringify(esc)), DESCRIPTORES);
     assert.equal(estados.length > 0, true);
+  });
+});
+
+describe("variables stay with the carreras they were set for", () => {
+  const A = alcanceDe("carreras", "M1");
+  const B = alcanceDe("carreras", "I1");
+  const conPrincipal = (e: EstadoPalanca[]) => con(con(con(e, "retencion_primer_anio", { valor: "6" }), "matricula_nueva", { valor: "18", unidad: "porcentaje" }), "arancel", { valor: "0" });
+  const activoPrincipal = (e: EstadoPalanca[], t: string) => e.find((x) => x.tipo === t)!;
+  it("moves every active main ajuste to an extra with the old view as its destination, and resets the main one", () => {
+    const { estados, movidos } = reubicarAjustes(conPrincipal(inicial()), CATALOGO, A, B);
+    assert.equal(movidos, 2);
+    const r = activoPrincipal(estados, "retencion_primer_anio");
+    assert.equal(r.valor, "0");
+    assert.equal(r.referencia ?? null, null);
+    assert.deepEqual(r.extras!.map((x) => [x.destino, x.valor]), [[A, "6"]]);
+    assert.equal(activoPrincipal(estados, "matricula_nueva").extras![0].unidad, "porcentaje");
+    assert.equal((activoPrincipal(estados, "arancel").extras ?? []).length, 0);
+  });
+  it("moves a reference too", () => {
+    const e = con(inicial(), "retencion_primer_anio", { referencia: "mejor" });
+    const r = activoPrincipal(reubicarAjustes(e, CATALOGO, A, B).estados, "retencion_primer_anio");
+    assert.equal(r.referencia ?? null, null);
+    assert.equal(r.extras![0].referencia, "mejor");
+  });
+  it("A → B → A shows A's values again in the main ajuste", () => {
+    const e1 = reubicarAjustes(conPrincipal(inicial()), CATALOGO, A, B).estados;
+    const e2 = reubicarAjustes(e1, CATALOGO, B, A).estados;
+    const r = activoPrincipal(e2, "retencion_primer_anio");
+    assert.equal(r.valor, "6");
+    assert.deepEqual(r.extras ?? [], []);
+    assert.equal(activoPrincipal(e2, "matricula_nueva").valor, "18");
+  });
+  it("the same ids stay unique across variables", () => {
+    const e = reubicarAjustes(conPrincipal(inicial()), CATALOGO, A, B).estados;
+    const ids = todosLosAjustes(e).filter((x) => x.id !== ID_PRINCIPAL).map((x) => x.id);
+    assert.equal(new Set(ids).size, ids.length);
+  });
+  it("promotes only one extra when several match, and keeps the others", () => {
+    let e = ajuste(inicial(), "retencion_primer_anio", A, { valor: "1" });
+    e = ajuste(e, "retencion_primer_anio", A, { valor: "2" });
+    const r = activoPrincipal(reubicarAjustes(e, CATALOGO, B, A).estados, "retencion_primer_anio");
+    assert.equal(r.valor, "1");
+    assert.equal(r.extras!.length, 1);
+  });
+  it("matches a destination by type and set of values, whatever the order", () => {
+    const AB = { tipo: "carreras" as const, valores: ["M1", "I1"] };
+    const e = ajuste(inicial(), "arancel", { tipo: "carreras", valores: ["I1", "M1"] }, { valor: "3" });
+    assert.equal(activoPrincipal(reubicarAjustes(e, CATALOGO, B, AB).estados, "arancel").valor, "3");
+    const f = ajuste(inicial(), "arancel", MEDICINA, { valor: "3" });
+    assert.equal(activoPrincipal(reubicarAjustes(f, CATALOGO, B, { tipo: "carreras", valores: ["M1", "M2"] }).estados, "arancel").valor, "0");
+  });
+  it("keeps extras that fall outside the new view", () => {
+    const e = ajuste(inicial(), "arancel", MEDICINA, { valor: "3" });
+    assert.equal(activoPrincipal(reubicarAjustes(e, CATALOGO, UCN, alcanceDe("carreras", "D1")).estados, "arancel").extras!.length, 1);
+  });
+  it("resets a vacantes ajuste whose destination is partly outside the new view, and keeps one fully inside or outside", () => {
+    const parcial = ajuste(inicial(), "vacantes", MEDICINA, { valor: "10" });
+    const sede = alcanceDe("sede", "Coquimbo");
+    const dentro = reubicarAjustes(parcial, CATALOGO, UCN, sede).estados.find((x) => x.tipo === "vacantes")!;
+    assert.equal(dentro.extras![0].valor, "10");
+    const mitad = ajuste(inicial(), "vacantes", { tipo: "facultad", valores: ["Escuela de Ingeniería"] }, { valor: "10" });
+    assert.equal(reubicarAjustes(mitad, CATALOGO, UCN, sede).estados.find((x) => x.tipo === "vacantes")!.extras![0].valor, "0");
+    const fuera = reubicarAjustes(mitad, CATALOGO, UCN, alcanceDe("carreras", "D1")).estados.find((x) => x.tipo === "vacantes")!;
+    assert.equal(fuera.extras![0].valor, "10");
+  });
+  it("moves the main vacantes from a UCN view to an extra for UCN, reset when the new view is narrower", () => {
+    const e = con(inicial(), "vacantes", { valor: "5" });
+    const r = reubicarAjustes(e, CATALOGO, UCN, A).estados.find((x) => x.tipo === "vacantes")!;
+    assert.equal(r.valor, "0");
+    assert.equal(r.extras![0].valor, "0");
+  });
+  it("does nothing when the view does not change", () => {
+    const e = conPrincipal(inicial());
+    const r = reubicarAjustes(e, CATALOGO, A, alcanceDeValores("carreras", ["M1"]));
+    assert.equal(r.movidos, 0);
+    assert.equal(r.estados, e);
+  });
+  it("sends an extra outside the view (as the facultad, since nothing of it is inside the view)", () => {
+    const e = ajuste(inicial(), "arancel", MEDICINA, { valor: "3" });
+    const esc = construirEscenario({ nombre: "x", alcance: alcanceDe("carreras", "D1"), horizonte: 5, estados: e, aniosProyectados: ANIOS, catalogo: CATALOGO });
+    assert.deepEqual(esc.palancas[0].alcance, MEDICINA);
+    assert.deepEqual(destinoEfectivo(MEDICINA, CATALOGO, alcanceDe("carreras", "D1")), MEDICINA);
   });
 });

@@ -2,9 +2,9 @@
 // la línea compacta bajo el deslizador y los ayudantes de la selección múltiple de carreras. Puro: sin React ni DOM.
 import type { Alcance, CatalogoPrograma, FilaIngresoUnidad, PalancaDescriptor, ReferenciaHistorica, TipoPalanca, UnidadPalanca } from "./quantum";
 import { formatoCifra, formatoDiferencia } from "./quantum";
-import { etiquetaDestino, programasDelDestino, type ContextoAjustes, type GrupoCarreras } from "./quantumAjustes";
+import { claveDestino, etiquetaDestino, programasDelDestino, type ContextoAjustes, type GrupoCarreras } from "./quantumAjustes";
 import {
-  estaActiva, etiquetaAlcance, textoBandaObservada, textoLectura, textoPromedioReferencia, textoTasaResultante, todosLosAjustes, valorNumerico, ID_PRINCIPAL, type EstadoPalanca, type ParteAjuste,
+  codigosDelAlcance, estaActiva, etiquetaAlcance, textoBandaObservada, textoLectura, textoPromedioReferencia, textoTasaResultante, todosLosAjustes, valorNumerico, ID_PRINCIPAL, type EstadoPalanca, type ParteAjuste,
 } from "./quantumPalancas";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
@@ -20,7 +20,22 @@ const carrerasTexto = (n: number): string => (n === 1 ? TXA.fichas.unaCarrera : 
 
 const DICE_CANTIDAD = /\b\d+ carreras?\b(?! más)/;
 
-export interface Ficha { tipo: TipoPalanca; id: string; destino: Alcance | null; texto: string; titulo: string }
+/** Un nombre largo en una sola línea: «Facultad» se abrevia y lo que pasa de `max` caracteres se corta con «…». */
+export function acortar(texto: string, max: number): string {
+  const t = abreviarFacultad(texto);
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
+const MAX_DESTINO_FICHA = 32;
+
+export interface Ficha {
+  tipo: TipoPalanca; id: string; destino: Alcance | null; texto: string; titulo: string;
+  /** Solo la variable y su valor («Retención +5 puntos»); el destino va en el grupo. */
+  cuerpo: string;
+  /** Clave, nombre corto y nombre completo del destino (la vista, para el ajuste principal). */
+  claveDestino: string; destinoEtiqueta: string; destinoTitulo: string;
+  /** El destino no tiene ninguna carrera dentro de la vista: el ajuste se guarda, pero no cuenta en las cifras. */
+  fuera: boolean;
+}
 
 /** Una ficha por ajuste activo: «Retención +5 puntos · Fac. de Educación (7)»; el título lleva los nombres completos. */
 export function fichasAjustes(estados: readonly EstadoPalanca[], ctx: ContextoAjustes): Ficha[] {
@@ -37,7 +52,10 @@ export function fichasAjustes(estados: readonly EstadoPalanca[], ctx: ContextoAj
     const texto = a.referencia && a.destino?.tipo === "carreras" ? `${corto}${TXA.separador}${carrerasTexto(n)}` : `${corto}${TXA.separador}${destinoCorto}${a.destino?.tipo === "facultad" ? ` (${n})` : ""}`;
     // «(n carreras)» solo si la etiqueta no dice ya cuántas son.
     const titulo = `${largo}${TXA.separador}${completo}${a.destino && !DICE_CANTIDAD.test(completo) ? ` (${carrerasTexto(n)})` : ""}`;
-    return { tipo: a.tipo, id: a.id, destino: a.destino, texto, titulo };
+    const enVista = new Set(codigosDelAlcance(ctx.catalogo, ctx.vista));
+    const fuera = a.destino !== null && !codigosDelAlcance(ctx.catalogo, a.destino).some((c) => enVista.has(c));
+    const destinoTitulo = a.destino && !DICE_CANTIDAD.test(completo) ? `${completo} (${carrerasTexto(n)})` : completo;
+    return { tipo: a.tipo, id: a.id, destino: a.destino, texto, titulo, cuerpo: corto, claveDestino: claveDestino(a.destino ?? ctx.vista), destinoEtiqueta: acortar(completo, MAX_DESTINO_FICHA), destinoTitulo, fuera };
   });
 }
 
@@ -89,7 +107,10 @@ export interface ParamsLinea {
 export function lineaResumen(p: ParamsLinea): { texto: string; detalle: string } {
   const L = TXP.linea;
   const tasaCompleta = p.referencia ? textoPromedioReferencia(p.dv, p.referencia, p.nombreAlcance) : textoTasaResultante(p.dv, p.valor, p.nombreAlcance);
-  const tasa = tasaCompleta && !p.referencia ? tasaCompleta.replace(/^([^:]*): /, "$1 ") : tasaCompleta;
+  // En la línea se muestra el nombre del alcance acortado; el completo queda en el detalle (tooltip y lectores de pantalla).
+  const alc = acortar(p.nombreAlcance, 28);
+  const tasaCorta = p.referencia ? textoPromedioReferencia(p.dv, p.referencia, alc) : textoTasaResultante(p.dv, p.valor, alc);
+  const tasa = tasaCorta && !p.referencia ? tasaCorta.replace(/^([^:]*): /, "$1 ") : tasaCorta;
   const h = p.dv.historico ?? null;
   const banda = h ? L.observado.replace("{min}", formatoDiferencia(h.minimo, null)).replace("{max}", formatoDiferencia(h.maximo, null)) + (h.poco_firme ? L.pocoFirme : "") : null;
   const unidad = TXP.unidades[p.unidad];
@@ -129,12 +150,27 @@ const REFERENCIA_CORTA: Record<ReferenciaHistorica, string> = { mejor: "mejor a�
 export function nombreSugerido(estados: readonly EstadoPalanca[], ctx: ContextoAjustes, porDefecto: string): string {
   const activos = todosLosAjustes(estados).filter(estaActiva);
   if (activos.length === 0) return porDefecto;
-  const partes = activos.map((a) => {
+  const cuerpoDe = (a: (typeof activos)[number]) => {
     const nombre = TXP.nombresCortos[a.tipo];
-    const cuerpo = a.referencia ? `${nombre} ${REFERENCIA_CORTA[a.referencia]}` : `${nombre} ${conSigno(valorNumerico(a.valor))}`;
-    return a.destino ? `${cuerpo} ${abreviarFacultad(etiquetaDestino(a.destino, ctx.catalogo))}` : cuerpo;
-  });
-  const nombre = `${partes.join(", ")}${TXA.separador}${etiquetaAlcance(ctx.vista, ctx.catalogo)}`;
+    return a.referencia ? `${nombre} ${REFERENCIA_CORTA[a.referencia]}` : `${nombre} ${conSigno(valorNumerico(a.valor))}`;
+  };
+  const destinos = new Set(activos.map((a) => claveDestino(a.destino ?? ctx.vista)));
+  let nombre: string;
+  if (destinos.size === 1) {
+    // Every change points to one place: the view, or a single destino.
+    const d = activos[0].destino && claveDestino(activos[0].destino) !== claveDestino(ctx.vista) ? activos[0].destino : null;
+    nombre = `${activos.map(cuerpoDe).join(", ")}${TXA.separador}${d ? abreviarFacultad(etiquetaDestino(d, ctx.catalogo)) : etiquetaAlcance(ctx.vista, ctx.catalogo)}`;
+  } else {
+    // Several places: each variable once (with its value only when it is the same everywhere) and how many carreras it reaches.
+    const tipos = [...new Set(activos.map((a) => a.tipo))];
+    const partes = tipos.map((t) => {
+      const cuerpos = new Set(activos.filter((a) => a.tipo === t).map(cuerpoDe));
+      return cuerpos.size === 1 ? [...cuerpos][0] : TXP.nombresCortos[t];
+    });
+    const carreras = new Set(activos.flatMap((a) => [...programasDelDestino(a.destino, ctx)]));
+    const cuantas = carreras.size === 1 ? TXA.fichas.unaCarrera : TXA.fichas.n.replace("{n}", String(carreras.size));
+    nombre = `${partes.join(", ")}${TXA.separador}${cuantas}`;
+  }
   return nombre.length > MAX_NOMBRE_SUGERIDO ? `${nombre.slice(0, MAX_NOMBRE_SUGERIDO - 1)}…` : nombre;
 }
 
@@ -155,4 +191,17 @@ export function nombreUnico(nombre: string, existentes: readonly string[]): stri
     const candidato = `${base.slice(0, MAX_NOMBRE - sufijo.length)}${sufijo}`;
     if (!usados.has(norm(candidato))) return candidato;
   }
+}
+
+export interface GrupoFichas { clave: string; etiqueta: string; titulo: string; fuera: boolean; fichas: Ficha[] }
+
+/** Las fichas agrupadas por destino, en el orden en que aparece cada uno: una línea por destino con sus variables. */
+export function gruposDeFichas(fichas: readonly Ficha[]): GrupoFichas[] {
+  const grupos = new Map<string, GrupoFichas>();
+  for (const f of fichas) {
+    const g = grupos.get(f.claveDestino) ?? { clave: f.claveDestino, etiqueta: f.destinoEtiqueta, titulo: f.destinoTitulo, fuera: f.fuera, fichas: [] };
+    g.fichas.push(f);
+    grupos.set(f.claveDestino, g);
+  }
+  return [...grupos.values()];
 }

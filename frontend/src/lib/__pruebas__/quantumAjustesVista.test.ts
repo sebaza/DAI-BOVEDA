@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import type { Alcance, CatalogoPrograma, FilaIngresoUnidad, PalancaDescriptor } from "../quantum";
 import { agregarAjuste, cambiarAjuste, type ContextoAjustes } from "../quantumAjustes";
 import {
-  abreviarFacultad, esNombreSugerido, nombreSugerido, nombreUnico, ajustesDeFila, alternarGrupo, estadoGrupo, fichasAjustes, lineaResumen, mapaAlcanzados, marcarVisibles, marcasDelSelector, textoCambioAjuste,
+  abreviarFacultad, acortar, gruposDeFichas, esNombreSugerido, nombreSugerido, nombreUnico, ajustesDeFila, alternarGrupo, estadoGrupo, fichasAjustes, lineaResumen, mapaAlcanzados, marcarVisibles, marcasDelSelector, textoCambioAjuste,
 } from "../quantumAjustesVista";
 import { alcanceDe, alcanceDeValores, aniosProyectados, estadosIniciales, type EstadoPalanca } from "../quantumPalancas";
 
@@ -103,6 +103,12 @@ describe("line under the slider", () => {
     assert.match(l.detalle, /Observado 2015–2025/);
     assert.match(l.detalle, /Rango: −20 a 20 puntos/);
   });
+  it("shortens a long scope name in the line and keeps it whole in the detail", () => {
+    const largo = "LICENCIATURA EN FÍSICA CON MENCIÓN EN ASTRONOMÍA · Antofagasta";
+    const l = lineaResumen({ d, dv: d, valor: 5, unidad: "pp", referencia: null, limites: { min: -20, max: 20 }, nombreAlcance: largo });
+    assert.ok(l.texto.startsWith("LICENCIATURA EN FÍSICA CON…"));
+    assert.ok(l.detalle.startsWith(largo));
+  });
   it("uses an asymmetric range and the per-carrera note for people", () => {
     const l = lineaResumen({ d: desc("matricula_nueva", ["absoluto"]), dv: desc("matricula_nueva", ["absoluto"]), valor: 0, unidad: "absoluto", referencia: null, limites: { min: -3, max: 7 }, nombreAlcance: "UCN" });
     assert.equal(l.texto, "rango −3 a 7 personas por carrera");
@@ -145,7 +151,16 @@ describe("suggested scenario name", () => {
   });
   it("shows a reference and the destination of an extra ajuste", () => {
     const e = extra(inicial(), "retencion_primer_anio", EDU, { referencia: "mejor" });
-    assert.equal(nombreSugerido(e, CTX, NOM), "Retención mejor año Fac. de Educación · UCN");
+    assert.equal(nombreSugerido(e, CTX, NOM), "Retención mejor año · Fac. de Educación");
+  });
+  it("names each variable once and counts the carreras when changes point to several places", () => {
+    const vista = alcanceDeValores("carreras", ["E1", "I1"]);
+    const A: Alcance = { tipo: "carreras", valores: ["E1"] };
+    const B: Alcance = { tipo: "carreras", valores: ["I1"] };
+    const distintos = extra(extra(inicial(), "retencion_primer_anio", A, { valor: "6" }), "retencion_primer_anio", B, { valor: "3" });
+    assert.equal(nombreSugerido(distintos, { ...CTX, vista }, NOM), "Retención · 2 carreras");
+    const iguales = extra(extra(inicial(), "retencion_primer_anio", A, { valor: "5" }), "retencion_primer_anio", B, { valor: "5" });
+    assert.equal(nombreSugerido(iguales, { ...CTX, vista }, NOM), "Retención +5 · 2 carreras");
   });
   it("is capped at 60 characters", () => {
     let e = inicial();
@@ -183,5 +198,43 @@ describe("unique scenario name", () => {
     const n = nombreUnico(largo, [largo]);
     assert.ok(n.length <= 120);
     assert.ok(n.endsWith(" (2)"));
+  });
+});
+
+describe("chips grouped by destination", () => {
+  it("shortens long names, keeping the start, with an ellipsis", () => {
+    assert.equal(acortar("Corta", 20), "Corta");
+    const largo = "LICENCIATURA EN FÍSICA CON MENCIÓN EN ASTRONOMÍA · Antofagasta";
+    assert.equal(acortar(largo, 30).length, 30);
+    assert.ok(acortar(largo, 30).endsWith("…"));
+    assert.equal(acortar("Facultad de Educación", 30), "Fac. de Educación");
+  });
+  it("groups the ajustes by destination: one line per destination, with the main ones under the view", () => {
+    let e = con(con(inicial(), "retencion_primer_anio", { valor: "6" }), "vacantes", { valor: "5" });
+    e = extra(e, "arancel", EDU, { valor: "2" });
+    e = extra(e, "retencion_primer_anio", EDU, { valor: "1" });
+    const g = gruposDeFichas(fichasAjustes(e, CTX));
+    assert.deepEqual(g.map((x) => x.etiqueta), ["UCN", "Fac. de Educación"]);
+    assert.deepEqual(g[0].fichas.map((f) => f.cuerpo), ["Vacantes +5", "Retención +6 puntos"]);
+    assert.deepEqual(g[1].fichas.map((f) => f.cuerpo), ["Retención +1 punto".replace("punto", "puntos"), "Arancel +2 %"]);
+    assert.equal(g[1].titulo, "Facultad de Educación (2 carreras)");
+  });
+  it("merges a main ajuste and an extra whose destination is the view itself", () => {
+    const vista = alcanceDeValores("carreras", ["E1"]);
+    const ctx = { ...CTX, vista };
+    let e = con(inicial(), "arancel", { valor: "2" });
+    e = extra(e, "retencion_primer_anio", { tipo: "carreras", valores: ["E1"] }, { valor: "1" });
+    assert.equal(gruposDeFichas(fichasAjustes(e, ctx)).length, 1);
+  });
+  it("marks the groups that fall outside the current view", () => {
+    const vista = alcanceDeValores("carreras", ["D1"]);
+    const e = extra(inicial(), "arancel", EDU, { valor: "2" });
+    const g = gruposDeFichas(fichasAjustes(e, { ...CTX, vista }));
+    assert.equal(g[0].fuera, true);
+    assert.equal(gruposDeFichas(fichasAjustes(e, CTX))[0].fuera, false);
+  });
+  it("a main ajuste is never outside the view", () => {
+    const e = con(inicial(), "arancel", { valor: "2" });
+    assert.equal(gruposDeFichas(fichasAjustes(e, CTX))[0].fuera, false);
   });
 });
