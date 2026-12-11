@@ -4,7 +4,7 @@
 // facultad y carrera, y datos y avisos (impacto frente a la base, cifras de ingreso y metodología). Solo se dibuja la pestaña elegida. Presentacional.
 import { useState } from "react";
 
-import type { ResultadoEjecucion } from "../lib/quantum";
+import type { FilaIngresoUnidad, ResultadoEjecucion } from "../lib/quantum";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { repartirAvisos } from "../lib/quantumVista";
 import { CARD, Pestanas, type PestanaDef } from "./NeuralUI";
@@ -17,7 +17,7 @@ const TX = QUANTUM_TEXTOS.tablero;
 const PREFIJO = "quantum-detalle";
 type Id = "flujos" | "cohortes" | "unidades" | "datos";
 
-export function QuantumDetalle({ r, anio, onAnio, cargando }: { r: ResultadoEjecucion; anio: number; onAnio: (a: number) => void; cargando: boolean }) {
+export function QuantumDetalle({ r, anio, onAnio, cargando, ajustesDeUnidad, hayAjustes }: { r: ResultadoEjecucion; anio: number; onAnio: (a: number) => void; cargando: boolean; ajustesDeUnidad?: (u: FilaIngresoUnidad) => string[]; hayAjustes?: boolean }) {
   const [elegida, setElegida] = useState<Id>("flujos");
   const pestanas: PestanaDef<Id>[] = [
     { id: "flujos", label: TX.detalle.pestanas.flujos },
@@ -38,7 +38,7 @@ export function QuantumDetalle({ r, anio, onAnio, cargando }: { r: ResultadoEjec
             {activa === "flujos" ? <QuantumFlujos r={r} anio={anio} cargando={cargando} /> : <QuantumCohortes r={r} anio={anio} cargando={cargando} />}
           </>
         ) : null}
-        {activa === "unidades" && r.finanzas ? <QuantumIngresosUnidades fin={r.finanzas} anios={r.anios} cargando={cargando} /> : null}
+        {activa === "unidades" && r.finanzas ? <QuantumIngresosUnidades fin={r.finanzas} anios={r.anios} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={hayAjustes} /> : null}
         {activa === "datos" ? (
           <>
             <QuantumImpacto r={r} cargando={cargando} avisos={avisos} />

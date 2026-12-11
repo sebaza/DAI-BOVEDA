@@ -1,9 +1,9 @@
 // Protocolo entre la página y el Web Worker que corre el motor de DAI Quantum con Pyodide (D137), y la cola de peticiones del worker.
 // Puro: sin DOM ni Pyodide, para poder probarlo. El worker (src/workers/quantumMotor.worker.ts) y el cliente (quantumMotorCliente.ts) lo comparten.
 
-export type TipoPeticion = "base" | "ejecutar" | "validacion" | "exportar_csv" | "exportar_json";
+export type TipoPeticion = "base" | "ejecutar" | "barrido" | "validacion" | "exportar_csv" | "exportar_json";
 
-/** `carga` según el tipo: base `{tipo, valor}`; ejecutar y exportar `{escenario, vacantes_d131?}`; validacion sin carga. */
+/** `carga` según el tipo: base `{tipo, valor}`; ejecutar y exportar `{escenario, vacantes_d131?}`; barrido la `SolicitudBarrido`; validacion sin carga. */
 export interface Peticion { id: number; tipo: TipoPeticion; carga?: unknown }
 
 /** `cancelada`: la petición la reemplazó otra más nueva (o la página la canceló); `palanca`: `ErrorPalanca` del motor (el mensaje es el del 422 del backend); `paquete`: paquete de datos incompatible; `motor`: cualquier otro fallo. */
@@ -37,7 +37,7 @@ export const MENSAJE_PAQUETE_INCOMPATIBLE = "El paquete de datos no corresponde 
 export const MENSAJE_ERROR_MOTOR = "El motor de proyección no pudo completar el cálculo.";
 export const MENSAJE_CANCELADA = "La petición fue reemplazada por una más reciente.";
 
-/** Peticiones en las que solo importa la más nueva (el usuario mueve palancas o cambia de alcance): las pendientes anteriores se descartan. Las exportaciones son acciones puntuales: nunca se descartan. */
+/** Peticiones en las que solo importa la más nueva (el usuario mueve palancas o cambia de alcance): las pendientes anteriores se descartan. Las exportaciones y los lotes del barrido («Comparar dónde rinde») son acciones puntuales: nunca se descartan, ni siquiera cuando llega una `base` o una `ejecutar` (por eso `barrido` no está aquí). */
 export const ULTIMA_GANA: ReadonlySet<TipoPeticion> = new Set<TipoPeticion>(["base", "ejecutar"]);
 
 /**

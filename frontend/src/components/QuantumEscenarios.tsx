@@ -7,6 +7,7 @@ import { useId, useMemo, useRef } from "react";
 import type { CatalogoPrograma, EscenarioGuardado, FormatoExportacion, TipoAlcance } from "../lib/quantum";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { BOTON, CARD, ETIQUETA_CAMPO, INPUT, SELECT } from "./NeuralUI";
+import { QuantumSelectorAlcance } from "./QuantumSelectorAlcance";
 
 const TX = QUANTUM_TEXTOS.filtros;
 const TIPOS: TipoAlcance[] = ["ucn", "sede", "facultad", "carreras"];
@@ -21,8 +22,8 @@ function opcionesDe(tipo: TipoAlcance, catalogo: readonly CatalogoPrograma[]): {
 
 export interface PropsEscenarios {
   catalogo: readonly CatalogoPrograma[];
-  alcance: { tipo: TipoAlcance; valor: string };
-  onAlcance: (a: { tipo: TipoAlcance; valor: string }) => void;
+  alcance: { tipo: TipoAlcance; valores: string[] };
+  onAlcance: (a: { tipo: TipoAlcance; valores: string[] }) => void;
   horizonte: number;
   horizontes: readonly number[];
   onHorizonte: (h: number) => void;
@@ -35,6 +36,10 @@ export interface PropsEscenarios {
   sucio: boolean;
   ocupado: boolean;
   onGuardar: () => void;
+  /** Guarda lo que hay en el formulario como un escenario nuevo, sin tocar el cargado. */
+  onGuardarNuevo: () => void;
+  /** Hay un escenario cargado o variables puestas, y el formulario puede representarlo entero. */
+  puedeGuardarNuevo: boolean;
   onDuplicar: () => void;
   onExportar: (f: FormatoExportacion) => void;
   /** El usuario es el autor del escenario elegido o un administrador: puede archivarlo. */
@@ -61,18 +66,20 @@ export function QuantumEscenarios(p: PropsEscenarios) {
       <div className="flex flex-wrap items-end gap-x-2 gap-y-2">
         <div>
           <label htmlFor={`${id}-tipo`} className={ETIQUETA_CAMPO}>{TX.alcance}</label>
-          <select id={`${id}-tipo`} className={`${SELECT} w-28`} value={p.alcance.tipo} onChange={(e) => p.onAlcance({ tipo: e.target.value as TipoAlcance, valor: "" })}>
+          <select id={`${id}-tipo`} className={`${SELECT} w-28`} value={p.alcance.tipo} onChange={(e) => p.onAlcance({ tipo: e.target.value as TipoAlcance, valores: [] })}>
             {TIPOS.map((t) => <option key={t} value={t}>{TX.tipos[t]}</option>)}
           </select>
         </div>
-        {p.alcance.tipo === "ucn" ? null : (
+        {p.alcance.tipo === "ucn" ? null : p.alcance.tipo === "sede" ? (
           <div className="min-w-40 max-w-xs flex-1">
             <label htmlFor={`${id}-valor`} className={ETIQUETA_CAMPO}>{TX.tipos[p.alcance.tipo]}</label>
-            <select id={`${id}-valor`} className={SELECT} value={p.alcance.valor} onChange={(e) => p.onAlcance({ tipo: p.alcance.tipo, valor: e.target.value })}>
+            <select id={`${id}-valor`} className={SELECT} value={p.alcance.valores[0] ?? ""} onChange={(e) => p.onAlcance({ tipo: p.alcance.tipo, valores: e.target.value === "" ? [] : [e.target.value] })}>
               <option value="">{TX.elegir}</option>
               {valores.map((v) => <option key={v.valor} value={v.valor}>{v.etiqueta}</option>)}
             </select>
           </div>
+        ) : (
+          <QuantumSelectorAlcance catalogo={p.catalogo} tipo={p.alcance.tipo} valores={p.alcance.valores} etiqueta={TX.tipos[p.alcance.tipo]} onCambio={(valores) => p.onAlcance({ tipo: p.alcance.tipo, valores })} />
         )}
         <div>
           <label htmlFor={`${id}-hor`} className={ETIQUETA_CAMPO}>{TX.horizonte}</label>
@@ -94,6 +101,7 @@ export function QuantumEscenarios(p: PropsEscenarios) {
         <span title={ayudaGuardarVisible} className="inline-flex">
           <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeGuardar} onClick={p.onGuardar} aria-describedby={ayudaGuardarVisible ? `${id}-ayuda-g` : undefined}>{TX.guardar}</button>
         </span>
+        <button type="button" className={`${BOTON} min-h-11`} disabled={p.ocupado || p.nombre.trim() === "" || !p.puedeGuardarNuevo} onClick={p.onGuardarNuevo}>{TX.guardarNuevo}</button>
         {ayudaGuardarVisible ? <span id={`${id}-ayuda-g`} className="sr-only">{ayudaGuardarVisible}</span> : null}
         <span title={ayudaDuplicar} className="inline-flex">
           <button type="button" className={`${BOTON} min-h-11`} disabled={!puedeUsarGuardado} onClick={p.onDuplicar} aria-describedby={ayudaDuplicar ? `${id}-ayuda-u` : undefined}>{TX.duplicar}</button>

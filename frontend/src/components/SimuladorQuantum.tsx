@@ -7,12 +7,16 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { esCancelacion } from "../lib/neural";
-import type { BaseQuantum, EscenarioGuardado, FormatoExportacion, TipoAlcance, TipoPalanca } from "../lib/quantum";
+import type { Alcance as AlcanceEscenario, BaseQuantum, EscenarioGuardado, FormatoExportacion, TipoAlcance, TipoPalanca } from "../lib/quantum";
 import { descargarExportacion, ErrorValidacion, exportarEscenariosLocales, importarEscenariosLocales, quantumApi, USA_MOTOR_NAVEGADOR } from "../lib/quantumApi";
+import { agregarAjuste, agregarAjusteConValor, alcanceCompleto, cambiarAjuste, claveVista, parametrosBaseVista, quitarAjuste, recortarAjustes, type ParcheAjuste } from "../lib/quantumAjustes";
 import {
-  alcanceDe, aniosProyectados, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo, huellaCompleta,
-  estaActiva, etiquetaAlcance, palancasDelError, pasosDelAlcance, unidadInicial, valorNumerico, type EstadoPalanca,
+  alcanceDeValores, aniosProyectados, construirEscenario, destinoEfectivo, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo, huellaCompleta,
+  estaActiva, etiquetaAlcance, palancasDelError, pasosDelAlcance, todosLosAjustes, unidadInicial, valorNumerico, type EstadoPalanca, type ParteAjuste,
 } from "../lib/quantumPalancas";
+import { ajustesDeFila, esNombreSugerido, fichasAjustes, mapaAlcanzados, nombreSugerido, nombreUnico, textoCambioAjuste, type Ficha } from "../lib/quantumAjustesVista";
+import { ID_PRINCIPAL } from "../lib/quantumPalancas";
+import { useDescriptoresDestino } from "../lib/useDescriptoresDestino";
 import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fallo, type FalloBase } from "../lib/quantumEjecucion";
 import { agruparAvisos, contextoAvisos, separarNotas, textoRielActivas } from "../lib/quantumTablero";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
@@ -20,6 +24,8 @@ import { anioVigente, avisoMotorGuardado, avisoVersionGuardado, puedeModificar, 
 import { usuarioDeEscenarios, type UsuarioEscenarios } from "../lib/quantumUsuario";
 import { Aviso, BOTON, ErrorCarga, Esqueleto } from "./NeuralUI";
 import { ChipAvisos, ChipNotas, ListaAvisos } from "./QuantumAvisos";
+import { QuantumComparar } from "./QuantumComparar";
+import { QuantumFichas } from "./QuantumFichas";
 import { QuantumDetalle } from "./QuantumDetalle";
 import { QuantumEscenarios } from "./QuantumEscenarios";
 import { QuantumIngresosGrafico } from "./QuantumIngresos";
@@ -37,7 +43,7 @@ const RIEL = TX.tablero.riel;
 const ESPERA_MS = 400;
 /** Tope del archivo de escenarios que se importa (cada escenario pesa pocos KB). */
 const MAX_ARCHIVO_BYTES = 5_000_000;
-type Alcance = { tipo: TipoAlcance; valor: string };
+type Alcance = { tipo: TipoAlcance; valores: string[] };
 export function SimuladorQuantum() {
   const [intento, setIntento] = useState(0);
   const [ranuraAvisos, setRanuraAvisos] = useState<HTMLElement | null>(null);
@@ -67,9 +73,12 @@ export function SimuladorQuantum() {
 }
 
 function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvisos: HTMLElement | null }) {
-  const [alcance, setAlcance] = useState<Alcance>({ tipo: "ucn", valor: "" });
+  const [alcance, setAlcance] = useState<Alcance>({ tipo: "ucn", valores: [] });
   const [horizonte, setHorizonte] = useState(10);
   const [nombre, setNombre] = useState<string>(TX.filtros.nombreInicial);
+  // El nombre se propone a partir de las variables mientras la persona no lo toque y no haya un escenario guardado cargado.
+  const [nombreEditado, setNombreEditado] = useState(false);
+  const revisarNombre = useRef(false);
   const [estados, setEstados] = useState<EstadoPalanca[]>(() => estadosIniciales(inicial.palancas, true));
   const [editable, setEditable] = useState(true);
   const [guardados, setGuardados] = useState<EscenarioGuardado[]>([]);
@@ -83,6 +92,9 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const [anioLinea, setAnioLinea] = useState<number | null>(null);
   // Por debajo de 1024 px el riel de palancas es un panel plegable sobre los resultados; desde 1024 px siempre está a la vista.
   const [rielAbierto, setRielAbierto] = useState(false);
+  // Confirmación breve de la última acción sobre un ajuste (región en vivo educada, se apaga sola) y el ajuste al que llevar el foco desde una ficha.
+  const [aviso, setAviso] = useState<{ n: number; texto: string } | null>(null);
+  const [enfocar, setEnfocar] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
   const [mensaje, setMensaje] = useState<{ ok: boolean; texto: string } | null>(null);
   const [falloPagina, setFalloPagina] = useState<Fallo | null>(null);
@@ -95,9 +107,9 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const [usuario, setUsuario] = useState<UsuarioEscenarios | null>(null);
   useEffect(() => setUsuario(usuarioDeEscenarios(USA_MOTOR_NAVEGADOR)), []);
 
-  const claveAlcance = `${alcance.tipo}|${alcance.valor}`;
-  const alcanceCompleto = alcance.tipo === "ucn" || alcance.valor !== "";
-  const alcanceVista = useMemo(() => alcanceDe(alcance.tipo, alcance.valor), [alcance]);
+  const alcanceVista = useMemo(() => alcanceDeValores(alcance.tipo, alcance.valores), [alcance]);
+  const claveAlcance = claveVista(alcanceVista);
+  const vistaCompleta = alcanceCompleto(alcanceVista);
   const baseVigente = base?.clave === claveAlcance ? base.datos : null;
   const anioCorte = ejec.resultado?.anios[0] ?? Math.max(...inicial.historico.filter((h) => h.matricula_activa !== null).map((h) => h.anio));
   const anios = useMemo(() => aniosProyectados(Number.isFinite(anioCorte) ? anioCorte : null, horizonte), [anioCorte, horizonte]);
@@ -105,12 +117,15 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const semilla = guardado?.escenario.semilla;
   const realizaciones = guardado?.escenario.realizaciones;
   const escenario = useMemo(
-    () => construirEscenario({ nombre, alcance: alcanceVista, horizonte, estados, aniosProyectados: anios, semilla, realizaciones }),
-    [nombre, alcanceVista, horizonte, estados, anios, semilla, realizaciones],
+    () => construirEscenario({ nombre, alcance: alcanceVista, horizonte, estados, aniosProyectados: anios, semilla, realizaciones, catalogo: inicial.catalogo }),
+    [nombre, alcanceVista, horizonte, estados, anios, semilla, realizaciones, inicial.catalogo],
   );
   // Un escenario que el formulario no puede representar siempre se calcula tal como se guardó, y no se puede sobrescribir desde el formulario.
   const usaGuardado = guardado !== null && (!editable || huellaCalculo(escenario) === huellaCalculo(guardado.escenario));
   const sucio = guardado !== null && editable && huellaCompleta(escenario) !== huellaCompleta(guardado.escenario);
+  // Descriptores de cada destino de los ajustes adicionales (a `base(alcance)`, con caché); se piden cuando ya llegó la `base` de la vista.
+  const destinos = useMemo(() => estados.flatMap((e) => (e.extras ?? []).map((x) => destinoEfectivo(x.destino, inicial.catalogo, alcanceVista))), [estados, inicial.catalogo, alcanceVista]);
+  const descriptoresDestino = useDescriptoresDestino(destinos, baseVigente !== null);
   const pasos = baseVigente ? pasosDelAlcance(baseVigente.palancas.find((p) => p.tipo === "vacantes")?.pasos_alcance) : null;
 
   // Catálogo y palancas de la UCN (no cambian con el alcance); la lista de escenarios guardados.
@@ -121,19 +136,20 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   }, [refrescarLista, reintentoLista]);
 
   // Datos históricos del alcance elegido.
+  const paramsBase = useMemo(() => parametrosBaseVista(alcanceVista, inicial.catalogo), [alcanceVista, inicial.catalogo]);
   useEffect(() => {
-    if (baseVigente || !alcanceCompleto) return;
+    if (baseVigente || !vistaCompleta) return;
     const ctrl = new AbortController();
     setFalloBase(null);
-    quantumApi.base(alcance.tipo, alcance.valor, ctrl.signal).then((datos) => setBase({ clave: claveAlcance, datos })).catch((e: unknown) => {
+    quantumApi.base(paramsBase.tipo, paramsBase.valor, ctrl.signal).then((datos) => setBase({ clave: claveAlcance, datos })).catch((e: unknown) => {
       if (!esCancelacion(e) && !ctrl.signal.aborted) setFalloBase({ clave: claveAlcance, fallo: falloDe(e) });
     });
     return () => ctrl.abort();
-  }, [alcance, claveAlcance, baseVigente, alcanceCompleto, reintentoBase]);
+  }, [alcance, claveAlcance, baseVigente, vistaCompleta, reintentoBase]);
 
   // Ejecución: espera 400 ms tras el último cambio (sin espera la primera vez) y cancela la petición anterior; solo la vigente actualiza la vista.
   useEffect(() => {
-    if (!alcanceCompleto) return;
+    if (!vistaCompleta) return;
     const ctrl = new AbortController();
     const id = ++peticion.current;
     despachar({ tipo: "inicia", id });
@@ -147,8 +163,8 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [huellaCalculo(escenario), usaGuardado, guardado?.id, reintento]);
 
-  const falloBaseActual = falloBaseVisible(falloBase, claveAlcance, alcanceCompleto, baseVigente !== null);
-  const resultado = alcanceCompleto && ejec.alcance === claveAlcance ? ejec.resultado : null;
+  const falloBaseActual = falloBaseVisible(falloBase, claveAlcance, vistaCompleta, baseVigente !== null);
+  const resultado = vistaCompleta && ejec.alcance === claveAlcance ? ejec.resultado : null;
   const anio = resultado ? anioVigente(resultado.anios, anioLinea) : null;
   const cargando = ejec.fase === "cargando";
   const radiografia = useMemo(() => (resultado?.radiografia ? escalarRadiografia(resultado.radiografia, modoCohorte) : null), [resultado, modoCohorte]);
@@ -158,7 +174,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
     const vacio = { porTipo: {} as Partial<Record<TipoPalanca, string>>, general: null as string | null };
     const f = ejec.fallo;
     if (!f || f.status !== 422) return vacio;
-    const activas = estados.filter(estaActiva).map((e) => e.tipo);
+    const activas = [...new Set(todosLosAjustes(estados).filter(estaActiva).map((e) => e.tipo))];
     const tipos = palancasDelError(f.campo ?? "", f.mensaje, activas);
     return tipos.length === 0 ? { ...vacio, general: f.mensaje } : { ...vacio, porTipo: Object.fromEntries(tipos.map((t) => [t, f.mensaje])) };
   }, [ejec.fallo, estados]);
@@ -168,9 +184,11 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const cargarGuardado = (g: EscenarioGuardado) => {
     editado();
     const { estados: e, exacto } = desdeEscenario(g.escenario, inicial.palancas);
-    setAlcance({ tipo: g.escenario.alcance_vista.tipo, valor: g.escenario.alcance_vista.valores[0] ?? "" });
+    setAlcance({ tipo: g.escenario.alcance_vista.tipo, valores: [...g.escenario.alcance_vista.valores] });
     setHorizonte(g.escenario.horizonte_anios);
     setNombre(g.escenario.nombre);
+    setNombreEditado(true);
+    revisarNombre.current = true;
     setEstados(e);
     setEditable(exacto);
     setSeleccionId(g.id);
@@ -180,16 +198,67 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
     if (g) cargarGuardado(g);
     else { editado(); setSeleccionId(""); setEditable(true); }
   };
-  const cambiarPalanca = (tipo: TipoPalanca, parche: Partial<Omit<EstadoPalanca, "tipo">>) => {
+  const ctxAjustes = useMemo(() => ({ catalogo: inicial.catalogo, vista: alcanceVista, anios }), [inicial.catalogo, alcanceVista, anios]);
+  const sugerido = useMemo(() => nombreSugerido(estados, ctxAjustes, TX.filtros.nombreInicial), [estados, ctxAjustes]);
+  useEffect(() => {
+    // A loaded scenario whose name was the suggestion keeps following its variables once they change.
+    if (revisarNombre.current) {
+      revisarNombre.current = false;
+      if (esNombreSugerido(nombre, sugerido)) setNombreEditado(false);
+      return;
+    }
+    if (nombreEditado) return;
+    if (seleccionId !== "" && !sucio) return;   // a saved scenario keeps its exact name until something changes
+    setNombre(sugerido);
+  }, [sugerido, nombreEditado, seleccionId, sucio, nombre]);
+  const avisar = (texto: string) => setAviso((x) => ({ n: (x?.n ?? 0) + 1, texto }));
+  const ajusteActual = (tipo: TipoPalanca, id: string) => todosLosAjustes(estados).find((a) => a.tipo === tipo && a.id === id);
+  const cambiarPalanca = (tipo: TipoPalanca, id: string, parche: ParcheAjuste) => {
     editado();
-    setEstados((es) => es.map((e) => (e.tipo === tipo ? { ...e, ...parche } : e)));
+    const antes = ajusteActual(tipo, id);
+    setEstados((es) => cambiarAjuste(es, tipo, id, parche));
+    if (parche.destino && antes) avisar(textoCambioAjuste("destino", tipo, antes.destino && parche.destino && tipo === "vacantes" ? { ...antes, valor: "0" } : antes, parche.destino, ctxAjustes));
   };
+  const agregarProbado = (tipo: TipoPalanca, destino: AlcanceEscenario, parte: Partial<ParteAjuste>) => {
+    editado();
+    setEstados((es) => agregarAjusteConValor(es, tipo, destino, parte));
+    avisar(textoCambioAjuste("agregado", tipo, { valor: parte.valor ?? "0", unidad: parte.unidad ?? "pp", referencia: parte.referencia }, destino, ctxAjustes));
+  };
+  const quitarPalanca = (tipo: TipoPalanca, id: string) => {
+    editado();
+    const a = ajusteActual(tipo, id);
+    setEstados((es) => quitarAjuste(es, tipo, id));
+    if (a) avisar(textoCambioAjuste("quitado", tipo, a, a.destino, ctxAjustes));
+  };
+  const quitarFicha = (f: Ficha) => {
+    if (f.id !== ID_PRINCIPAL) return quitarPalanca(f.tipo, f.id);
+    const a = ajusteActual(f.tipo, f.id);
+    cambiarPalanca(f.tipo, ID_PRINCIPAL, { valor: "0", referencia: null });
+    if (a) avisar(textoCambioAjuste("quitado", f.tipo, a, null, ctxAjustes));
+  };
+  const abrirFicha = (f: Ficha) => { setRielAbierto(true); setEnfocar(`ajuste-${f.tipo}-${f.id}`); };
+  const fichas = useMemo(() => fichasAjustes(estados, ctxAjustes), [estados, ctxAjustes]);
+  const mapaAjustes = useMemo(() => mapaAlcanzados(estados, ctxAjustes), [estados, ctxAjustes]);
+  const ajustesDeUnidad = useCallback((u: Parameters<typeof ajustesDeFila>[0]) => ajustesDeFila(u, mapaAjustes, inicial.catalogo), [mapaAjustes, inicial.catalogo]);
+  useEffect(() => {
+    if (!aviso) return;
+    const t = window.setTimeout(() => setAviso(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [aviso]);
+  useEffect(() => {
+    if (!enfocar) return;
+    const el = document.getElementById(enfocar);
+    el?.focus();
+    el?.scrollIntoView({ block: "nearest" });
+    setEnfocar(null);
+  }, [enfocar, rielAbierto]);
   const cambiarAlcance = (a: Alcance) => {
     editado();
     setAlcance(a);
-    const grupal = esGrupal(alcanceDe(a.tipo, a.valor));
+    const nuevaVista = alcanceDeValores(a.tipo, a.valores);
+    const grupal = esGrupal(nuevaVista);
     const dMatricula = inicial.palancas.find((d) => d.tipo === "matricula_nueva");
-    setEstados((es) => es.map((e) => {
+    setEstados((es) => recortarAjustes(es, inicial.catalogo, nuevaVista).map((e) => {   // cada destino queda dentro de la nueva vista
       if (e.tipo === "vacantes") return { ...e, valor: "0" };   // los tramos de vacantes dependen del alcance
       // Sin valor puesto, la matrícula nueva toma la unidad por defecto del alcance (% en un grupo).
       if (e.tipo === "matricula_nueva" && dMatricula && valorNumerico(e.valor) === 0) return { ...e, unidad: unidadInicial(dMatricula, grupal) };
@@ -216,6 +285,14 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
     await refrescarLista();
     setSeleccionId(g.id);
     return guardado ? TX.filtros.actualizado : TX.filtros.guardado;
+  });
+  const guardarNuevo = () => accion(async () => {
+    const propio = nombreUnico(nombre, guardados.map((g) => g.nombre));
+    const g = await quantumApi.guardar({ ...escenario, nombre: propio });
+    await refrescarLista();
+    setNombre(propio);   // an automatic name stays automatic
+    setSeleccionId(g.id);
+    return TX.filtros.guardadoNuevo.replace("{nombre}", propio);
   });
   const duplicar = () => accion(async () => {
     const copia = await quantumApi.duplicar(guardado!.id);
@@ -248,7 +325,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const avisos = resultado ? repartirAvisos(resultado) : null;
   const avisosGenerales = avisos ? agruparAvisos(avisos.generales, contextoAvisos(resultado, inicial.catalogo)) : null;
   const notasMetodo = avisosGenerales ? separarNotas(avisosGenerales.sueltos) : null;
-  const palancasActivas = estados.filter(estaActiva).length;
+  const palancasActivas = todosLosAjustes(estados).filter(estaActiva).length;
   const hayDetalle = resultado !== null && anio !== null && ejec.fase !== "error";
   // Editar un escenario guardado con una versión anterior: la vista previa usa la vigente, pero al guardar conserva la suya (PUT).
   const avisoVersion = avisoVersionGuardado(guardado, inicial.version_datos, usaGuardado, USA_MOTOR_NAVEGADOR);
@@ -258,8 +335,8 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
     <div className="space-y-4">
       <QuantumEscenarios
         catalogo={inicial.catalogo} alcance={alcance} onAlcance={cambiarAlcance} horizonte={horizonte} horizontes={inicial.horizontes} onHorizonte={(h) => { editado(); setHorizonte(h); }}
-        nombre={nombre} onNombre={(n) => { editado(); setNombre(n); }} guardados={guardados} seleccionId={seleccionId} onSeleccion={seleccionar} sucio={sucio} ocupado={ocupado}
-        onGuardar={guardar} onDuplicar={duplicar} onExportar={exportar}
+        nombre={nombre} onNombre={(n) => { editado(); setNombre(n); setNombreEditado(true); }} guardados={guardados} seleccionId={seleccionId} onSeleccion={seleccionar} sucio={sucio} ocupado={ocupado}
+        onGuardar={guardar} onGuardarNuevo={guardarNuevo} puedeGuardarNuevo={editable && (guardado !== null || palancasActivas > 0)} onDuplicar={duplicar} onExportar={exportar}
         compartir={USA_MOTOR_NAVEGADOR ? { onExportarTodos: exportarTodos, onImportar: importarTodos } : undefined} puedeArchivar={guardado !== null && puedeModificar(guardado, usuario)} onArchivar={archivar}
       />
       {ranuraAvisos && avisosGenerales && (avisosGenerales.grupos.length > 0 || (notasMetodo?.notas.length ?? 0) > 0)
@@ -285,14 +362,19 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
           </button>
           <div id="quantum-riel" className={`${rielAbierto ? "mt-3 block" : "hidden"} lg:mt-0 lg:block`}>
             <QuantumPalancas
-              descriptores={inicial.palancas} estados={estados} onCambio={cambiarPalanca} anios={anios} pasosVacantes={pasos} errores={errores}
+              descriptores={inicial.palancas} estados={estados} onCambio={cambiarPalanca} onQuitar={quitarPalanca} anios={anios} pasosVacantes={pasos} errores={errores}
+              catalogo={inicial.catalogo} vista={alcanceVista} descriptoresDestino={descriptoresDestino}
               saturadas={avisos?.saturadas ?? []} deshabilitado={!editable} descriptoresAlcance={baseVigente?.palancas ?? null} grupal={esGrupal(alcanceVista)}
               nombreAlcance={etiquetaAlcance(alcanceVista, inicial.catalogo)}
             />
           </div>
         </aside>
         <div className="min-w-0">
-          {alcance.tipo !== "ucn" && alcance.valor === "" ? <Aviso>{TX.filtros.elegir}</Aviso> : null}
+          <div className="mb-3 space-y-1">
+            <QuantumFichas fichas={fichas} onAbrir={abrirFicha} onQuitar={quitarFicha} deshabilitado={!editable} />
+            <p role="status" aria-live="polite" className="min-h-5 text-sm text-[var(--portal-fg)]">{aviso?.texto ?? ""}</p>
+          </div>
+          {!vistaCompleta ? <Aviso>{TX.filtros.elegir}</Aviso> : null}
           {ejec.fase === "error" && ejec.fallo ? (
             ejec.fallo.status === 422
               ? <Aviso tono="tierra" titulo={TX.pagina.sinResultado}>{TX.pagina.corrijaPalancas}</Aviso>
@@ -315,9 +397,15 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
                 <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} /></div>
                 {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
               </section>
-              {hayDetalle ? <QuantumDetalle r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} /> : null}
+              {hayDetalle ? <QuantumDetalle r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} /> : null}
             </div>
           ) : <Esqueleto filas={8} alto="h-10" />}
+          {baseVigente && vistaCompleta ? (
+            <div className="mt-4">
+              <QuantumComparar descriptores={inicial.palancas} descriptoresAlcance={baseVigente.palancas} estados={estados} alcance={alcanceVista} horizonte={horizonte} semilla={escenario.semilla}
+                catalogo={inicial.catalogo} anios={anios} deshabilitado={!editable} onAgregar={agregarProbado} />
+            </div>
+          ) : null}
         </div>
       </div>
       {hayDetalle ? null : <QuantumMetodologia r={ejec.fase === "error" ? null : resultado} />}
