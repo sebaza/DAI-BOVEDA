@@ -16,7 +16,7 @@ Las personas que dirigen la UCN usan la Bóveda desde GitHub Pages, con la clave
 
 | Si la función… | Patrón | Ejemplo |
 |---|---|---|
-| Muestra datos ya calculados, con un conjunto finito de consultas | **A. Respuestas publicadas**: el exportador llama a las rutas `GET` del backend y guarda cada respuesta; `wh-api` la devuelve tal cual | DAI Neural, Vacantes |
+| Muestra datos ya calculados, con un conjunto finito de consultas | **A. Respuestas publicadas**: el exportador llama a las rutas `GET` del backend y guarda cada respuesta; `wh-api` la devuelve tal cual | DAI Neural |
 | Calcula con lo que elige el usuario (palancas, filtros libres, combinaciones infinitas) | **B. Motor en el navegador**: se publica un paquete JSON con los insumos y el mismo código Python corre en el navegador (Pyodide, Web Worker) | DAI Quantum (D137) |
 | Escribe datos (guardar, comentar, auditar) | No hay servidor de escritura en Pages: se guarda en el navegador (`localStorage`) con exportar e importar en JSON | Escenarios guardados de Quantum |
 

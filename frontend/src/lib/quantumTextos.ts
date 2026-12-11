@@ -36,7 +36,6 @@ export const QUANTUM_TEXTOS = {
     desconocido: "Esta proyección tiene una advertencia que no se puede describir con precisión.",
   },
   pagina: {
-    pestanas: { etiqueta: "Secciones de DAI Simulador", escenarios: "Escenarios", vacantes: "Vacantes" },
     titulo: "Escenarios de matrícula",
     intro: "Proyecte la matrícula, mueva variables y compare con la base. Son agregados con su rango de incertidumbre, sin datos de personas.",
     calculando: "Calculando…",

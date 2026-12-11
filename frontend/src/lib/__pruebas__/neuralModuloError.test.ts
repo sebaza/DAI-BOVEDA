@@ -4,7 +4,6 @@ import { afterEach, describe, it } from "node:test";
 
 import { errorDeRespuesta, getJson } from "../neural";
 import { quantumApi } from "../quantumApi";
-import { simuladorApi } from "../simuladorApi";
 
 const global = globalThis as unknown as { window?: unknown; fetch: typeof fetch };
 const fetchOriginal = global.fetch;
@@ -36,10 +35,9 @@ describe("clients pass their module", () => {
     global.fetch = (async () => respuesta(403, { detail: "x" })) as typeof fetch;
     await assert.rejects(() => getJson("/x", undefined, "DAI Simulador"), /DAI Simulador/);
   });
-  it("simuladorApi and quantumApi say DAI Simulador on 403", async () => {
+  it("quantumApi says DAI Simulador on 403", async () => {
     global.window = { localStorage: { getItem: () => "tok" } };
     global.fetch = (async () => respuesta(403, { detail: "x" })) as typeof fetch;
-    await assert.rejects(() => simuladorApi.vacantes(), /DAI Simulador/);
     await assert.rejects(() => quantumApi.listar(), /DAI Simulador/);
     await assert.rejects(() => quantumApi.guardar({} as never), /DAI Simulador/);
   });
