@@ -316,3 +316,45 @@ Una cohorte o año con menos de 30 personas conserva su conteo pero no publica l
 **Límites.** El egreso oportuno tiene pocas cohortes maduras y sus tasas cambiaron después de 2022 (D133): su franja es la menos firme y no tiene referencias. «Mejor año» se elige por variable, así que retención y salida pueden venir de años distintos: es una cota, no un año que haya ocurrido. El rango de Monte Carlo no mide la incertidumbre de la referencia.
 
 **Pages.** Orden: (1) ejecutar `--solo-historia` sobre la versión vigente; (2) publicar el paquete (`scripts/publicar_warehouse_simulador.py`, `wh-api` no cambia); (3) reconstruir Pages, porque un paquete y un motor de versiones distintas se rechazan.
+
+## 19. Barrido: dónde rinde un cambio (D140, parte B)
+
+**Qué hace.** `nucleo.barrido(insumos, solicitud, *, cancelada, progreso)` responde «¿en qué grupo rinde más este cambio?». Toma una variable sin alcance y la aplica, de a un grupo, sobre la base. Corre igual en el backend y en el navegador (Pyodide). Es una función nueva: no cambia el formato del paquete ni ningún resultado calculado, así que `VERSION_MOTOR` sigue en 1.6.0.
+
+**Petición** (`SolicitudBarrido`): `alcance_vista`, `horizonte_anios`, `palanca` (`tipo`, `valor`, `unidad`, `aplicacion`, `referencia` opcional; un `alcance` enviado se ignora), `agrupar_por` (`facultad` o `carrera`), `realizaciones` (100 por defecto; entre 20 y 500) y `semilla`, y `grupos` opcional (ver abajo).
+
+**Grupos.** Las facultades (o unidades) distintas del alcance de la vista, por nombre, o sus carreras, por facultad y código; hasta `MAX_GRUPOS_BARRIDO` = 100 (las 61 carreras caben). Un grupo de facultad contiene solo las carreras que están dentro de la vista.
+
+**Lotes.** `grupos` (claves de facultad o códigos de carrera, según `agrupar_por`) ejecuta solo esos grupos, en el orden canónico; una clave desconocida es un error con `campo = "grupos"`. Con la misma semilla y realizaciones, los lotes dan exactamente las filas de la llamada completa, así que el navegador puede llamar al barrido de a pocos grupos, mostrar el avance y cancelar entre lotes. La respuesta trae siempre `grupos_todos` (`grupo`, `nombre`, `facultad`, `n_carreras`, en orden canónico), aun con un subconjunto; `grupos = []` no corre nada (ni la base) y solo entrega esa lista. La base queda en la caché entre lotes.
+
+**Cálculo.**
+
+- La base se proyecta una vez, con la misma semilla y los mismos sorteos de parámetros que `ejecutar` (comparten caché).
+- Por grupo se resuelve **solo esa variable**, aplicada a las carreras del grupo, y se proyecta con los mismos sorteos (números aleatorios comunes). La proyección de cada grupo no se guarda en la caché, para no desplazar a la base.
+- Las diferencias se agregan sobre **toda la vista**, no solo sobre el grupo, de modo que cuentan los traslados hacia otras carreras. Son valores esperados.
+- Con la misma semilla y las mismas realizaciones, las cifras de un grupo son las de una `ejecutar` con la variable en las carreras del grupo y sin otras variables.
+- Las variables contables (arancel, gratuidad, becas) no se admiten: no cambian la matrícula.
+
+**Respuesta** (`ResultadoBarrido`): versiones (`version_datos`, `version_vigente`, `version_motor`), `semilla`, `realizaciones`, `horizonte_anios`, `anios`, `anio_final`, `agrupar_por` y `filas`. Cada fila (`FilaBarrido`):
+
+| Campo | Contenido |
+|---|---|
+| `grupo`, `nombre`, `facultad`, `n_carreras` | Código de la facultad o de la carrera, su nombre, su facultad y cuántas carreras del alcance tiene |
+| `ingresos_base` | Ingresos base del grupo (la última cohorte observada, que el motor repite cada año) |
+| `delta_matricula` | Δ matrícula del último año proyectado |
+| `delta_egresos` | Δ egresos acumulados en el horizonte |
+| `delta_ingreso` | Δ ingreso por arancel del último año; `null` sin datos de ingresos |
+| `por100_matricula`, `por100_egresos`, `por100_ingreso` | Lo mismo por cada 100 ingresos base del grupo; `null` si el grupo no tiene ingresos base |
+| `motivo` | `null`, o por qué no aplica: `sin_tramo_vacantes`, `sin_ingresos_base`, `fuera_de_tope`, `referencia_sin_historia` (en esos casos las cifras son `null`) |
+| `avisos` | Avisos del grupo (`saturada:<cod>`, `vacantes_omitida:<cod>`, `referencia_sin_historia:<cod>`, `fuera_de_lo_observado:<tipo>`) |
+
+Una variable de tasa en un grupo sin ingresos base sí tiene cifras (el grupo conserva matrícula), pero no tiene cifras por cada 100.
+
+**Errores.** Una petición inválida falla antes de calcular, con `ErrorPalanca` (422 en la ruta), con los mismos mensajes que `ejecutar`: valor fuera de rango, unidad, aplicación, `referencia` sin historia en el paquete o en otra variable, alcance inexistente, realizaciones fuera de 20–500, variable contable o más de 100 grupos. `cancelada()` se consulta antes de cada grupo (`EjecucionCancelada`, 499) y `progreso(hechos, total)` se llama después de cada uno, para la barra de avance del navegador.
+
+**Ruta.** `POST /simulador/quantum/barrido` (mismo acceso que `ejecutar`). Se audita una fila por entrega, con una huella de la petición (`identidad.huella_barrido`), y si la auditoría falla no se entrega.
+
+**Costo.** Es lineal en los grupos. Medido con un paquete sintético de 61 carreras, 8 facultades y 14 tramos, con horizonte de 10 años, sin ingresos y en un solo hilo: 0,40 s por grupo con 100 realizaciones (24,6 s por carrera, 3,5 s por facultad) y 0,81 s con 200. Con los hilos por defecto del motor (32 núcleos): 0,12 s por grupo.
+
+**Pages.** El worker de Pyodide recibe un mensaje nuevo que llama a `nucleo.barrido`; no hay cambio de paquete ni de `wh-api`, y no hace falta volver a publicar datos. Basta reconstruir el frontend.
+

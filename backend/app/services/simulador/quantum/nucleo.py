@@ -26,11 +26,13 @@ from app.services.simulador.quantum.finanzas import AjustesFinanzas, Finanzas
 from app.services.simulador.quantum.identidad import huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, semestres_del_horizonte, sortear_tasas
 from app.services.simulador.quantum.palancas import (
-    _EFECTO, _UNIDADES, CONTABLES, RANGOS, Alcance, Escenario, _indices, _tramo, limite_absoluto, metrica_base, resolver)
+    _EFECTO, _UNIDADES, CONTABLES, RANGOS, Alcance, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo, limite_absoluto, metrica_base,
+    resolver, validar)
 from app.services.simulador.quantum.schemas import (
     Banda, BaseQuantum, CatalogoPrograma, FilaCohorte, FilaIngresoUnidad, Flujo, HistoricoPalanca, IngresoPagador, Metricas, OrigenValidado,
     PalancaDescriptor,
-    PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoEjecucion, ResultadoFinanzas, Serie, SerieValidada, Validacion)
+    FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoEjecucion, ResultadoFinanzas, Serie, SerieValidada,
+    SolicitudBarrido, Validacion)
 
 
 SERIES = ("matricula_activa", "ingresos", "traslados_entrantes", "egresos", "titulados", "cambio_programa", "eliminacion", "dejo_ucn")
@@ -259,15 +261,16 @@ def _firma(ajustes: Ajustes) -> str:
     return h.hexdigest()
 
 
-def _proyeccion(paquete: datos.Paquete, version: str, ajustes: Ajustes, esc: Escenario, cancelada: Callable[[], bool]):
-    """Engine run of ``ajustes`` (cached); misses run under the process-wide lock and reuse the seed's parameter draws."""
+def _proyeccion(paquete: datos.Paquete, version: str, ajustes: Ajustes, esc: Escenario, cancelada: Callable[[], bool], *, guardar: bool = True):
+    """Engine run of ``ajustes`` (cached); misses run under the process-wide lock and reuse the seed's parameter draws. ``guardar=False`` (the
+    sweep's one-off group runs) neither reads nor fills the projection cache, so dozens of them do not push the base out of it."""
     semestres, r, semilla = semestres_del_horizonte(esc.horizonte_anios), esc.realizaciones, esc.semilla
     clave = (version, VERSION_MOTOR, semestres, r, semilla, _firma(ajustes))
-    proy = _en_cache(_PROYECCIONES, clave, paquete.motor)
+    proy = _en_cache(_PROYECCIONES, clave, paquete.motor) if guardar else None
     if proy is not None:
         return proy
     with _CANDADO:
-        proy = _en_cache(_PROYECCIONES, clave, paquete.motor)  # computed meanwhile by the run this one waited for
+        proy = _en_cache(_PROYECCIONES, clave, paquete.motor) if guardar else None  # computed meanwhile by the run this one waited for
         if proy is not None:
             return proy
         if cancelada():
@@ -278,7 +281,8 @@ def _proyeccion(paquete: datos.Paquete, version: str, ajustes: Ajustes, esc: Esc
             tasas = sortear_tasas(paquete.motor, r, semilla)
             _TASAS.poner(clave_tasas, ((paquete.motor,), tasas))
         proy = proyectar(paquete.motor, ajustes, semestres, r, semilla, semestral="esperanza", tasas=tasas)
-        _PROYECCIONES.poner(clave, ((paquete.motor,), proy))
+        if guardar:
+            _PROYECCIONES.poner(clave, ((paquete.motor,), proy))
     return proy
 
 
@@ -453,6 +457,126 @@ def _finanzas(esc: Escenario, motor, paquete: datos.Paquete, fin: Finanzas, proy
         por_pagador=por_pagador, unidades=facultades + sorted(carreras, key=lambda c: (c.facultad, c.codigo)), conciliacion=conciliacion,
         peso_montos_ajenos=peso_ajenos)
     return resultado, _de_alcance(avisos_alcance, codigos)
+
+
+# ------------------------------------------------------------------------------------------------------ sweep (D140, part B)
+REALIZACIONES_BARRIDO = (20, 500)
+MAX_GRUPOS_BARRIDO = 100  # the 61 programs of the UCN fit with room to spare
+# Messages of ``palancas.validar`` that mean "this scope cannot take the lever" (a group-level reason in a sweep, not an invalid request).
+_INAPLICABLE = ("Ninguna carrera del alcance", "se suma a cada carrera y debe estar entre")
+
+
+def _grupos_barrido(motor, idx: np.ndarray, agrupar_por: str, nombres: Mapping[str, Any]) -> List[Tuple[str, str, str, List[int]]]:
+    """``(group, name, faculty, program indexes)`` of the programs ``idx``: faculties by name, or programs by faculty and then code."""
+    if agrupar_por == "facultad":
+        return [(f, f, f, [int(i) for i in idx if motor.facultad[i] == f]) for f in sorted({motor.facultad[i] for i in idx})]
+    return [(motor.programas[i], str(nombres.get(motor.programas[i]) or motor.programas[i]), motor.facultad[i], [int(i)])
+            for i in sorted((int(i) for i in idx), key=lambda i: (motor.facultad[i], motor.programas[i]))]
+
+
+def _por_100(valor: Optional[float], ingresos: float) -> Optional[float]:
+    return None if valor is None or ingresos <= 0 else float(valor) * 100.0 / ingresos
+
+
+def barrido(insumos: Insumos, solicitud: SolicitudBarrido, *, cancelada: Callable[[], bool] = _nunca,
+            progreso: Optional[Callable[[int, int], None]] = None) -> ResultadoBarrido:
+    """Where does a lever pay off? Runs the lever of ``solicitud.palanca`` on each group (faculty or program) of the view scope, ALONE on the base
+    (no other lever), and compares it with the base, aggregated over the whole view. Base and groups share the seed and its parameter draws
+    (common random numbers), so the difference is stable with few realizations, and each group's figures are those of a full ``ejecutar`` with the
+    lever scoped to the group's programs. The base projection is computed once (cached like ``ejecutar``'s); group runs are not cached.
+
+    ``ErrorPalanca`` before any work for an invalid request (``ejecutar``'s messages); a group the lever cannot apply to is a row with ``motivo``
+    and no figures. ``cancelada()`` is checked before every group (``EjecucionCancelada``); ``progreso(hechos, total)`` is called after each one.
+    Needs no backtest: ``insumos.bt`` may be ``None``."""
+    usada, paquete, fin = insumos.version_datos, insumos.paquete, insumos.fin
+    motor, plantilla = paquete.motor, solicitud.palanca
+    vacantes, base_ingresos = dict(insumos.vacantes), np.asarray(paquete.ingresos_base, dtype=float)
+    minimo, maximo = REALIZACIONES_BARRIDO
+    if not minimo <= solicitud.realizaciones <= maximo:
+        raise ErrorPalanca("realizaciones", f"El número de realizaciones del barrido debe estar entre {minimo} y {maximo}.")
+    if plantilla.tipo in CONTABLES:
+        raise ErrorPalanca("palancas", f"La variable «{plantilla.tipo}» es una regla contable: no cambia la matrícula y no se puede comparar por grupos.")
+    idx_vista = _indices(solicitud.alcance_vista, motor, "alcance_vista")
+    nombres = {c["cod_programa"]: c.get("nombre") for c in paquete.catalogo}
+    grupos = _grupos_barrido(motor, idx_vista, solicitud.agrupar_por, nombres)
+    if len(grupos) > MAX_GRUPOS_BARRIDO:
+        raise ErrorPalanca("agrupar_por", f"El barrido admite hasta {MAX_GRUPOS_BARRIDO} grupos y este alcance tiene {len(grupos)}: reduzca el alcance de la vista.")
+
+    todos = [GrupoBarrido(grupo=g, nombre=n, facultad=f, n_carreras=len(i)) for g, n, f, i in grupos]
+    if solicitud.grupos is not None:
+        desconocidos = sorted(set(solicitud.grupos) - {g[0] for g in grupos})
+        if desconocidos:
+            raise ErrorPalanca("grupos", f"Los grupos no existen en el alcance de la vista: {', '.join(desconocidos)}.")
+        pedidos = set(solicitud.grupos)
+        grupos = [g for g in grupos if g[0] in pedidos]
+
+    def palanca_de(indices: Sequence[int]) -> Palanca:
+        return Palanca(tipo=plantilla.tipo, valor=plantilla.valor, unidad=plantilla.unidad, aplicacion=plantilla.aplicacion,
+                       referencia=plantilla.referencia, alcance=Alcance(tipo="carreras", valores=[motor.programas[i] for i in indices]))
+
+    esc_base = Escenario(nombre="Barrido", alcance_vista=solicitud.alcance_vista, horizonte_anios=solicitud.horizonte_anios, palancas=[],
+                         semilla=solicitud.semilla, realizaciones=solicitud.realizaciones)
+    try:  # the template as a whole: what is wrong with the request itself (value, unit, timing, reference) fails here, once
+        validar(esc_base.model_copy(update={"palancas": [palanca_de(idx_vista)]}), motor, vacantes, base_ingresos, historia=paquete.historia)
+    except ErrorPalanca as exc:
+        if not any(t in exc.mensaje for t in _INAPLICABLE):
+            raise
+    if not grupos:  # nothing to run (``grupos=[]``): the list of groups only
+        y0 = int(str(motor.corte)[:4])
+        anios = [y0 + a for a in range(solicitud.horizonte_anios + 1)]
+        return ResultadoBarrido(version_datos=usada, version_vigente=True, version_motor=VERSION_MOTOR, semilla=solicitud.semilla,
+                                realizaciones=solicitud.realizaciones, horizonte_anios=solicitud.horizonte_anios, anios=anios, anio_final=anios[-1],
+                                agrupar_por=solicitud.agrupar_por, grupos_todos=todos, filas=[])
+    ajustes_base, _ = resolver(esc_base, motor, vacantes, base_ingresos, historia=paquete.historia)
+    proy_b = _proyeccion(paquete, usada, ajustes_base, esc_base, cancelada)
+    idx = np.unique(np.asarray(idx_vista, dtype=np.int64))
+    agg_b = agregar(proy_b, idx)
+    montos = None
+    if fin is not None:
+        montos = _montos(esc_base, motor, fin)[0][:, idx, :fin.n_ingreso].sum(-1)  # (A, |idx|): annual billed amount per student, base rules
+
+    def ingreso(proy) -> np.ndarray:  # expected revenue by year (the expectation row only)
+        return (proy.matricula_activa[:1][..., idx] * montos[None]).sum(-1)[0]
+
+    ingreso_b = ingreso(proy_b) if montos is not None else None
+    filas: List[FilaBarrido] = []
+    for hechos, (grupo, nombre, facultad, indices) in enumerate(grupos, start=1):
+        if cancelada():
+            raise EjecucionCancelada()
+        entrantes = float(base_ingresos[indices].sum())
+        fila = dict(grupo=grupo, nombre=nombre, facultad=facultad, n_carreras=len(indices), ingresos_base=entrantes)
+        motivo = None
+        if plantilla.tipo == "vacantes" and _con_tramo(np.asarray(indices), motor, vacantes, plantilla.valor).size == 0:
+            motivo = "sin_tramo_vacantes"
+        elif plantilla.tipo in ("vacantes", "matricula_nueva") and entrantes <= 0:
+            motivo = "sin_ingresos_base"
+        elif plantilla.tipo == "matricula_nueva" and plantilla.unidad == "absoluto" and abs(plantilla.valor) > limite_absoluto(np.asarray(indices), base_ingresos)[0] + 1e-9:
+            motivo = "fuera_de_tope"
+        avisos: List[str] = []
+        if motivo is None:
+            esc_g = esc_base.model_copy(update={"palancas": [palanca_de(indices)]})
+            ajustes, avisos = resolver(esc_g, motor, vacantes, base_ingresos, historia=paquete.historia)
+            if {f"referencia_sin_historia:{motor.programas[i]}" for i in indices} <= set(avisos):
+                motivo = "referencia_sin_historia"
+        if motivo is not None:
+            filas.append(FilaBarrido(**fila, motivo=motivo))
+        else:
+            proy = _proyeccion(paquete, usada, ajustes, esc_g, cancelada, guardar=False)
+            agg = agregar(proy, idx)
+            d_mat = float((agg["matricula_activa"][0] - agg_b["matricula_activa"][0])[-1])
+            d_egr = float((agg["egresos"][0] - agg_b["egresos"][0])[1:].sum())
+            d_ing = None if ingreso_b is None else float((ingreso(proy) - ingreso_b)[-1])
+            filas.append(FilaBarrido(**fila, delta_matricula=d_mat, delta_egresos=d_egr, delta_ingreso=d_ing,
+                                     por100_matricula=_por_100(d_mat, entrantes), por100_egresos=_por_100(d_egr, entrantes),
+                                     por100_ingreso=_por_100(d_ing, entrantes), avisos=[a for a in avisos if a != "supuesto_efecto"]))
+        if progreso is not None:
+            progreso(hechos, len(grupos))
+    if cancelada():
+        raise EjecucionCancelada()
+    anios = list(proy_b.anios)
+    return ResultadoBarrido(version_datos=usada, version_vigente=True, version_motor=VERSION_MOTOR, semilla=solicitud.semilla,
+                            realizaciones=solicitud.realizaciones, horizonte_anios=solicitud.horizonte_anios, anios=anios, anio_final=anios[-1],
+                            agrupar_por=solicitud.agrupar_por, grupos_todos=todos, filas=filas)
 
 
 # ------------------------------------------------------------------------------------------------------ exports

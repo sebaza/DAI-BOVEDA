@@ -5,7 +5,7 @@ escritura). Como solo sirve cifras agregadas en tramos de 5 personas, NO exige l
 
   GET  /vacantes     parte 1: qué cambia si una carrera abre o cierra vacantes de admisión (tramos de 5, por año, con su rango)
 
-DAI Quantum (proyección de matrícula por escenarios, prefijo /simulador/quantum): ``base``, ``ejecutar``, ``escenarios`` (listar, crear, leer, editar,
+DAI Quantum (proyección de matrícula por escenarios, prefijo /simulador/quantum): ``base``, ``ejecutar``, ``barrido``, ``escenarios`` (listar, crear, leer, editar,
 duplicar, archivar, ejecutar, exportar) y ``validacion``. Mismo acceso; solo agregados. Cada ejecución se audita y, si la auditoría falla, no se entrega.
 
 Los datos salen del mart ``simulador_vacantes`` que construye Redes (``python -m evaluation.simulador_vacantes``); el backend no corre modelos.
@@ -115,6 +115,15 @@ def quantum_ejecutar(esc: Escenario, request: Request, usuario: AuthUser = Depen
     """Ejecuta un escenario sin guardarlo, sobre la versión de datos vigente. Si el cliente ya cerró la conexión (p. ej. la vista canceló la
     petición al mover otra palanca) no se calcula ni se audita (499)."""
     return servicio.ejecutar(esc, None, usuario, conn, cancelada=lambda: _cliente_se_fue(request))
+
+
+@router.post(f"{Q}/barrido", response_model=qs.ResultadoBarrido)
+def quantum_barrido(solicitud: qs.SolicitudBarrido, request: Request, usuario: AuthUser = Depends(_usuario),
+                    conn: Connection = Depends(get_neural_conn)):
+    """Compara dónde rinde un cambio: aplica la variable a cada facultad o carrera del alcance de la vista, sola sobre la base y con los mismos
+    números aleatorios, y devuelve la diferencia de cada grupo (matrícula del último año, egresos acumulados, ingreso por arancel), también por
+    cada 100 ingresos base. Los grupos donde la variable no aplica vuelven con su motivo y sin cifras. No se guarda; se audita como una ejecución."""
+    return servicio.barrido(solicitud, usuario, conn, cancelada=lambda: _cliente_se_fue(request))
 
 
 @router.get(f"{Q}/escenarios", response_model=list[EscenarioGuardado])

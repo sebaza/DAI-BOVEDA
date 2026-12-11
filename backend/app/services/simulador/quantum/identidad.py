@@ -10,6 +10,7 @@ from pydantic import BaseModel, model_serializer
 
 from app.services.simulador.quantum.motor import VERSION_MOTOR
 from app.services.simulador.quantum.palancas import Escenario
+from app.services.simulador.quantum.schemas import SolicitudBarrido
 
 
 class AnioD131(BaseModel):
@@ -57,4 +58,15 @@ def huella_d131(instantanea: dict | None) -> str:
     """sha256 of the canonical JSON of the D131 steps a run used (``{}`` when it used none)."""
     canon = json.dumps({str(c): [TramoD131.model_validate(t).model_dump() for t in tramos] for c, tramos in (instantanea or {}).items()},
                        sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+def huella_barrido(solicitud: SolicitudBarrido, version_datos: str, version_finanzas: str | None = None) -> str:
+    """sha256 of the canonical JSON of a sweep request + data version + engine version (+ finance version): what the audit of a sweep records. The
+    scope sent in the lever template does not count (the sweep ignores it)."""
+    doc = {"barrido": solicitud.model_dump(mode="json", exclude={"palanca": {"alcance"}}), "version_datos": version_datos,
+           "version_motor": VERSION_MOTOR}
+    if version_finanzas:
+        doc["version_finanzas"] = version_finanzas
+    canon = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
