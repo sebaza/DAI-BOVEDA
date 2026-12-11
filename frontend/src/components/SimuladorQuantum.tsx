@@ -222,7 +222,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const agregarProbado = (tipo: TipoPalanca, destino: AlcanceEscenario, parte: Partial<ParteAjuste>) => {
     editado();
     setEstados((es) => agregarAjusteConValor(es, tipo, destino, parte));
-    avisar(textoCambioAjuste("agregado", tipo, { valor: parte.valor ?? "0", unidad: parte.unidad ?? "pp", referencia: parte.referencia }, destino, ctxAjustes));
+    avisar(textoCambioAjuste("agregado", tipo, { valor: parte.valor ?? "0", unidad: parte.unidad ?? "pp", referencia: parte.referencia, afecta: parte.afecta }, destino, ctxAjustes));
   };
   const quitarPalanca = (tipo: TipoPalanca, id: string) => {
     editado();
@@ -233,7 +233,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const quitarFicha = (f: Ficha) => {
     if (f.id !== ID_PRINCIPAL) return quitarPalanca(f.tipo, f.id);
     const a = ajusteActual(f.tipo, f.id);
-    cambiarPalanca(f.tipo, ID_PRINCIPAL, { valor: "0", referencia: null });
+    cambiarPalanca(f.tipo, ID_PRINCIPAL, { valor: "0", referencia: null, afecta: "ambas" });
     if (a) avisar(textoCambioAjuste("quitado", f.tipo, a, null, ctxAjustes));
   };
   const abrirFicha = (f: Ficha) => { setRielAbierto(true); setEnfocar(`ajuste-${f.tipo}-${f.id}`); };
@@ -385,7 +385,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
           ) : falloBaseActual ? <ErrorCarga mensaje={falloBaseActual.mensaje} status={falloBaseActual.status} onReintentar={() => setReintentoBase((n) => n + 1)} />
           : resultado && baseVigente ? (
             <div className="min-w-0 space-y-4">
-              <QuantumResumen r={resultado} cargando={cargando} />
+              <QuantumResumen r={resultado} cargando={cargando} titulados={todosLosAjustes(estados).some((e) => e.tipo === "titulacion" && estaActiva(e))} />
               {radiografia ? (
                 <section aria-label={TX.tablero.principales} className="grid items-stretch gap-4 xl:grid-cols-2">
                   <div className={`min-w-0 ${radiografia.ingresos ? "" : "xl:col-span-2"}`}>

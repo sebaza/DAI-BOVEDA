@@ -15,7 +15,7 @@ const TXA = TXP.ajustes;
 /** Máximo de palancas que acepta el motor en un escenario (`MAX_PALANCAS`). */
 export const MAX_AJUSTES = 50;
 /** Variables de tasa: dos ajustes sobre la misma carrera multiplican sus factores. */
-const VARIABLES_DE_TASA: readonly TipoPalanca[] = ["retencion_primer_anio", "salida_posterior", "egreso_oportuno"];
+const VARIABLES_DE_TASA: readonly TipoPalanca[] = ["retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"];
 
 /** Lo que las reglas necesitan saber del escenario: el catálogo, el alcance de la vista y los años proyectados. */
 export interface ContextoAjustes { catalogo: readonly CatalogoPrograma[]; vista: Alcance; anios: readonly number[] }
@@ -55,7 +55,9 @@ export function agregarAjusteConValor(estados: EstadoPalanca[], tipo: TipoPalanc
 export type ParcheAjuste = Partial<ParteAjuste> & { destino?: Alcance };
 
 /** Cambia un ajuste: el principal (`ID_PRINCIPAL`) o uno adicional. Al cambiar el destino de vacantes su valor vuelve a 0, porque los tramos son los del destino. */
-export function cambiarAjuste(estados: EstadoPalanca[], tipo: TipoPalanca, id: string, parche: ParcheAjuste): EstadoPalanca[] {
+export function cambiarAjuste(estados: EstadoPalanca[], tipo: TipoPalanca, id: string, parche0: ParcheAjuste): EstadoPalanca[] {
+  // La referencia histórica guarda las dos salidas juntas: elegir una sola salida la deja en «Manual» (D141).
+  const parche: ParcheAjuste = parche0.afecta !== undefined && parche0.afecta !== "ambas" && parche0.referencia === undefined ? { ...parche0, referencia: null } : parche0;
   return estados.map((e) => {
     if (e.tipo !== tipo) return e;
     if (id === ID_PRINCIPAL) { const { destino: _destino, ...resto } = parche; return { ...e, ...resto }; }
@@ -156,7 +158,7 @@ export function reubicarAjustes(estados: EstadoPalanca[], catalogo: readonly Cat
     if (estaActiva(e)) {
       const { tipo: _t, extras: _x, ...parte } = e;
       const id = siguienteIdAjuste(trabajo);
-      e = { ...e, valor: "0", referencia: null, modo: "inmediata", desde: null, hasta: null, extras: [...(e.extras ?? []), { ...parte, id, destino: destinoViejo }] };
+      e = { ...e, valor: "0", referencia: null, afecta: "ambas", modo: "inmediata", desde: null, hasta: null, extras: [...(e.extras ?? []), { ...parte, id, destino: destinoViejo }] };
       trabajo = trabajo.map((t) => (t.tipo === e.tipo ? e : t));
       movidos += 1;
     }
@@ -220,13 +222,14 @@ function carrerasConVarios(activos: readonly AjusteDeLista[], ctx: ContextoAjust
   return [...veces.values()].filter((n) => n > 1).length;
 }
 
-/** «2 carreras reciben dos ajustes de Retención de primer año: los factores se multiplican.»; `null` si no hay superposición o la variable no es de tasa. */
+/** «2 carreras reciben dos ajustes de Retención de primer año: los factores se multiplican.» (en Titulación, «los puntos se suman»); `null` si no hay superposición o la variable no es de tasa. */
 export function avisoSuperposicion(estados: readonly EstadoPalanca[], tipo: TipoPalanca, ctx: ContextoAjustes): string | null {
   if (!VARIABLES_DE_TASA.includes(tipo)) return null;
   const e = estados.find((x) => x.tipo === tipo);
   if (!e) return null;
   const n = carrerasConVarios(ajustesDe(e).filter(estaActiva), ctx);
   if (n === 0) return null;
+  if (tipo === "titulacion") return (n === 1 ? TXA.superposicionSumaUna : TXA.superposicionSuma).replace("{n}", String(n)).replace("{variable}", TXP.nombres[tipo]);
   return (n === 1 ? TXA.superposicionUna : TXA.superposicion).replace("{n}", String(n)).replace("{variable}", TXP.nombres[tipo]);
 }
 

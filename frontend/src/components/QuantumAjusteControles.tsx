@@ -5,9 +5,9 @@
 // las flechas y el teclado numérico funcionan sin código aparte. Presentacional.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-import { formatoCifra, type PalancaDescriptor, type ReferenciaHistorica, type TipoPalanca, type UnidadPalanca } from "../lib/quantum";
+import { AFECTA_A, formatoCifra, type AfectaA, type PalancaDescriptor, type ReferenciaHistorica, type TipoPalanca, type UnidadPalanca } from "../lib/quantum";
 import {
-  admiteReferencia, ajustarAnio, alcanceDeLaPalanca, bandaObservada, configDeslizador, estaActiva, indiceTramo, limitesValor, opcionesReferencia, textoLectura,
+  admiteAfecta, admiteReferencia, ajustarAnio, alcanceDeLaPalanca, bandaObservada, configDeslizador, estaActiva, indiceTramo, limitesValor, opcionesReferencia, parteEliminacionTexto, textoLectura,
   textoReferenciaActiva, tramosVacantes, valorDeTramo, valorDeslizador, valorNumerico, type ParteAjuste,
 } from "../lib/quantumPalancas";
 import { lineaResumen } from "../lib/quantumAjustesVista";
@@ -62,21 +62,28 @@ export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal
   const dv = dAlcance ?? dRespaldo ?? d;
   const historico = dv.historico ?? null;
   const conSelector = admiteReferencia(dv) || referencia !== null;
+  // D141: Retención y Salida posterior pueden actuar sobre una sola salida; entonces no hay referencia histórica ni franja observada (la historia guarda las dos juntas).
+  const conAfecta = admiteAfecta(tipo);
+  const afecta: AfectaA = conAfecta ? (e.afecta ?? "ambas") : "ambas";
+  const unaSalida = afecta !== "ambas";
+  const parteEliminacion = unaSalida ? parteEliminacionTexto(dv) : null;
+  // Titulación: sin titulados medibles en el alcance el servidor rechaza la variable; con un valor ya puesto, se puede dejar en 0.
+  const noMedible = tipo === "titulacion" && dv.medible === false;
   const limites = e.unidad === "absoluto" ? (dAlcance ? limitesValor(dAlcance, e.unidad) : null) : limitesValor(d, e.unidad);
   const alcance = dAlcance ? alcanceDeLaPalanca(dAlcance, grupal) : null;
   // Vacantes y matrícula nueva no se combinan en las mismas carreras (`bloqueoIngreso`): con la otra activa sobre ellas, este ajuste queda inactivo y lo dice.
   const bloqueada = bloqueo !== null;
-  const desactivado = deshabilitado || sinVacantes || bloqueada || (esVacantes && cargando);
+  const desactivado = deshabilitado || sinVacantes || bloqueada || noMedible || (esVacantes && cargando);
   // Con una referencia elegida, el valor lo fija la historia: el campo y el deslizador quedan inactivos.
   const sinEditar = desactivado || referencia !== null;
-  const linea = lineaResumen({ d, dv, valor: numero, unidad: e.unidad, referencia, limites: esVacantes ? null : limites, nombreAlcance });
-  const descrito = [error ? `${id}-error` : "", alcance ? `${id}-alc` : "", sinVacantes ? `${id}-nodisp` : "", bloqueada ? `${id}-bloq` : "", linea.texto ? `${id}-res` : "",
+  const linea = lineaResumen({ d, dv, valor: numero, unidad: e.unidad, referencia, limites: esVacantes ? null : limites, nombreAlcance, afecta });
+  const descrito = [error ? `${id}-error` : "", alcance ? `${id}-alc` : "", sinVacantes ? `${id}-nodisp` : "", bloqueada ? `${id}-bloq` : "", linea.texto ? `${id}-res` : "", noMedible ? `${id}-nomed` : "",
     conSelector ? `${id}-refayuda` : ""].filter(Boolean).join(" ") || undefined;
   // Deslizador: el mismo rango y paso que el campo numérico; en vacantes recorre el índice de sus tramos.
   const tramos = esVacantes && pasos ? tramosVacantes(pasos) : null;
   const cfg = esVacantes ? null : configDeslizador(limites, e.unidad);
   const lectura = referencia ? textoReferenciaActiva(tipo, referencia) : esVacantes ? (numero === 0 ? TX.sinCambio : textoPaso(numero)) : textoLectura(numero, e.unidad);
-  const banda = bandaObservada(historico, cfg);
+  const banda = unaSalida ? null : bandaObservada(historico, cfg);
   const rangoDeslizador = tramos
     ? { min: 0, max: tramos.length - 1, paso: 1, valor: indiceTramo(e.valor, tramos), cero: tramos.indexOf(0) / Math.max(1, tramos.length - 1) }
     : cfg ? { min: cfg.min, max: cfg.max, paso: cfg.paso, valor: valorDeslizador(e.valor, cfg), cero: cfg.cero } : null;
@@ -128,18 +135,31 @@ export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal
             <span aria-hidden="true" className="pointer-events-none absolute top-1 h-4 w-px bg-[var(--portal-muted)] opacity-70" style={{ left: `calc(${rangoDeslizador.cero * 100}% + ${8 - 16 * rangoDeslizador.cero}px)` }} />
           </div>
         ) : <div className="min-w-0 flex-1" />}
-        <button type="button" disabled={desactivado || !activa} tabIndex={activa ? 0 : -1} aria-hidden={activa ? undefined : true} aria-label={dejarEnCero} title={dejarEnCero}
+        <button type="button" disabled={(desactivado && !noMedible) || deshabilitado || !activa} tabIndex={activa ? 0 : -1} aria-hidden={activa ? undefined : true} aria-label={dejarEnCero} title={dejarEnCero}
           className={`${BOTON} !h-8 !w-8 shrink-0 !px-0 ${activa ? "" : "invisible"}`} onClick={() => onCambio({ valor: "0", referencia: null })}>0</button>
       </div>
       {linea.texto ? (
         <p id={`${id}-res`} aria-live="polite" title={linea.detalle} className="text-sm tabular-nums text-[var(--portal-muted)]">
-          <span aria-hidden="true">{linea.texto}</span><span className="sr-only">{linea.detalle || linea.texto}</span>
+          <span aria-hidden="true">{linea.texto}{tipo === "titulacion" ? <> <span className="cursor-help">{TX.linea.ayudaIcono}</span></> : null}</span><span className="sr-only">{linea.detalle || linea.texto}</span>
         </p>
       ) : null}
+      {conAfecta ? (
+        <div className="flex items-center gap-1.5">
+          <label htmlFor={`${id}-af`} className="shrink-0 text-xs font-medium text-slate-400">{TX.afecta.etiqueta}</label>
+          <select id={`${id}-af`} className={`${SELECT} min-w-0 flex-1`} disabled={desactivado} value={afecta} aria-describedby={`${id}-afayuda`}
+            onChange={(ev) => onCambio({ afecta: ev.target.value as AfectaA })}>
+            {AFECTA_A.map((a) => <option key={a} value={a}>{TX.afecta.opciones[a]}</option>)}
+          </select>
+          <span aria-hidden="true" title={TX.afecta.ayuda[tipo as "retencion_primer_anio" | "salida_posterior"]} className="cursor-help text-sm text-[var(--portal-muted)]">{TX.linea.ayudaIcono}</span>
+          <span id={`${id}-afayuda`} className="sr-only">{TX.afecta.ayuda[tipo as "retencion_primer_anio" | "salida_posterior"]}</span>
+        </div>
+      ) : null}
+      {parteEliminacion ? <p className="text-sm tabular-nums text-[var(--portal-muted)]">{parteEliminacion}</p> : null}
+      {noMedible ? <p id={`${id}-nomed`} className="text-sm text-[var(--portal-muted)]">{TX.titulacion.noMedible}</p> : null}
       {conSelector ? (
         <div className="flex items-center gap-1.5">
             <label htmlFor={`${id}-r`} className="shrink-0 text-xs font-medium text-slate-400">{TX.referencia.etiqueta}</label>
-            <select id={`${id}-r`} className={`${SELECT} min-w-0 flex-1`} disabled={desactivado} value={referencia ?? ""} aria-describedby={`${id}-refayuda`}
+            <select id={`${id}-r`} className={`${SELECT} min-w-0 flex-1`} disabled={desactivado || unaSalida} value={referencia ?? ""} aria-describedby={`${id}-refayuda`}
               onChange={(ev) => onCambio({ referencia: (ev.target.value || null) as ReferenciaHistorica | null, valor: "0" })}>
               {opcionesReferencia().map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
             </select>

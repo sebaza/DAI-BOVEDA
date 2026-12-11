@@ -31,6 +31,17 @@ describe("tarjetas KPI", () => {
     assert.equal(t[1].escenario, "221");
     assert.equal(t[1].diferencia, "+11 (+5,2 %)");
   });
+  it("adds accumulated titles after egresses only when asked and measurable", () => {
+    const conTit = (s: Serie, xs: number[]): Serie => ({ ...s, titulados: xs.map(banda) });
+    const rt = { ...r(null), base: conTit(r(null).base, [5, 80, 90]), escenario: conTit(r(null).escenario, [5, 85, 99]) };
+    assert.deepEqual(tarjetasKpi(rt).map((x) => x.id), ["matricula", "egresos"]);
+    const t = tarjetasKpi(rt, { titulados: true });
+    assert.deepEqual(t.map((x) => x.id), ["matricula", "egresos", "titulados"]);
+    assert.equal(t[2].etiqueta, "Titulados acumulados 2027–2028");
+    assert.equal(t[2].base, "170");
+    assert.equal(t[2].escenario, "184");
+    assert.deepEqual(tarjetasKpi(r(null), { titulados: true }).map((x) => x.id), ["matricula", "egresos"]);   // not measurable: no tile
+  });
   it("adds the two finance tiles in M$ only when there is a finance block", () => {
     const t = tarjetasKpi(r(fin()));
     assert.deepEqual(t.map((x) => x.id), ["matricula", "egresos", "ingreso", "noPercibido"]);
@@ -139,7 +150,7 @@ describe("grupos de palancas", () => {
     const todas = GRUPOS_PALANCAS.flatMap((g) => g.tipos);
     assert.deepEqual([...todas].sort(), [...ORDEN_PALANCAS].sort());
     assert.deepEqual(GRUPOS_PALANCAS.map((g) => g.id), ["matricula", "tasas", "finanzas"]);
-    assert.deepEqual(GRUPOS_PALANCAS[1].tipos, ["retencion_primer_anio", "salida_posterior", "egreso_oportuno"]);
+    assert.deepEqual(GRUPOS_PALANCAS[1].tipos, ["retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"]);
   });
 });
 

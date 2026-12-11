@@ -1,10 +1,15 @@
 // Lógica pura de las palancas de DAI Quantum: estado del formulario <-> Escenario del backend, alcance y errores 422. Sin React ni DOM.
-import type { Alcance, Aplicacion, CatalogoPrograma, Escenario, HistoricoPalanca, PalancaDescriptor, ReferenciaHistorica, TipoAlcance, TipoPalanca, UnidadPalanca } from "./quantum";
+import type { AfectaA, Alcance, Aplicacion, CatalogoPrograma, Escenario, HistoricoPalanca, PalancaDescriptor, ReferenciaHistorica, TipoAlcance, TipoPalanca, UnidadPalanca } from "./quantum";
 import { REFERENCIAS_HISTORICAS, escenarioBase, formatoCifra, formatoDiferencia, formatoPorcentaje } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
-export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "arancel", "cobertura_gratuidad", "becas_propias"];
+export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion", "arancel", "cobertura_gratuidad", "becas_propias"];
 export const NOMBRE_SIN_TITULO = "Escenario";
+/** Las dos variables de salida que pueden actuar sobre una sola salida (D141). */
+export const VARIABLES_CON_AFECTA: readonly TipoPalanca[] = ["retencion_primer_anio", "salida_posterior"];
+export const admiteAfecta = (tipo: TipoPalanca): boolean => VARIABLES_CON_AFECTA.includes(tipo);
+/** Lo que se envía de «Afecta a»: nada con «Ambas» o en una variable que no lo admite, así la huella de un escenario anterior no cambia. */
+export const afectaEnviada = (tipo: TipoPalanca, afecta: AfectaA | undefined): { afecta: AfectaA } | Record<string, never> => (admiteAfecta(tipo) && afecta && afecta !== "ambas" ? { afecta } : {});
 const MAX_NOMBRE = 120;
 
 /** Lo que la persona edita de un ajuste: su valor, unidad y momento de aplicación. `valor` es el texto del campo: vacío o 0 deja el ajuste fuera del escenario. */
@@ -16,6 +21,8 @@ export interface ParteAjuste {
   hasta: number | null;
   /** Valor histórico en lugar del manual (D139): con él, `valor` no cuenta y se envía 0. */
   referencia?: ReferenciaHistorica | null;
+  /** D141: qué salida mueve (solo retención de primer año y salida posterior); sin valor o «ambas», las dos. */
+  afecta?: AfectaA;
 }
 
 /** Un ajuste adicional de una variable, con su propio destino (facultades o unidades, o carreras) dentro del alcance de la vista. */
@@ -163,7 +170,7 @@ export function construirEscenario(p: ParamsEscenario): Escenario {
         const destino = e.destino ? (p.catalogo ? destinoEfectivo(e.destino, p.catalogo, p.alcance) : e.destino) : p.alcance;
         return {
           tipo: e.tipo, alcance: { tipo: destino.tipo, valores: [...destino.valores] }, valor: e.referencia ? 0 : valorNumerico(e.valor), unidad: e.unidad,
-          aplicacion: aplicacionDe(e, p.aniosProyectados), ...(e.referencia ? { referencia: e.referencia } : {}),
+          aplicacion: aplicacionDe(e, p.aniosProyectados), ...(e.referencia ? { referencia: e.referencia } : {}), ...afectaEnviada(e.tipo, e.afecta),
         };
       }),
   };
@@ -177,7 +184,7 @@ const normalizado = (esc: Escenario, conNombre: boolean) => JSON.stringify({
   realizaciones: esc.realizaciones,
   // El orden de las palancas no cambia el cálculo (los factores se multiplican y las sumas conmutan): una huella estable al recargar un escenario.
   palancas: esc.palancas.map((p) => JSON.stringify({
-    tipo: p.tipo, alcance: { tipo: p.alcance.tipo, valores: [...p.alcance.valores].sort() }, valor: p.valor, unidad: p.unidad, referencia: p.referencia ?? null,
+    tipo: p.tipo, alcance: { tipo: p.alcance.tipo, valores: [...p.alcance.valores].sort() }, valor: p.valor, unidad: p.unidad, referencia: p.referencia ?? null, ...afectaEnviada(p.tipo, p.afecta),
     aplicacion: { modo: p.aplicacion.modo, desde: p.aplicacion.desde ?? null, hasta: p.aplicacion.hasta ?? null },
   })).sort(),
 });
@@ -198,7 +205,7 @@ export function desdeEscenario(esc: Escenario, descriptores: readonly PalancaDes
   for (const p of esc.palancas) {
     const i = estados.findIndex((e) => e.tipo === p.tipo);
     if (i < 0) { exacto = false; continue; }
-    const parte: ParteAjuste = { valor: String(p.valor), unidad: p.unidad, modo: p.aplicacion.modo, desde: p.aplicacion.desde ?? null, hasta: p.aplicacion.hasta ?? null, referencia: p.referencia ?? null };
+    const parte: ParteAjuste = { valor: String(p.valor), unidad: p.unidad, modo: p.aplicacion.modo, desde: p.aplicacion.desde ?? null, hasta: p.aplicacion.hasta ?? null, referencia: p.referencia ?? null, afecta: p.afecta ?? "ambas" };
     if (!principales.has(p.tipo) && mismoAlcance(p.alcance)) {
       principales.add(p.tipo);
       estados[i] = { ...estados[i], ...parte };
@@ -272,6 +279,10 @@ export function opcionesReferencia(): { valor: "" | ReferenciaHistorica; texto: 
 /** «Retención de primer año: mejor año de cada carrera». */
 export const textoReferenciaActiva = (tipo: TipoPalanca, referencia: ReferenciaHistorica): string =>
   TXP.referencia.activa.replace("{nombre}", TXP.nombres[tipo]).replace("{referencia}", TXP.referencia.enLinea[referencia]);
+
+/** Texto de la parte de las salidas que es eliminación académica («Eliminación académica: 40 % de las salidas»); `null` si el descriptor no la trae. */
+export const parteEliminacionTexto = (d: PalancaDescriptor): string | null =>
+  d.parte_eliminacion == null ? null : TXP.afecta.parteEliminacion.replace("{x}", formatoCifra(d.parte_eliminacion * 100));
 
 /** Retención y egreso suman puntos a la tasa; la salida posterior multiplica la tasa de salida por semestre. */
 const esSalida = (d: PalancaDescriptor): boolean => d.tipo === "salida_posterior";

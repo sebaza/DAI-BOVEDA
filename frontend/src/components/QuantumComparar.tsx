@@ -4,15 +4,15 @@
 // resultados. Contenedor: guarda el formulario y corre el barrido por lotes (lib/quantumBarrido.ts); la tabla solo dibuja.
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { Alcance, CatalogoPrograma, FilaBarrido, PalancaDescriptor, ReferenciaHistorica, ResultadoBarrido, TipoPalanca, UnidadPalanca } from "../lib/quantum";
+import { AFECTA_A, type AfectaA, type Alcance, type CatalogoPrograma, FilaBarrido, PalancaDescriptor, ReferenciaHistorica, ResultadoBarrido, TipoPalanca, UnidadPalanca } from "../lib/quantum";
 import { esCancelacion } from "../lib/neural";
 import { USA_MOTOR_NAVEGADOR, quantumApi } from "../lib/quantumApi";
 import { ErrorValidacion } from "../lib/quantumErrores";
 import type { ContextoAjustes } from "../lib/quantumAjustes";
 import {
-  GRUPOS_POR_LOTE_NAVEGADOR, PRECISIONES, VARIABLES_COMPARABLES, correrBarrido, destinoDeFila, razonNoAgregar, textoProgreso, type Precision,
+  GRUPOS_POR_LOTE_NAVEGADOR, PRECISIONES, VARIABLES_COMPARABLES, construirPlantilla, correrBarrido, destinoDeFila, razonNoAgregar, textoProgreso, type Precision,
 } from "../lib/quantumBarrido";
-import { admiteReferencia, opcionesReferencia, pasosDelAlcance, tramosVacantes, unidadInicial, valorNumerico, type EstadoPalanca, type ParteAjuste } from "../lib/quantumPalancas";
+import { admiteAfecta, admiteReferencia, opcionesReferencia, pasosDelAlcance, tramosVacantes, unidadInicial, valorNumerico, type EstadoPalanca, type ParteAjuste } from "../lib/quantumPalancas";
 import { falloDe } from "../lib/quantumEjecucion";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { BOTON, CARD, INPUT, SELECT } from "./NeuralUI";
@@ -36,7 +36,7 @@ export interface PropsComparar {
   onAgregar: (tipo: TipoPalanca, destino: Alcance, parte: Partial<ParteAjuste>) => void;
 }
 
-interface Corrida { resultado: ResultadoBarrido; tipo: TipoPalanca; agrupar: "facultad" | "carrera"; parte: Partial<ParteAjuste> }
+interface Corrida { n: number; resultado: ResultadoBarrido; tipo: TipoPalanca; agrupar: "facultad" | "carrera"; parte: Partial<ParteAjuste> }
 
 export function QuantumComparar(p: PropsComparar) {
   const opciones = VARIABLES_COMPARABLES.filter((t) => p.descriptores.some((d) => d.tipo === t));
@@ -46,6 +46,7 @@ export function QuantumComparar(p: PropsComparar) {
   const [valor, setValor] = useState("0");
   const [unidad, setUnidad] = useState<UnidadPalanca>((d ? unidadInicial(d, true) : "pp"));
   const [referencia, setReferencia] = useState<ReferenciaHistorica | "">("");
+  const [afecta, setAfecta] = useState<AfectaA>("ambas");
   const [agrupar, setAgrupar] = useState<"facultad" | "carrera">("facultad");
   const [precision, setPrecision] = useState<Precision>("normal");
   const [corriendo, setCorriendo] = useState(false);
@@ -58,13 +59,17 @@ export function QuantumComparar(p: PropsComparar) {
   const esVacantes = tipo === "vacantes";
   const pasos = esVacantes ? pasosDelAlcance(dVista?.pasos_alcance) : null;
   const tramos = pasos ? tramosVacantes(pasos) : null;
+  const conAfecta = admiteAfecta(tipo);
+  const unaSalida = conAfecta && afecta !== "ambas";
   const conReferencia = !!dVista && admiteReferencia(dVista);
-  const hayValor = referencia !== "" || valorNumerico(valor) !== 0;
+  // Titulación sin titulados medibles en el alcance: el servidor la rechaza.
+  const noMedible = tipo === "titulacion" && dVista?.medible === false;
+  const hayValor = (referencia !== "" || valorNumerico(valor) !== 0) && !noMedible;
   const cambiarVariable = (t: TipoPalanca) => {
     const nd = p.descriptores.find((x) => x.tipo === t);
-    setTipo(t); setValor("0"); setReferencia(""); setUnidad(nd ? unidadInicial(nd, true) : "pp");
+    setTipo(t); setValor("0"); setReferencia(""); setAfecta("ambas"); setUnidad(nd ? unidadInicial(nd, true) : "pp");
   };
-  const parteProbada = (): Partial<ParteAjuste> => ({ valor: referencia ? "0" : String(valorNumerico(valor)), unidad, modo: "inmediata", desde: null, hasta: null, referencia: referencia || null });
+  const parteProbada = (): Partial<ParteAjuste> => ({ valor: referencia ? "0" : String(valorNumerico(valor)), unidad, modo: "inmediata", desde: null, hasta: null, referencia: referencia || null, ...(unaSalida ? { afecta } : {}) });
 
   const comparar = async () => {
     const parte = parteProbada();
@@ -76,13 +81,13 @@ export function QuantumComparar(p: PropsComparar) {
         pedir: (s, signal) => quantumApi.barrido(s, signal),
         base: {
           alcance_vista: p.alcance, horizonte_anios: p.horizonte as 1, agrupar_por: agrupar, realizaciones: PRECISIONES[precision], semilla: p.semilla,
-          palanca: { tipo, valor: referencia ? 0 : valorNumerico(valor), unidad, aplicacion: { modo: "inmediata", desde: null, hasta: null }, ...(referencia ? { referencia } : {}) },
+          palanca: construirPlantilla({ tipo, valor: valorNumerico(valor), unidad, referencia, afecta }),
         },
         tamanoLote: USA_MOTOR_NAVEGADOR ? GRUPOS_POR_LOTE_NAVEGADOR : null,
         signal: c.signal,
         alProgreso: (hechos, total) => setProgreso({ hechos, total }),
       });
-      setCorrida({ resultado, tipo, agrupar, parte });
+      setCorrida((antes) => ({ n: (antes?.n ?? 0) + 1, resultado, tipo, agrupar, parte }));
     } catch (e) {
       if (esCancelacion(e) || c.signal.aborted) setMensaje({ error: false, texto: TX.cancelada });
       else setMensaje({ error: true, texto: e instanceof ErrorValidacion ? e.message : falloDe(e).mensaje });
@@ -119,9 +124,18 @@ export function QuantumComparar(p: PropsComparar) {
               </select>
             </Campo>
           ) : null}
+          {conAfecta ? (
+            <Campo id="cmp-afecta" etiqueta={TXP.afecta.etiqueta}>
+              <select id="cmp-afecta" className={SELECT} value={afecta} disabled={corriendo} aria-describedby="cmp-afecta-ayuda"
+                onChange={(ev) => { const a = ev.target.value as AfectaA; setAfecta(a); if (a !== "ambas") setReferencia(""); }}>
+                {AFECTA_A.map((a) => <option key={a} value={a}>{TXP.afecta.opciones[a]}</option>)}
+              </select>
+              <span id="cmp-afecta-ayuda" className="sr-only">{TXP.afecta.ayuda[tipo as "retencion_primer_anio" | "salida_posterior"]}</span>
+            </Campo>
+          ) : null}
           {conReferencia ? (
             <Campo id="cmp-ref" etiqueta={TX.referencia}>
-              <select id="cmp-ref" className={SELECT} value={referencia} disabled={corriendo} onChange={(ev) => setReferencia(ev.target.value as ReferenciaHistorica | "")}>
+              <select id="cmp-ref" className={SELECT} value={referencia} disabled={corriendo || unaSalida} onChange={(ev) => setReferencia(ev.target.value as ReferenciaHistorica | "")}>
                 {opcionesReferencia().map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
               </select>
             </Campo>
@@ -141,12 +155,13 @@ export function QuantumComparar(p: PropsComparar) {
             : <button type="button" className={BOTON} disabled={!hayValor} onClick={() => void comparar()}>{TX.comparar}</button>}
         </div>
         <p className="text-sm text-[var(--portal-muted)]">{TX.nota}</p>
+        {noMedible ? <p role="status" className="text-sm text-[var(--portal-muted)]">{TXP.titulacion.noMedible}</p> : null}
         <p role="status" aria-live="polite" className="min-h-5 text-sm text-[var(--portal-fg)]">
           {corriendo ? (progreso && progreso.total > 0 ? textoProgreso(progreso.hechos, progreso.total) : TX.preparando) : null}
         </p>
         {mensaje ? <p role={mensaje.error ? "alert" : "status"} className={`text-sm font-medium ${mensaje.error ? "text-ucn-tierra-clara" : "text-[var(--portal-muted)]"}`}>{mensaje.texto}</p> : null}
         {corrida ? (
-          <QuantumCompararTabla resultado={corrida.resultado} variable={nombreProbado} agrupar={corrida.agrupar} deshabilitado={p.deshabilitado}
+          <QuantumCompararTabla key={corrida.n} resultado={corrida.resultado} variable={nombreProbado} agrupar={corrida.agrupar} deshabilitado={p.deshabilitado}
             razonNoAgregar={(f: FilaBarrido) => razonNoAgregar(p.estados, corrida.tipo, destinoDeFila(f, corrida.agrupar), ctx)}
             onAgregar={(f) => p.onAgregar(corrida.tipo, destinoDeFila(f, corrida.agrupar), corrida.parte)} />
         ) : null}

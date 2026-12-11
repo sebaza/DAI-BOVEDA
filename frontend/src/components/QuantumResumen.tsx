@@ -13,8 +13,8 @@ import { Metrica } from "./NeuralUI";
 
 const TX = QUANTUM_TEXTOS.tablero.resumen;
 
-export function QuantumResumen({ r, cargando }: { r: ResultadoEjecucion; cargando: boolean }) {
-  const tarjetas = useMemo(() => tarjetasKpi(r), [r]);
+export function QuantumResumen({ r, cargando, titulados = false }: { r: ResultadoEjecucion; cargando: boolean; titulados?: boolean }) {
+  const tarjetas = useMemo(() => tarjetasKpi(r, { titulados }), [r, titulados]);
   // Destello del fondo solo cuando llega un resultado nuevo (no en cada cambio de `cargando`); el texto no se anima.
   const m = useMovimiento<HTMLDivElement>();
   const anterior = useRef(r);
@@ -31,7 +31,7 @@ export function QuantumResumen({ r, cargando }: { r: ResultadoEjecucion; cargand
           {QUANTUM_TEXTOS.pagina.calculando}
         </span>
       ) : null}
-      <div ref={m.raiz} className={`grid grid-cols-2 gap-2 xl:grid-cols-4 ${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`}>
+      <div ref={m.raiz} className={`grid grid-cols-2 gap-2 ${tarjetas.length > 4 ? "xl:grid-cols-5" : "xl:grid-cols-4"} ${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`}>
         {tarjetas.map((t) => <Metrica key={t.id} etiqueta={t.etiqueta} valor={`${t.base} ${QUANTUM_TEXTOS.radiografia.flecha} ${t.escenario}`} detalle={t.diferencia} />)}
       </div>
     </section>

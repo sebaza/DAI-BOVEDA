@@ -1,14 +1,14 @@
 // Lógica pura de «Comparar dónde rinde» (D140 B): la fila de resultados, el corredor por lotes, el orden de la tabla y cómo pasa una fila al escenario. Sin React ni DOM.
-import type { Alcance, AgruparPor, FilaBarrido, ResultadoBarrido, SolicitudBarrido, TipoPalanca } from "./quantum";
+import type { AfectaA, Alcance, AgruparPor, FilaBarrido, PlantillaBarrido, ReferenciaHistorica, ResultadoBarrido, SolicitudBarrido, TipoPalanca, UnidadPalanca } from "./quantum";
 import { formatoDiferencia } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 import { MAX_AJUSTES, agregarAjuste, bloqueoIngreso, puedeAgregarAjuste, textoBloqueo, type ContextoAjustes } from "./quantumAjustes";
-import type { EstadoPalanca } from "./quantumPalancas";
+import { afectaEnviada, type EstadoPalanca } from "./quantumPalancas";
 
 const TX = QUANTUM_TEXTOS.comparar;
 
 /** Las variables que cambian la matrícula; las contables (arancel, gratuidad, becas) el motor las rechaza en un barrido. */
-export const VARIABLES_COMPARABLES: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"];
+export const VARIABLES_COMPARABLES: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"];
 /** Grupos por lote con el motor en el navegador: cada lote deja respirar al worker y permite cancelar entre uno y otro. */
 export const GRUPOS_POR_LOTE_NAVEGADOR = 4;
 /** Realizaciones por precisión. */
@@ -53,13 +53,26 @@ export async function correrBarrido(p: ParamsBarrido): Promise<ResultadoBarrido>
   return { ...inicio, filas };
 }
 
-export type ColumnaBarrido = "nombre" | "n_carreras" | "ingresos_base" | "delta_matricula" | "delta_egresos" | "delta_ingreso" | "por100_matricula" | "por100_egresos" | "por100_ingreso";
+export type ColumnaBarrido = "nombre" | "n_carreras" | "ingresos_base" | "delta_matricula" | "delta_egresos" | "delta_titulados" | "delta_ingreso" | "por100_matricula" | "por100_egresos" | "por100_ingreso";
 export const ORDEN_INICIAL: { columna: ColumnaBarrido; direccion: "asc" | "desc" } = { columna: "por100_matricula", direccion: "desc" };
+
+/** Un barrido de titulación no mueve la matrícula: parte ordenado por los titulados. */
+export const ordenInicial = (filas: readonly FilaBarrido[]): typeof ORDEN_INICIAL => (hayTitulados(filas) ? { columna: "delta_titulados", direccion: "desc" } : ORDEN_INICIAL);
+
+/** La plantilla de la variable que se prueba en cada grupo. «Afecta a» solo viaja en retención y salida posterior, y no junto con una referencia histórica. */
+export function construirPlantilla(p: { tipo: TipoPalanca; valor: number; unidad: UnidadPalanca; referencia: ReferenciaHistorica | ""; afecta?: AfectaA }): PlantillaBarrido {
+  const afecta = afectaEnviada(p.tipo, p.afecta);
+  const conReferencia = p.referencia !== "" && afecta.afecta === undefined;
+  return {
+    tipo: p.tipo, valor: conReferencia ? 0 : p.valor, unidad: p.unidad, aplicacion: { modo: "inmediata", desde: null, hasta: null },
+    ...(conReferencia ? { referencia: p.referencia as ReferenciaHistorica } : {}), ...afecta,
+  };
+}
 
 /** Ordena por una columna; las filas con motivo o sin la cifra van siempre al final, y los empates conservan el orden canónico. */
 export function ordenarFilas(filas: readonly FilaBarrido[], columna: ColumnaBarrido, direccion: "asc" | "desc"): FilaBarrido[] {
   const signo = direccion === "asc" ? 1 : -1;
-  const valor = (f: FilaBarrido): string | number | null => (f.motivo ? null : columna === "nombre" ? f.nombre : f[columna]);
+  const valor = (f: FilaBarrido): string | number | null => (f.motivo ? null : columna === "nombre" ? f.nombre : (f[columna] ?? null));
   return filas.map((f, i) => ({ f, i, v: valor(f) })).sort((a, b) => {
     if (a.v === null || b.v === null) return a.v === b.v ? a.i - b.i : a.v === null ? 1 : -1;
     const c = typeof a.v === "string" ? a.v.localeCompare(String(b.v), "es") : a.v - (b.v as number);
@@ -69,6 +82,9 @@ export function ordenarFilas(filas: readonly FilaBarrido[], columna: ColumnaBarr
 
 /** La columna de ingreso por arancel solo se muestra si algún grupo trae la cifra. */
 export const hayIngresos = (filas: readonly FilaBarrido[]): boolean => filas.some((f) => f.delta_ingreso !== null || f.por100_ingreso !== null);
+
+/** La columna de titulados solo se muestra en un barrido de titulación (las demás variables la dejan vacía). */
+export const hayTitulados = (filas: readonly FilaBarrido[]): boolean => filas.some((f) => f.delta_titulados != null);
 
 /** El destino de un ajuste para la fila: la facultad o la carrera del grupo. */
 export const destinoDeFila = (f: Pick<FilaBarrido, "grupo">, agrupar: AgruparPor): Alcance => ({ tipo: agrupar === "facultad" ? "facultad" : "carreras", valores: [f.grupo] });

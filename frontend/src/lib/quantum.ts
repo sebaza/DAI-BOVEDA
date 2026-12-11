@@ -4,7 +4,7 @@ import { QUANTUM_TEXTOS } from "./quantumTextos";
 // ---- Escenario (cuerpo de POST/PUT, espejo de palancas.py) ----
 export type TipoAlcance = "ucn" | "sede" | "facultad" | "carreras";
 export interface Alcance { tipo: TipoAlcance; valores: string[] }
-export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_anio" | "salida_posterior" | "egreso_oportuno" | "arancel" | "cobertura_gratuidad" | "becas_propias";
+export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_anio" | "salida_posterior" | "egreso_oportuno" | "titulacion" | "arancel" | "cobertura_gratuidad" | "becas_propias";
 /** Palancas contables de los ingresos: no cambian la matrícula; solo existen cuando hay datos de ingresos cargados (`finanzas_disponible`). */
 export const PALANCAS_CONTABLES: readonly TipoPalanca[] = ["arancel", "cobertura_gratuidad", "becas_propias"];
 export type UnidadPalanca = "absoluto" | "porcentaje" | "pp" | "personas";
@@ -12,8 +12,11 @@ export interface Aplicacion { modo: "inmediata" | "desde" | "gradual"; desde?: n
 /** Valor histórico de la variable en cada carrera del alcance (D139): el mejor año, el peor año o el promedio de los últimos años; no incluye 2020–2021. */
 export type ReferenciaHistorica = "mejor" | "peor" | "reciente";
 export const REFERENCIAS_HISTORICAS: readonly ReferenciaHistorica[] = ["mejor", "peor", "reciente"];
-/** Con `referencia`, el servidor ignora `valor` (se envía 0). Solo retención de primer año y salida posterior la admiten. */
-export interface Palanca { tipo: TipoPalanca; alcance: Alcance; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica }
+/** Qué salida mueve Retención de primer año o Salida posterior (D141): las dos (por defecto), solo la eliminación académica o solo el abandono. */
+export type AfectaA = "ambas" | "eliminacion" | "abandono";
+export const AFECTA_A: readonly AfectaA[] = ["ambas", "eliminacion", "abandono"];
+/** Con `referencia`, el servidor ignora `valor` (se envía 0). Solo retención de primer año y salida posterior la admiten, y solo con `afecta` «ambas». `afecta` no viaja cuando es «ambas». */
+export interface Palanca { tipo: TipoPalanca; alcance: Alcance; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica; afecta?: AfectaA }
 export type Horizonte = 1 | 3 | 5 | 10 | 15;
 export interface Escenario {
   nombre: string;
@@ -205,6 +208,10 @@ export interface PalancaDescriptor {
   base?: number | null;
   /** Lo observado en la variable (D139); `null` si no aplica o el paquete no trae historia. */
   historico?: HistoricoPalanca | null;
+  /** D141, solo retención de primer año y salida posterior: parte (0 a 1) de las salidas que es eliminación académica en el alcance; `null` sin dato. */
+  parte_eliminacion?: number | null;
+  /** D141, solo `titulacion`: `false` si los titulados no se pueden medir en el alcance (menos del 80 % de los egresos se enlaza a un título); entonces el servidor rechaza la variable. */
+  medible?: boolean | null;
 }
 /** Franja observada de una variable, en su unidad (puntos o %): un valor por año y las referencias del alcance (promedio ponderado por ingresantes). */
 export interface HistoricoPalanca {
@@ -370,7 +377,7 @@ export function formatoDiferenciaMillones(base: number, escenario: number): stri
 
 // ---- «Comparar dónde rinde» (barrido, espejo de schemas.py) ----
 /** La variable que se prueba en cada grupo: una palanca sin alcance (el grupo es el alcance). Solo las que cambian la matrícula. */
-export interface PlantillaBarrido { tipo: TipoPalanca; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica }
+export interface PlantillaBarrido { tipo: TipoPalanca; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica; afecta?: AfectaA }
 export type AgruparPor = "facultad" | "carrera";
 export interface SolicitudBarrido {
   alcance_vista: Alcance;
@@ -387,6 +394,8 @@ export interface FilaBarrido {
   grupo: string; nombre: string; facultad: string; n_carreras: number; ingresos_base: number;
   motivo: MotivoBarrido | string | null;
   delta_matricula: number | null; delta_egresos: number | null; delta_ingreso: number | null;
+  /** Solo en un barrido de `titulacion`; `null` en las demás variables. */
+  delta_titulados?: number | null;
   por100_matricula: number | null; por100_egresos: number | null; por100_ingreso: number | null;
   avisos: string[];
 }

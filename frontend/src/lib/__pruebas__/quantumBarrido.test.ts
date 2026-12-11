@@ -89,7 +89,7 @@ describe("tabla", () => {
     assert.equal(hayIngresos([fila("A"), fila("B", { delta_ingreso: 3 })]), true);
   });
   it("offers only the levers the sweep accepts", () => {
-    assert.deepEqual([...VARIABLES_COMPARABLES], ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"]);
+    assert.deepEqual([...VARIABLES_COMPARABLES], ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"]);
   });
   it("progress text", () => {
     assert.equal(textoProgreso(3, 7), "3 de 7 grupos");

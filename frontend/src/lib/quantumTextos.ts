@@ -128,7 +128,7 @@ export const QUANTUM_TEXTOS = {
     tabla: {
       titulo: "Resultado de la comparación de {variable} por {agrupacion}",
       grupo: "Grupo", carreras: "Carreras", ingresosBase: "Ingresos base",
-      matricula: "Δ matrícula {anio}", egresos: "Δ egresos acumulados", ingreso: "Δ ingreso por arancel {anio} (M$)",
+      matricula: "Δ matrícula {anio}", egresos: "Δ egresos acumulados", titulados: "Δ titulados acumulados", ingreso: "Δ ingreso por arancel {anio} (M$)",
       porMatricula: "Δ matrícula {anio} por cada 100 ingresos", porEgresos: "Δ egresos por cada 100 ingresos", porIngreso: "Δ ingreso por cada 100 ingresos (M$)",
       ordenarPor: "Ordenar por {columna}",
       agregar: "Agregar al escenario",
@@ -147,7 +147,7 @@ export const QUANTUM_TEXTOS = {
     titulo: "Variables",
     ayuda: "Los cambios quedan guardados en cada carrera; cambie el alcance para ajustar otra.",
     ayudaDetalle: "Cada variable se aplica a todo el alcance elegido; en un grupo de carreras, el valor se aplica a cada carrera.",
-    nombresCortos: { matricula_nueva: "Matrícula nueva", vacantes: "Vacantes", retencion_primer_anio: "Retención", salida_posterior: "Salida", egreso_oportuno: "Egreso", arancel: "Arancel", cobertura_gratuidad: "Gratuidad", becas_propias: "Becas" },
+    nombresCortos: { matricula_nueva: "Matrícula nueva", vacantes: "Vacantes", retencion_primer_anio: "Retención", salida_posterior: "Salida", egreso_oportuno: "Egreso", titulacion: "Titulación", arancel: "Arancel", cobertura_gratuidad: "Gratuidad", becas_propias: "Becas" },
     sinPalancas: "Sin variables activas: se muestra la línea base.",
     nombres: {
       matricula_nueva: "Matrícula nueva",
@@ -155,6 +155,7 @@ export const QUANTUM_TEXTOS = {
       retencion_primer_anio: "Retención de primer año",
       salida_posterior: "Salida posterior",
       egreso_oportuno: "Egreso oportuno",
+      titulacion: "Titulación",
       arancel: "Arancel",
       cobertura_gratuidad: "Cobertura de gratuidad",
       becas_propias: "Becas propias",
@@ -201,6 +202,8 @@ export const QUANTUM_TEXTOS = {
       sinFacultad: "Sin facultad",
       grupoFacultad: "Carreras de {facultad}",
       limite: "Se alcanzó el máximo de {max} ajustes que admite el motor (cada variable cuenta con su ajuste principal). Quite algún ajuste adicional para agregar otro.",
+      superposicionSumaUna: "1 carrera recibe dos ajustes de {variable}: los puntos se suman.",
+      superposicionSuma: "{n} carreras reciben dos ajustes de {variable}: los puntos se suman.",
       superposicionUna: "1 carrera recibe dos ajustes de {variable}: los factores se multiplican.",
       superposicion: "{n} carreras reciben dos ajustes de {variable}: los factores se multiplican.",
       sumaFueraUna: "La suma de los ajustes de {variable} en 1 carrera queda fuera del rango de {min} a {max} {unidad}. Reduzca alguno.",
@@ -224,6 +227,22 @@ export const QUANTUM_TEXTOS = {
       icono: { cambiar: "✎", quitar: "×" },
     },
     sinCambio: "Sin cambio",
+    afecta: {
+      etiqueta: "Afecta a",
+      opciones: { ambas: "Ambas", eliminacion: "Solo eliminación académica", abandono: "Solo abandono" },
+      /** Entre paréntesis en las fichas y en el nombre del escenario. */
+      sufijo: { eliminacion: "eliminación", abandono: "abandono" },
+      ayuda: {
+        retencion_primer_anio: "La meta de retención es la misma; cambia qué salida baja para lograrla. Si esa salida no alcanza, se aplica el máximo posible.",
+        salida_posterior: "Cambia solo la salida elegida; la otra queda como en la base.",
+      },
+      parteEliminacion: "Eliminación académica: {x} % de las salidas",
+    },
+    titulacion: {
+      linea: "De cada 100 egresados, {x} se titulan.",
+      ayuda: "Mueve solo los titulados; la matrícula y los ingresos no cambian. Quien egresó antes del corte no se cuenta, así que los primeros años quedan bajos.",
+      noMedible: "Los titulados no se pueden medir en este alcance.",
+    },
     vacantesUnidad: "{signo}{n} vacantes",
     errorGeneral: "Hay un problema con el escenario",
     alcanceNombre: { ucn: "UCN", carreras: "{n} carreras", sedes: "{n} sedes", facultades: "{n} facultades" },
@@ -433,7 +452,7 @@ export const QUANTUM_TEXTOS = {
     columnas: { semestre: "Semestre", total: "Total", rango: "Rango 5–95 % (escenario)" },
   },
   tablero: {
-    resumen: { etiqueta: "Resumen del escenario", matricula: "Matrícula {anio}", egresos: "Egresos acumulados {desde}–{hasta}", ingreso: "Ingreso por arancel {anio}", noPercibido: "No percibido {anio}" },
+    resumen: { etiqueta: "Resumen del escenario", matricula: "Matrícula {anio}", egresos: "Egresos acumulados {desde}–{hasta}", titulados: "Titulados acumulados {desde}–{hasta}", ingreso: "Ingreso por arancel {anio}", noPercibido: "No percibido {anio}" },
     notasMetodo: { etiqueta: "Notas del método", uno: "1 nota del método", varias: "{n} notas del método" },
     principales: "Cómo opera el motor y cómo se forma el ingreso",
     segunda: "Matrícula e ingreso por año",

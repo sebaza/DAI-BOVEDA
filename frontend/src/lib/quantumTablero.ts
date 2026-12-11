@@ -8,7 +8,7 @@ const TX = QUANTUM_TEXTOS.tablero;
 const suma = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 
 // ---- Resumen (siempre arriba de los resultados) ----
-export interface TarjetaKpi { id: "matricula" | "egresos" | "ingreso" | "noPercibido"; etiqueta: string; base: string; escenario: string; diferencia: string }
+export interface TarjetaKpi { id: "matricula" | "egresos" | "titulados" | "ingreso" | "noPercibido"; etiqueta: string; base: string; escenario: string; diferencia: string }
 
 const cifra = (base: number, escenario: number) => ({ base: formatoCifra(base), escenario: formatoCifra(escenario), diferencia: formatoDiferencia(escenario - base, base === 0 ? null : ((escenario - base) / base) * 100) });
 const millones = (basePesos: number, escenarioPesos: number) => ({
@@ -19,16 +19,21 @@ const millones = (basePesos: number, escenarioPesos: number) => ({
  * Matrícula del último año, egresos acumulados (el año de corte es de medio año y no se acumula), y —solo con datos de ingresos— el ingreso por arancel y lo
  * no percibido del último año, cada uno de la base al escenario con su diferencia. Todo sale de la respuesta; nada se recalcula.
  */
-export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas">): TarjetaKpi[] {
+/** `titulados`: add the accumulated-titles tile (D141, while the Titulación variable is active), only when titles are measurable. */
+export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas">, opciones: { titulados?: boolean } = {}): TarjetaKpi[] {
   const R = TX.resumen;
   const u = r.anios.length - 1;
   const anio = r.anios[u];
   const desde = r.anios.length > 1 ? 1 : 0;
-  const egresos = (s: typeof r.base) => suma(s.egresos.slice(desde).map((b) => b.esperado));
+  const periodo = (t: string) => t.replace("{desde}", String(r.anios[desde])).replace("{hasta}", String(anio));
+  const acumulado = (bandas: readonly { esperado: number }[]) => suma(bandas.slice(desde).map((b) => b.esperado));
   const tarjetas: TarjetaKpi[] = [
     { id: "matricula", etiqueta: R.matricula.replace("{anio}", String(anio)), ...cifra(r.base.matricula_activa[u].esperado, r.escenario.matricula_activa[u].esperado) },
-    { id: "egresos", etiqueta: R.egresos.replace("{desde}", String(r.anios[desde])).replace("{hasta}", String(anio)), ...cifra(egresos(r.base), egresos(r.escenario)) },
+    { id: "egresos", etiqueta: periodo(R.egresos), ...cifra(acumulado(r.base.egresos), acumulado(r.escenario.egresos)) },
   ];
+  if (opciones.titulados && r.base.titulados && r.escenario.titulados) {
+    tarjetas.push({ id: "titulados", etiqueta: periodo(R.titulados), ...cifra(acumulado(r.base.titulados), acumulado(r.escenario.titulados)) });
+  }
   const f = r.finanzas;
   if (f) {
     tarjetas.push(
@@ -115,6 +120,6 @@ export function textoRielActivas(n: number): string {
 
 export const GRUPOS_PALANCAS: readonly { id: "matricula" | "tasas" | "finanzas"; tipos: readonly TipoPalanca[] }[] = [
   { id: "matricula", tipos: ["matricula_nueva", "vacantes"] },
-  { id: "tasas", tipos: ["retencion_primer_anio", "salida_posterior", "egreso_oportuno"] },
+  { id: "tasas", tipos: ["retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"] },
   { id: "finanzas", tipos: ["arancel", "cobertura_gratuidad", "becas_propias"] },
 ];
