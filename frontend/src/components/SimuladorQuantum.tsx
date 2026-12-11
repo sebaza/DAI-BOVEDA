@@ -9,12 +9,12 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { esCancelacion } from "../lib/neural";
 import type { Alcance as AlcanceEscenario, BaseQuantum, EscenarioGuardado, FormatoExportacion, TipoAlcance, TipoPalanca } from "../lib/quantum";
 import { descargarExportacion, ErrorValidacion, exportarEscenariosLocales, importarEscenariosLocales, quantumApi, USA_MOTOR_NAVEGADOR } from "../lib/quantumApi";
-import { agregarAjuste, agregarAjusteConValor, alcanceCompleto, cambiarAjuste, claveVista, parametrosBaseVista, quitarAjuste, recortarAjustes, type ParcheAjuste } from "../lib/quantumAjustes";
+import { agregarAjuste, agregarAjusteConValor, alcanceCompleto, cambiarAjuste, claveVista, parametrosBaseVista, quitarAjuste, reubicarAjustes, type ParcheAjuste } from "../lib/quantumAjustes";
 import {
   alcanceDeValores, aniosProyectados, construirEscenario, destinoEfectivo, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo, huellaCompleta,
   estaActiva, etiquetaAlcance, palancasDelError, pasosDelAlcance, todosLosAjustes, unidadInicial, valorNumerico, type EstadoPalanca, type ParteAjuste,
 } from "../lib/quantumPalancas";
-import { ajustesDeFila, esNombreSugerido, fichasAjustes, mapaAlcanzados, nombreSugerido, nombreUnico, textoCambioAjuste, type Ficha } from "../lib/quantumAjustesVista";
+import { acortar, gruposDeFichas, ajustesDeFila, esNombreSugerido, fichasAjustes, mapaAlcanzados, nombreSugerido, nombreUnico, textoCambioAjuste, type Ficha } from "../lib/quantumAjustesVista";
 import { ID_PRINCIPAL } from "../lib/quantumPalancas";
 import { useDescriptoresDestino } from "../lib/useDescriptoresDestino";
 import { ejecucionInicial, falloBaseVisible, falloDe, reducirEjecucion, type Fallo, type FalloBase } from "../lib/quantumEjecucion";
@@ -238,6 +238,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   };
   const abrirFicha = (f: Ficha) => { setRielAbierto(true); setEnfocar(`ajuste-${f.tipo}-${f.id}`); };
   const fichas = useMemo(() => fichasAjustes(estados, ctxAjustes), [estados, ctxAjustes]);
+  const gruposFichas = useMemo(() => gruposDeFichas(fichas), [fichas]);
   const mapaAjustes = useMemo(() => mapaAlcanzados(estados, ctxAjustes), [estados, ctxAjustes]);
   const ajustesDeUnidad = useCallback((u: Parameters<typeof ajustesDeFila>[0]) => ajustesDeFila(u, mapaAjustes, inicial.catalogo), [mapaAjustes, inicial.catalogo]);
   useEffect(() => {
@@ -258,12 +259,14 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
     const nuevaVista = alcanceDeValores(a.tipo, a.valores);
     const grupal = esGrupal(nuevaVista);
     const dMatricula = inicial.palancas.find((d) => d.tipo === "matricula_nueva");
-    setEstados((es) => recortarAjustes(es, inicial.catalogo, nuevaVista).map((e) => {   // cada destino queda dentro de la nueva vista
-      if (e.tipo === "vacantes") return { ...e, valor: "0" };   // los tramos de vacantes dependen del alcance
+    // Los cambios puestos para la vista anterior se quedan con sus carreras (ajustes adicionales); si la vista nueva ya tenía los suyos, vuelven al panel.
+    const { estados: nuevos, movidos } = reubicarAjustes(estados, inicial.catalogo, alcanceVista, nuevaVista);
+    setEstados(nuevos.map((e) => {
       // Sin valor puesto, la matrícula nueva toma la unidad por defecto del alcance (% en un grupo).
-      if (e.tipo === "matricula_nueva" && dMatricula && valorNumerico(e.valor) === 0) return { ...e, unidad: unidadInicial(dMatricula, grupal) };
+      if (e.tipo === "matricula_nueva" && dMatricula && valorNumerico(e.valor) === 0 && !e.referencia) return { ...e, unidad: unidadInicial(dMatricula, grupal) };
       return e;
     }));
+    if (movidos > 0) avisar(TX.palancas.ajustes.cambio.guardadosDe.replace("{destino}", acortar(etiquetaAlcance(alcanceVista, inicial.catalogo), 40)));
   };
 
   /** Acción con la API que muestra su resultado o su error en la página (403, 404 y 503 incluidos). */
@@ -370,9 +373,9 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
           </div>
         </aside>
         <div className="min-w-0">
-          <div className="mb-3 space-y-1">
-            <QuantumFichas fichas={fichas} onAbrir={abrirFicha} onQuitar={quitarFicha} deshabilitado={!editable} />
-            <p role="status" aria-live="polite" className="min-h-5 text-sm text-[var(--portal-fg)]">{aviso?.texto ?? ""}</p>
+          <div className="mb-2 space-y-1">
+            <QuantumFichas grupos={gruposFichas} onAbrir={abrirFicha} onQuitar={quitarFicha} deshabilitado={!editable} />
+            <p role="status" aria-live="polite" className={aviso ? "text-sm text-[var(--portal-fg)]" : "sr-only"}>{aviso?.texto ?? ""}</p>
           </div>
           {!vistaCompleta ? <Aviso>{TX.filtros.elegir}</Aviso> : null}
           {ejec.fase === "error" && ejec.fallo ? (

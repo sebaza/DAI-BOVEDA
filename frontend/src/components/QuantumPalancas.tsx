@@ -8,6 +8,7 @@ import {
 } from "../lib/quantumAjustes";
 import { destinoEfectivo, esGrupal, pasosDelAlcance, type EstadoPalanca } from "../lib/quantumPalancas";
 import { GRUPOS_PALANCAS } from "../lib/quantumTablero";
+import { acortar } from "../lib/quantumAjustesVista";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import type { DescriptoresPorDestino } from "../lib/useDescriptoresDestino";
 import { BOTON, CARD, Titulo } from "./NeuralUI";
@@ -107,7 +108,7 @@ function FilaPalanca({ d, e, estados, ctx, dAlcance, descriptoresDestino, grupal
             return (
               <li key={x.id} className="rounded-md border border-[var(--boveda-linea)] bg-white/[0.03] px-2.5 py-2">
                 <AjusteControles tipo={tipo} d={d} e={x} dAlcance={dDestino} dRespaldo={dAlcance} grupal={esGrupal(x.destino)} anios={anios} nombreAlcance={etiqueta} nombre={nombreAjuste}
-                  encabezado={etiqueta} idAjuste={`ajuste-${tipo}-${x.id}`} pasos={pasosDelAlcance(dDestino?.pasos_alcance)} cargando={entrada === undefined} error={null} deshabilitado={deshabilitado} bloqueo={bloqueoDe(x.id)}
+                  encabezado={<span title={etiqueta}>{acortar(etiqueta, 36)}</span>} idAjuste={`ajuste-${tipo}-${x.id}`} pasos={pasosDelAlcance(dDestino?.pasos_alcance)} cargando={entrada === undefined} error={null} deshabilitado={deshabilitado} bloqueo={bloqueoDe(x.id)}
                   onCambio={(parche) => onCambio(x.id, parche)}
                   acciones={(
                     <button type="button" className={`${BOTON} !h-7 !w-7 !px-0`} disabled={deshabilitado} aria-label={TXA.quitarDe.replace("{nombre}", nombre).replace("{destino}", etiqueta)} title={TXA.quitar}
