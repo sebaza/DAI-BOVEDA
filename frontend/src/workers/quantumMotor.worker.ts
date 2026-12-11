@@ -2,7 +2,7 @@
 // (public/quantum-py, copiado por scripts/copiar-quantum-py.mjs). Protocolo y cola en lib/quantumMotorProtocolo.ts.
 //
 // El cálculo en Python bloquea el hilo del worker: tras cada trabajo se cede el turno al bucle de eventos para recibir lo que llegó mientras tanto,
-// y solo entonces se toma el siguiente (la cola descarta las `ejecutar` y `base` reemplazadas: gana la última).
+// y solo entonces se toma el siguiente (la cola descarta las `ejecutar` y `base` reemplazadas: gana la última; los lotes de `barrido` nunca se descartan).
 import {
   ColaMotor, MENSAJE_ERROR_MOTOR, respuestaCancelada, respuestaDePython,
   type ErrorMotor, type MensajeAlWorker, type MensajeDelWorker, type PasoCarga, type Peticion, type Respuesta,

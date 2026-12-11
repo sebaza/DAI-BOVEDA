@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 import type { CatalogoPrograma, PalancaDescriptor } from "../quantum";
 import {
   aniosProyectados, ajustarAnio, alcanceDe, alcanceDeLaPalanca, codigosDelAlcance, construirEscenario, desdeEscenario, esGrupal, estadosIniciales, huellaCalculo,
-  bloqueoIngreso, configDeslizador, huellaCompleta, indiceTramo, limitesValor, palancasDelError, pasosDelAlcance, textoLectura, tramosVacantes, valorDeTramo, valorDeslizador, valorNumerico,
+  configDeslizador, huellaCompleta, indiceTramo, limitesValor, palancasDelError, pasosDelAlcance, textoLectura, tramosVacantes, valorDeTramo, valorDeslizador, valorNumerico,
 } from "../quantumPalancas";
 
 const desc = (tipo: string, unidades: string[], extra: Partial<PalancaDescriptor> = {}): PalancaDescriptor => ({ tipo, unidades, minimo: null, maximo: null, supuesto_efecto: false, pasos: null, carreras: null, absoluto_maximo: null, ...extra });
@@ -131,12 +131,13 @@ describe("desdeEscenario", () => {
     assert.equal(exacto, true);
     assert.equal(huellaCalculo(construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados: vuelta, aniosProyectados: ANIOS })), huellaCalculo(esc));
   });
-  it("flags levers the form cannot represent", () => {
+  it("flags only the variables the form does not offer (other scopes and repeats become ajustes)", () => {
     const base = construirEscenario({ nombre: "x", alcance: UCN, horizonte: 10, estados: [], aniosProyectados: ANIOS });
     const otro = { tipo: "salida_posterior" as const, alcance: alcanceDe("sede", "Coquimbo"), valor: 5, unidad: "porcentaje" as const, aplicacion: { modo: "inmediata" as const } };
-    assert.equal(desdeEscenario({ ...base, palancas: [otro] }, DESCRIPTORES).exacto, false);
+    assert.equal(desdeEscenario({ ...base, palancas: [otro] }, DESCRIPTORES).exacto, true);
     const igual = { ...otro, alcance: UCN };
-    assert.equal(desdeEscenario({ ...base, palancas: [igual, igual] }, DESCRIPTORES).exacto, false);
+    assert.equal(desdeEscenario({ ...base, palancas: [igual, igual] }, DESCRIPTORES).exacto, true);
+    assert.equal(desdeEscenario({ ...base, palancas: [{ ...igual, tipo: "arancel" as const }] }, DESCRIPTORES).exacto, false);
   });
 });
 
@@ -215,22 +216,5 @@ describe("deslizadores", () => {
     assert.equal(valorDeTramo(2, t), "0");
     assert.equal(valorDeTramo(99, t), "10");
     assert.equal(valorDeTramo(-3, t), "-10");
-  });
-});
-
-describe("bloqueoIngreso", () => {
-  const est = (tipo: string, valor: string) => ({ tipo, valor, unidad: "porcentaje", aplicacion: { modo: "inmediata" } }) as unknown as Parameters<typeof bloqueoIngreso>[0][number];
-  it("locks vacantes while matricula_nueva is active, and the other way round", () => {
-    const estados = [est("matricula_nueva", "10"), est("vacantes", "0")];
-    assert.equal(bloqueoIngreso(estados, "vacantes"), "matricula_nueva");
-    assert.equal(bloqueoIngreso(estados, "matricula_nueva"), null);
-    assert.equal(bloqueoIngreso([est("matricula_nueva", "0"), est("vacantes", "5")], "matricula_nueva"), "vacantes");
-  });
-  it("locks nothing when neither or both are active, or for other variables", () => {
-    assert.equal(bloqueoIngreso([est("matricula_nueva", "0"), est("vacantes", "0")], "vacantes"), null);
-    const ambas = [est("matricula_nueva", "10"), est("vacantes", "5")];
-    assert.equal(bloqueoIngreso(ambas, "vacantes"), null);
-    assert.equal(bloqueoIngreso(ambas, "matricula_nueva"), null);
-    assert.equal(bloqueoIngreso([est("matricula_nueva", "10")], "retencion_primer_anio"), null);
   });
 });

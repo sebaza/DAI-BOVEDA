@@ -4,7 +4,7 @@
 // facultad y carrera (las 10 con más diferencia, con filtro y «ver todas»). Presentacional: monto facturado, no recaudado; el rango es solo el de la simulación.
 import { useId, useMemo, useState } from "react";
 
-import { formatoCifra, formatoDiferenciaMillones, formatoMillones, type ResultadoFinanzas } from "../lib/quantum";
+import { formatoCifra, formatoDiferenciaMillones, formatoMillones, type FilaIngresoUnidad, type ResultadoFinanzas } from "../lib/quantum";
 import { opcionIngresos } from "../lib/quantumGraficos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { LIMITE_UNIDADES, filtrarUnidades } from "../lib/quantumTablero";
@@ -67,12 +67,15 @@ export function QuantumIngresosCifras({ fin, anios, cargando }: { fin: Resultado
 }
 
 /** Ingreso por facultad y carrera del último año: las 10 con más diferencia frente a la base, con filtro de texto y «ver todas». */
-export function QuantumIngresosUnidades({ fin, anios, cargando }: { fin: ResultadoFinanzas; anios: readonly number[]; cargando: boolean }) {
+export function QuantumIngresosUnidades({ fin, anios, cargando, ajustesDeUnidad, hayAjustes = false }: { fin: ResultadoFinanzas; anios: readonly number[]; cargando: boolean; ajustesDeUnidad?: (u: FilaIngresoUnidad) => string[]; hayAjustes?: boolean }) {
   const id = useId();
   const [texto, setTexto] = useState("");
   const [verTodas, setVerTodas] = useState(false);
+  const [soloAjustes, setSoloAjustes] = useState(false);
   const anio = anios[anios.length - 1];
-  const { filas, total, hayMas } = useMemo(() => filtrarUnidades(fin.unidades, texto, verTodas), [fin.unidades, texto, verTodas]);
+  const conAjustes = soloAjustes && !!ajustesDeUnidad;
+  const origen = useMemo(() => (conAjustes ? fin.unidades.filter((u) => ajustesDeUnidad!(u).length > 0) : fin.unidades), [fin.unidades, conAjustes, ajustesDeUnidad]);
+  const { filas, total, hayMas } = useMemo(() => filtrarUnidades(origen, texto, verTodas), [origen, texto, verTodas]);
   return (
     <section className={`min-w-0 space-y-3 ${opacidadCarga(cargando)}`} aria-label={TX.tablaTitulo} aria-busy={cargando}>
       <Titulo>{TX.tablaTitulo}</Titulo>
@@ -81,6 +84,11 @@ export function QuantumIngresosUnidades({ fin, anios, cargando }: { fin: Resulta
           <label htmlFor={`${id}-q`} className={ETIQUETA_CAMPO}>{TT.filtro}</label>
           <input id={`${id}-q`} type="search" className={INPUT} value={texto} onChange={(e) => setTexto(e.target.value)} />
         </div>
+        {ajustesDeUnidad && hayAjustes ? (
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--portal-fg)]">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--ucn-azul-claro)]" checked={soloAjustes} onChange={(e) => setSoloAjustes(e.target.checked)} />{TT.soloAjustes}
+          </label>
+        ) : null}
         {hayMas || verTodas ? (
           <button type="button" className={`${BOTON} min-h-11`} aria-pressed={verTodas} onClick={() => setVerTodas((v) => !v)}>
             {verTodas ? TT.verMenos.replace("{n}", String(LIMITE_UNIDADES)) : TT.verTodas.replace("{total}", String(total))}
@@ -102,7 +110,7 @@ export function QuantumIngresosUnidades({ fin, anios, cargando }: { fin: Resulta
             <tbody>
               {filas.map((u) => (
                 <tr key={`${u.tipo}:${u.codigo}`} className={FILA}>
-                  <th scope="row" className={`${TD} text-left font-medium`}>{u.tipo === "facultad" ? `${TX.facultad}: ${u.nombre}` : `${TX.carrera}: ${u.nombre} (${u.codigo})`}</th>
+                  <th scope="row" className={`${TD} text-left font-medium`}>{u.tipo === "facultad" ? `${TX.facultad}: ${u.nombre}` : `${TX.carrera}: ${u.nombre} (${u.codigo})`}<MarcaAjustada lista={ajustesDeUnidad?.(u) ?? []} /></th>
                   <td className={`${TD} text-right tabular-nums`}>{formatoMillones(u.base)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{formatoMillones(u.escenario)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{diferenciaMillones(u.base, u.escenario)}</td>
@@ -113,5 +121,16 @@ export function QuantumIngresosUnidades({ fin, anios, cargando }: { fin: Resulta
         </TablaScroll>
       ) : null}
     </section>
+  );
+}
+
+/** Punto y «ajustada» en la fila que alcanza algún ajuste activo; el tooltip y el texto para lectores de pantalla dicen cuáles. */
+function MarcaAjustada({ lista }: { lista: readonly string[] }) {
+  if (lista.length === 0) return null;
+  const detalle = TT.ajustadaPor.replace("{lista}", lista.join("; "));
+  return (
+    <span title={detalle} className="ml-2 inline-flex items-center gap-1 rounded-full border border-[var(--ucn-azul-claro)] px-1.5 text-sm font-normal text-[var(--portal-muted)]">
+      <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-[var(--ucn-azul-claro)]" />{TT.ajustada}<span className="sr-only">. {detalle}</span>
+    </span>
   );
 }

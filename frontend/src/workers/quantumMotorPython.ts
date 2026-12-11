@@ -14,6 +14,7 @@ if "/quantum" not in sys.path:
 from app.services.simulador.quantum import nucleo, serializacion
 from app.services.simulador.quantum.motor import VERSION_MOTOR
 from app.services.simulador.quantum.palancas import ErrorPalanca, Escenario
+from app.services.simulador.quantum.schemas import SolicitudBarrido
 
 _MSG_PAQUETE = "El paquete de datos no corresponde a esta versión del motor."
 _MSG_MOTOR = "El motor de proyección no pudo completar el cálculo."
@@ -62,6 +63,8 @@ def despachar(tipo, carga_json):
             datos = nucleo.validacion(_insumos).model_dump(mode="json")
         elif tipo == "ejecutar":
             datos = _ejecutar(carga)[2].model_dump(mode="json")
+        elif tipo == "barrido":
+            datos = nucleo.barrido(_insumos, SolicitudBarrido.model_validate(carga)).model_dump(mode="json")
         elif tipo == "exportar_csv":
             esc, _, r = _ejecutar(carga)
             datos = nucleo.exportar_csv(esc, r)

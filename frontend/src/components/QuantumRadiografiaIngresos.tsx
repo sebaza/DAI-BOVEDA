@@ -9,7 +9,8 @@ import type { ResultadoRadiografia } from "../lib/quantum";
 import { PALETA } from "../lib/paleta";
 import { COLOR_CASCADA, DISENO_FLUJO, DISENO_TIRA, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, leyendaFlujo, composicionArancel, tablaFlujo, textoAriaFlujo, textoAriaComposicion, type Flujo, type ComposicionArancel } from "../lib/quantumFlujo";
 import { cifraMonto, cifraTabla, descripcionCohorte, lineaCifras, type ModoCohorte, type TablaTexto } from "../lib/quantumRadiografia";
-import { tablaIngresos, tablaNoPercibido, tarjetasIngresos, textoPieIngresos, textoSubIngresos, textosAvisosIngresos } from "../lib/quantumRadiografiaIngresos";
+import { tablaIngresos, tablaNoPercibido, tarjetasIngresos, textoPieIngresos, textoSubIngresos, textoSubIngresosDetalle, textosAvisosIngresos } from "../lib/quantumRadiografiaIngresos";
+import { QuantumNotaCorta } from "./QuantumNotaCorta";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { CARD, FILA, TablaScroll, TD, TH, useAncho } from "./NeuralUI";
 import { EncabezadoTarjeta, LineaCifras } from "./QuantumRadiografia";
@@ -162,7 +163,7 @@ export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando, modo
         <summary className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--portal-fg)]">{TX.tablaTitulo}</summary>
         <div className="mt-3 space-y-4">
           <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoPieIngresos(rad, anioReferencia, modo, tamanoCohorte)}</p>
-          <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoSubIngresos(modo, anioReferencia, tamanoCohorte)}</p>
+          <p className="text-sm leading-6 text-[var(--portal-muted)]"><QuantumNotaCorta texto={textoSubIngresos(modo, anioReferencia, tamanoCohorte)} detalle={textoSubIngresosDetalle(modo, anioReferencia, tamanoCohorte)} /></p>
           {avisos.length > 0 ? <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]" aria-label={TX.notas}>{avisos.map((a) => <li key={a}>{a}</li>)}</ul> : null}
           <Tabla titulo={modo === "reales" ? FLUJO.tablaTitulo : FLUJO.tablaTituloPorcentaje} tabla={tablaPasos} etiqueta={FLUJO.tablaAria} minimo="28rem" />
           <Tabla titulo={modo === "reales" ? TX.tablaIngresoTitulo : TX.tablaIngresoTituloPorcentaje} tabla={ingreso} etiqueta={TX.tablaAria} />

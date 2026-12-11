@@ -37,6 +37,31 @@ describe("ColaMotor", () => {
   });
 });
 
+describe("ColaMotor y el barrido", () => {
+  it("never drops a pending barrido when a base or ejecutar arrives, nor when another barrido does", () => {
+    const c = new ColaMotor();
+    c.encolar(p(1, "barrido"));
+    assert.deepEqual(c.encolar(p(2, "base")), []);
+    assert.deepEqual(c.encolar(p(3, "ejecutar")), []);
+    assert.deepEqual(c.encolar(p(4, "barrido")), []);
+    assert.deepEqual(c.encolar(p(5, "base")), [2]);
+    assert.deepEqual([1, 2, 3, 4].map(() => c.siguiente()?.id), [1, 3, 4, 5]);
+  });
+  it("a newer base or ejecutar is not dropped by a pending barrido either", () => {
+    const c = new ColaMotor();
+    c.encolar(p(1, "ejecutar"));
+    assert.deepEqual(c.encolar(p(2, "barrido")), []);
+    assert.deepEqual(c.encolar(p(3, "ejecutar")), [1]);
+    assert.deepEqual([c.siguiente()?.id, c.siguiente()?.id], [2, 3]);
+  });
+  it("cancel removes a pending barrido batch by id", () => {
+    const c = new ColaMotor();
+    c.encolar(p(1, "barrido"));
+    assert.equal(c.cancelar(1), true);
+    assert.equal(c.cantidad, 0);
+  });
+});
+
 describe("respuestaCancelada / respuestaDePython", () => {
   it("builds a cancellation response with the request id", () => {
     const r = respuestaCancelada(7);

@@ -2,7 +2,7 @@
 // paquete de datos que sirve `GET /simulador/quantum/paquete` (con el token de la sesión o del PIN). Los escenarios guardados viven en localStorage.
 import { API_PAGES_URL } from "./accesoPages";
 import { authHeaders, errorDeRespuesta, NeuralError } from "./neural";
-import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, ResultadoEjecucion, TipoAlcance, Validacion } from "./quantum";
+import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, ResultadoBarrido, ResultadoEjecucion, TipoAlcance, Validacion } from "./quantum";
 import { descargarTexto, nombreExportacion, type EntornoDescarga } from "./quantumDescarga";
 import type { TransporteQuantum } from "./quantumApi";
 import * as local from "./quantumEscenariosLocal";
@@ -78,6 +78,7 @@ export const transporteNavegador: TransporteQuantum = {
   duplicar: async (id) => local.duplicar(await entorno(), id),
   archivar: async (id) => local.archivar(entornoLectura, id),
   validacion: (signal) => motor().solicitar<Validacion>("validacion", undefined, signal),
+  barrido: (s, signal) => motor().solicitar<ResultadoBarrido>("barrido", s, signal),
 };
 
 /** Exportación de un escenario guardado: el motor arma el CSV o el JSON y se descarga como archivo (sin servidor). */

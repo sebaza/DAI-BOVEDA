@@ -367,3 +367,31 @@ export function formatoDiferenciaMillones(base: number, escenario: number): stri
   const d = escenario - base;
   return formatoDiferencia(d, base === 0 ? null : (d / base) * 100).replace(/^([^ ]+)/, "$1 M$");
 }
+
+// ---- «Comparar dónde rinde» (barrido, espejo de schemas.py) ----
+/** La variable que se prueba en cada grupo: una palanca sin alcance (el grupo es el alcance). Solo las que cambian la matrícula. */
+export interface PlantillaBarrido { tipo: TipoPalanca; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica }
+export type AgruparPor = "facultad" | "carrera";
+export interface SolicitudBarrido {
+  alcance_vista: Alcance;
+  horizonte_anios: Horizonte;
+  palanca: PlantillaBarrido;
+  agrupar_por: AgruparPor;
+  realizaciones: number;
+  semilla: number;
+  /** Solo estos grupos (en el orden canónico); `[]` no corre nada y devuelve `grupos_todos`; `null`, todos. */
+  grupos?: string[] | null;
+}
+export type MotivoBarrido = "sin_tramo_vacantes" | "sin_ingresos_base" | "fuera_de_tope" | "referencia_sin_historia";
+export interface FilaBarrido {
+  grupo: string; nombre: string; facultad: string; n_carreras: number; ingresos_base: number;
+  motivo: MotivoBarrido | string | null;
+  delta_matricula: number | null; delta_egresos: number | null; delta_ingreso: number | null;
+  por100_matricula: number | null; por100_egresos: number | null; por100_ingreso: number | null;
+  avisos: string[];
+}
+export interface GrupoBarrido { grupo: string; nombre: string; facultad: string; n_carreras: number }
+export interface ResultadoBarrido {
+  version_datos: string; version_vigente: boolean; version_motor: string; semilla: number; realizaciones: number; horizonte_anios: number;
+  anios: number[]; anio_final: number; agrupar_por: AgruparPor; grupos_todos: GrupoBarrido[]; filas: FilaBarrido[];
+}

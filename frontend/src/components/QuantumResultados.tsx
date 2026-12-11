@@ -3,6 +3,7 @@
 // Resultados de DAI Quantum, por piezas para el tablero: gráfico de matrícula con su rango, impacto frente a la base y, para el año de la línea de tiempo,
 // Sankey y matriz de cohortes. Presentacional: cada gráfico lleva `ariaLabel` y su tabla de datos; los avisos repetidos por carrera van agrupados.
 import { useMemo, useState } from "react";
+import { QuantumNotaCorta } from "./QuantumNotaCorta";
 
 import { formatoCifra, formatoDiferencia, textoAviso, type BaseQuantum, type MedidaCohorte, type ResultadoEjecucion } from "../lib/quantum";
 import { opcionCohortes, opcionMatricula, opcionSankey, NODOS_SANKEY } from "../lib/quantumGraficos";
@@ -29,7 +30,8 @@ export function QuantumMatricula({ base, r, cargando }: { base: BaseQuantum; r: 
   const interrupcion = textoInterrupcion(base.interrupcion_pct);
   return (
     <section className={`${CARD} h-full min-w-0 space-y-3 ${opacidadCarga(cargando)}`} aria-label={TX.graficoTitulo} aria-busy={cargando}>
-      <Titulo sub={base.oficial.length > 0 ? `${TX.leyenda} ${TX.oficialNota}` : TX.leyenda}>{TX.graficoTitulo}</Titulo>
+      {/* The chart legend already draws each line type; only the official figure needs a word. */}
+      <Titulo sub={base.oficial.length > 0 ? <QuantumNotaCorta texto={TX.oficialCorta} detalle={TX.oficialNota} /> : undefined}>{TX.graficoTitulo}</Titulo>
       <MarcoGrafico descripcion={TX.graficoAria} datos={tabla}>
         <EChartsChart option={opcion} height={ALTO_GRAFICO} ariaLabel={TX.graficoAria} />
       </MarcoGrafico>

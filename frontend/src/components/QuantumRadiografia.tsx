@@ -9,8 +9,9 @@ import { formatoCifra } from "../lib/quantum";
 import { PALETA } from "../lib/paleta";
 import {
   COLOR_DESENLACE, DESENLACES, DISENO, anchoColumna, cifraPersonas, etiquetaDesenlace, geometria, leyendaMotor, lineaCifras, listaPalancas, marcaEje, tablaPersonas, tablaTasas, tablaTotales, tarjetasTotales, textoAria, textoCola,
-  textoPie, textoSub, textosAvisos, ubicacionEjes, type ColumnaDibujo, type ItemLeyenda, type ItemLinea, type ModoCohorte, type TablaTexto,
+  textoPie, textoSub, textoSubDetalle, textosAvisos, ubicacionEjes, type ColumnaDibujo, type ItemLeyenda, type ItemLinea, type ModoCohorte, type TablaTexto,
 } from "../lib/quantumRadiografia";
+import { QuantumNotaCorta } from "./QuantumNotaCorta";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { CARD, FILA, TablaScroll, TD, TH, useAncho } from "./NeuralUI";
 
@@ -186,7 +187,7 @@ export function QuantumRadiografia({ rad, versionDatos, cargando, modo, onModo }
         <div className="mt-3 space-y-4">
           <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoPie(versionDatos, rad, modo)} {TX.leyenda.banda}.</p>
           <p className="text-sm leading-6 text-[var(--portal-muted)]">
-            {textoSub(rad, modo)}
+            <QuantumNotaCorta texto={textoSub(rad, modo)} detalle={textoSubDetalle(rad, modo)} />
             {rad.duracion_nominal !== null ? ` ${TX.duracionNominal.replace("{n}", formatoCifra(rad.duracion_nominal))}` : ""}
             {cambiaTamano ? ` ${(modo === "reales" ? TX.tamanoEscenario : TX.tamanoEscenarioPorcentaje).replace("{n}", cifraPersonas(rad.tamano_cohorte_escenario, modo))}` : ""}
             {` ${TX.escalaAbajo}`}{cola ? ` ${cola}` : ""}

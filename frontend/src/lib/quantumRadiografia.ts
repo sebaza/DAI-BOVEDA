@@ -256,6 +256,11 @@ export function textoSub(rad: Pick<ResultadoRadiografia, "anio_referencia" | "ta
   return modo === "reales" ? TX.subReales.replace("{n}", cifraPersonas(rad.tamano_cohorte_base, "reales")).replace("{anio}", String(rad.anio_referencia)) : TX.subPorcentaje;
 }
 
+/** El detalle de la presentación de la cohorte, para el tooltip y los lectores de pantalla. */
+export function textoSubDetalle(rad: Pick<ResultadoRadiografia, "anio_referencia" | "tamano_cohorte_base">, modo: ModoCohorte): string {
+  return modo === "reales" ? TX.subDetalleReales.replace("{n}", cifraPersonas(rad.tamano_cohorte_base, "reales")).replace("{anio}", String(rad.anio_referencia)) : TX.subDetallePorcentaje;
+}
+
 /** Textos de los avisos que trae la radiografía; los que no se conocen se omiten. */
 export function textosAvisos(avisos: readonly string[]): string[] {
   const conocidos = TX.avisos as Record<string, string>;

@@ -3,7 +3,7 @@
 //  - Navegador (modo Pages, o NEXT_PUBLIC_QUANTUM_MOTOR=navegador para probarlo en local, D137): el mismo motor Python corre en un Web Worker con
 //    Pyodide y los escenarios guardados viven en localStorage; ver quantumNavegador.ts. Se carga bajo demanda (import dinámico).
 import { authHeaders, errorDeRespuesta as errorBase, getJson as getJsonBase } from "./neural";
-import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, ResultadoEjecucion, TipoAlcance, Validacion } from "./quantum";
+import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, ResultadoBarrido, ResultadoEjecucion, SolicitudBarrido, TipoAlcance, Validacion } from "./quantum";
 import { entornoNavegador, nombreExportacion, type EntornoDescarga } from "./quantumDescarga";
 import { ErrorValidacion } from "./quantumErrores";
 import type { ResultadoImportacion } from "./quantumEscenariosLocal";
@@ -59,6 +59,8 @@ export interface TransporteQuantum {
   duplicar(id: string): Promise<EscenarioGuardado>;
   archivar(id: string): Promise<void>;
   validacion(signal?: AbortSignal): Promise<Validacion>;
+  /** «Comparar dónde rinde»: una variable probada sola en cada grupo del alcance (o en los `grupos` pedidos) contra la base. */
+  barrido(s: SolicitudBarrido, signal?: AbortSignal): Promise<ResultadoBarrido>;
 }
 
 const http = {
@@ -72,6 +74,7 @@ const http = {
   duplicar: (id: string) => enviarJson<EscenarioGuardado>(`${Q}/escenarios/${encodeURIComponent(id)}/duplicar`, "POST", {}),
   archivar: (id: string) => enviarSinRespuesta(`${Q}/escenarios/${encodeURIComponent(id)}/archivar`),
   validacion: (signal?: AbortSignal) => getJson<Validacion>(`${Q}/validacion`, signal),
+  barrido: (s: SolicitudBarrido, signal?: AbortSignal) => enviarJson<ResultadoBarrido>(`${Q}/barrido`, "POST", s, signal),
 } satisfies TransporteQuantum;
 
 /** El transporte del navegador, cargado bajo demanda: en local no se baja ni se ejecuta salvo con el indicador de pruebas. */
@@ -91,6 +94,7 @@ export const quantumApi: TransporteQuantum & { exportarUrl: (id: string, formato
   duplicar: por(http.duplicar, (t) => t.duplicar),
   archivar: por(http.archivar, (t) => t.archivar),
   validacion: por(http.validacion, (t) => t.validacion),
+  barrido: por(http.barrido, (t) => t.barrido),
   /** Ruta de descarga del escenario guardado en el servidor; la descarga debe pedirse con el token de la sesión (ver `descargarExportacion`). Solo transporte HTTP. */
   exportarUrl: (id, formato) => `${API_BASE_URL}${Q}/escenarios/${encodeURIComponent(id)}/exportar?formato=${formato}`,
 };

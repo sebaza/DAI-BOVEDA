@@ -19,13 +19,13 @@ from app.services.simulador.quantum import datos, escenarios, nucleo, serializac
 from app.services.simulador.quantum import finanzas as modulo_finanzas
 from app.services.simulador.quantum.datos import CacheVersiones
 from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado
-from app.services.simulador.quantum.identidad import huella
+from app.services.simulador.quantum.identidad import huella, huella_barrido
 from app.services.simulador.quantum.motor import VERSION_MOTOR
 from app.services.simulador.quantum.nucleo import (  # noqa: F401 - re-exported: the router and the tests reach them through the service
     HORIZONTES, SERIES, SUPUESTOS, EjecucionCancelada, Insumos, _como_vacantes, _finanzas, _instantanea, _nunca, limpiar_caches)
 from app.services.simulador.quantum.nucleo import _RESULTADOS, _TASAS  # noqa: F401
 from app.services.simulador.quantum.palancas import ErrorPalanca, Escenario, validar
-from app.services.simulador.quantum.schemas import BaseQuantum, ResultadoEjecucion, Validacion
+from app.services.simulador.quantum.schemas import BaseQuantum, ResultadoBarrido, ResultadoEjecucion, SolicitudBarrido, Validacion
 
 SUFIJO_COPIA = " (copia)"
 MAX_NOMBRE = 120
@@ -86,6 +86,18 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
     resultado = resultado.model_copy(update={"version_vigente": insumos.version_datos == vigente})
     firma = huella(esc, insumos.version_datos, resultado.huella_d131, insumos.fin.version if insumos.fin is not None else None)
     escenarios.get_repository().auditar(usuario.email, firma, insumos.version_datos, escenario_id)  # fail closed: raises before anything is returned
+    return resultado
+
+
+def barrido(solicitud: SolicitudBarrido, usuario: AuthUser, conn, *, cancelada: Callable[[], bool] = _nunca) -> ResultadoBarrido:
+    """Sweep of one lever over the groups of the view scope on the current data version (``nucleo.barrido``). ``ErrorPalanca`` before any work is
+    done; ``AuditoriaFallida`` when the delivery could not be audited (nothing is returned then); ``EjecucionCancelada`` when ``cancelada()`` says
+    the client is gone (not audited). One audit row per delivery, with the fingerprint of the request."""
+    insumos, vigente = _insumos(conn, None, con_backtest=False)
+    resultado = nucleo.barrido(insumos, solicitud, cancelada=cancelada)
+    resultado = resultado.model_copy(update={"version_vigente": insumos.version_datos == vigente})
+    firma = huella_barrido(solicitud, insumos.version_datos, insumos.fin.version if insumos.fin is not None else None)
+    escenarios.get_repository().auditar(usuario.email, firma, insumos.version_datos, None)  # fail closed: raises before anything is returned
     return resultado
 
 

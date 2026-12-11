@@ -139,6 +139,11 @@ export function textoPieIngresos(r: Pick<RadiografiaIngresos, "unidad">, anioRef
   return TX.pie.replace("{cohorte}", mayuscula(descripcionCohorte(modo, tamano, anioReferencia))).replace("{unidad}", unidad).replace("{anio}", String(anioReferencia));
 }
 
+/** El detalle de la presentación de la tarjeta de ingresos, para el tooltip y los lectores de pantalla. */
+export function textoSubIngresosDetalle(modo: ModoCohorte, anioReferencia: number, tamano: number): string {
+  return modo === "reales" ? TX.subDetalleReales.replace("{n}", cifraPersonas(tamano, "reales")).replace("{anio}", String(anioReferencia)) : TX.subDetallePorcentaje;
+}
+
 /** Texto que presenta la cohorte en la explicación de la tarjeta de ingresos. */
 export function textoSubIngresos(modo: ModoCohorte, anioReferencia: number, tamano: number): string {
   return modo === "reales" ? TX.subReales.replace("{n}", cifraPersonas(tamano, "reales")).replace("{anio}", String(anioReferencia)) : TX.subPorcentaje;

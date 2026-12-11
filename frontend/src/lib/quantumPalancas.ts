@@ -7,9 +7,8 @@ export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacan
 export const NOMBRE_SIN_TITULO = "Escenario";
 const MAX_NOMBRE = 120;
 
-/** Lo que la persona edita de una palanca. `valor` es el texto del campo: vacío o 0 deja la palanca fuera del escenario. */
-export interface EstadoPalanca {
-  tipo: TipoPalanca;
+/** Lo que la persona edita de un ajuste: su valor, unidad y momento de aplicación. `valor` es el texto del campo: vacío o 0 deja el ajuste fuera del escenario. */
+export interface ParteAjuste {
   valor: string;
   unidad: UnidadPalanca;
   modo: Aplicacion["modo"];
@@ -19,18 +18,32 @@ export interface EstadoPalanca {
   referencia?: ReferenciaHistorica | null;
 }
 
-/** La variable cuenta como activa con un valor distinto de 0 o con una referencia histórica. */
-export const estaActiva = (e: Pick<EstadoPalanca, "valor" | "referencia">): boolean => !!e.referencia || valorNumerico(e.valor) !== 0;
+/** Un ajuste adicional de una variable, con su propio destino (facultades o unidades, o carreras) dentro del alcance de la vista. */
+export interface Ajuste extends ParteAjuste { id: string; destino: Alcance }
 
-/** Vacantes y matrícula nueva cambian el mismo número (ingresos de la carrera en el año) y el motor no las combina: mientras una está activa,
- * la otra se bloquea. Devuelve la variable que bloquea a `tipo`, o `null`. Con las dos activas (escenario guardado antes) no bloquea ninguna,
- * para que se pueda corregir. */
-export function bloqueoIngreso(estados: readonly Pick<EstadoPalanca, "tipo" | "valor" | "referencia">[], tipo: TipoPalanca): TipoPalanca | null {
-  if (tipo !== "vacantes" && tipo !== "matricula_nueva") return null;
-  const otra: TipoPalanca = tipo === "vacantes" ? "matricula_nueva" : "vacantes";
-  const activa = (t: TipoPalanca) => estados.some((e) => e.tipo === t && estaActiva(e));
-  return activa(otra) && !activa(tipo) ? otra : null;
+/** Una variable: su ajuste principal (todo el alcance de la vista) y, opcionalmente, ajustes adicionales para otros destinos. */
+export interface EstadoPalanca extends ParteAjuste {
+  tipo: TipoPalanca;
+  extras?: Ajuste[];
 }
+
+/** Identificador del ajuste principal de cada variable; el de los adicionales es `a1`, `a2`... */
+export const ID_PRINCIPAL = "principal";
+
+/** Un ajuste cualquiera de una variable en una lista plana: `destino` es `null` en el principal (todo el alcance de la vista). */
+export interface AjusteDeLista extends ParteAjuste { id: string; tipo: TipoPalanca; destino: Alcance | null }
+
+/** El ajuste principal y los adicionales de una variable, en ese orden. */
+export function ajustesDe(e: EstadoPalanca): AjusteDeLista[] {
+  const { tipo, extras, ...principal } = e;
+  return [{ ...principal, id: ID_PRINCIPAL, tipo, destino: null }, ...(extras ?? []).map((x) => ({ ...x, tipo }))];
+}
+
+/** Todos los ajustes de todas las variables, en el orden de las variables. */
+export const todosLosAjustes = (estados: readonly EstadoPalanca[]): AjusteDeLista[] => estados.flatMap(ajustesDe);
+
+/** La variable cuenta como activa con un valor distinto de 0 o con una referencia histórica. */
+export const estaActiva = (e: Pick<ParteAjuste, "valor" | "referencia">): boolean => !!e.referencia || valorNumerico(e.valor) !== 0;
 
 /** El alcance reúne más de una carrera: una palanca se aplica a cada carrera del grupo con el valor completo. */
 export const esGrupal = (alcance: Alcance): boolean => alcance.tipo !== "carreras" || alcance.valores.length > 1;
@@ -77,6 +90,11 @@ export function aniosProyectados(anioCorte: number | null, horizonte: number): n
   return anioCorte === null ? [] : Array.from({ length: horizonte }, (_, i) => anioCorte + 1 + i);
 }
 
+/** Alcance de varios valores (varias carreras o facultades): sin vacíos ni repetidos; UCN no lleva valores. */
+export function alcanceDeValores(tipo: TipoAlcance, valores: readonly string[]): Alcance {
+  return { tipo, valores: tipo === "ucn" ? [] : [...new Set(valores.filter((v) => v !== ""))] };
+}
+
 export function alcanceDe(tipo: TipoAlcance, valor: string): Alcance {
   return { tipo, valores: tipo === "ucn" || valor === "" ? [] : [valor] };
 }
@@ -98,14 +116,28 @@ export function pasosDelAlcance(pasos: readonly number[] | null | undefined): nu
   return lista.length > 0 ? lista : null;
 }
 
-function aplicacionDe(e: EstadoPalanca, anios: readonly number[]): Aplicacion {
+export function aplicacionDe(e: ParteAjuste, anios: readonly number[]): Aplicacion {
   if (e.modo === "inmediata") return { modo: "inmediata", desde: null, hasta: null };
   const desde = ajustarAnio(e.desde, anios);
   if (e.modo === "desde") return { modo: "desde", desde, hasta: null };
   return { modo: "gradual", desde, hasta: Math.max(desde, ajustarAnio(e.hasta ?? anios[anios.length - 1] ?? null, anios)) };
 }
 
+/**
+ * Destino que realmente se envía: una facultad nunca debe alcanzar carreras fuera de la vista (el motor aplica una facultad a todas las suyas), así que
+ * en una vista que no es UCN se envían los códigos de sus carreras dentro de la vista. Un nombre con coma (la `base` separa por comas) también va como códigos.
+ */
+export function destinoEfectivo(destino: Alcance, catalogo: readonly CatalogoPrograma[], vista: Alcance): Alcance {
+  if (destino.tipo !== "facultad") return destino;
+  const coma = destino.valores.some((v) => v.includes(","));
+  if (vista.tipo === "ucn" && !coma) return destino;
+  const enVista = new Set(codigosDelAlcance(catalogo, vista));
+  return { tipo: "carreras", valores: codigosDelAlcance(catalogo, destino).filter((c) => enVista.has(c)) };
+}
+
 export interface ParamsEscenario {
+  /** Catálogo para limitar los destinos de facultad a la vista; sin él se envían tal cual. */
+  catalogo?: readonly CatalogoPrograma[];
   nombre: string;
   alcance: Alcance;
   horizonte: number;
@@ -115,7 +147,7 @@ export interface ParamsEscenario {
   realizaciones?: number;
 }
 
-/** Escenario que se envía: solo las palancas con valor distinto de 0, todas sobre el alcance de la vista. */
+/** Escenario que se envía: una palanca por cada ajuste activo, sobre su destino (el principal, sobre el alcance de la vista). */
 export function construirEscenario(p: ParamsEscenario): Escenario {
   const base = escenarioBase(p.alcance, p.horizonte);
   return {
@@ -123,12 +155,15 @@ export function construirEscenario(p: ParamsEscenario): Escenario {
     nombre: p.nombre.trim().slice(0, MAX_NOMBRE) || NOMBRE_SIN_TITULO,
     semilla: p.semilla ?? base.semilla,
     realizaciones: p.realizaciones ?? base.realizaciones,
-    palancas: p.estados
+    palancas: todosLosAjustes(p.estados)
       .filter(estaActiva)
-      .map((e) => ({
-        tipo: e.tipo, alcance: { tipo: p.alcance.tipo, valores: [...p.alcance.valores] }, valor: e.referencia ? 0 : valorNumerico(e.valor), unidad: e.unidad,
-        aplicacion: aplicacionDe(e, p.aniosProyectados), ...(e.referencia ? { referencia: e.referencia } : {}),
-      })),
+      .map((e) => {
+        const destino = e.destino ? (p.catalogo ? destinoEfectivo(e.destino, p.catalogo, p.alcance) : e.destino) : p.alcance;
+        return {
+          tipo: e.tipo, alcance: { tipo: destino.tipo, valores: [...destino.valores] }, valor: e.referencia ? 0 : valorNumerico(e.valor), unidad: e.unidad,
+          aplicacion: aplicacionDe(e, p.aniosProyectados), ...(e.referencia ? { referencia: e.referencia } : {}),
+        };
+      }),
   };
 }
 
@@ -138,10 +173,11 @@ const normalizado = (esc: Escenario, conNombre: boolean) => JSON.stringify({
   horizonte: esc.horizonte_anios,
   semilla: esc.semilla,
   realizaciones: esc.realizaciones,
-  palancas: esc.palancas.map((p) => ({
+  // El orden de las palancas no cambia el cálculo (los factores se multiplican y las sumas conmutan): una huella estable al recargar un escenario.
+  palancas: esc.palancas.map((p) => JSON.stringify({
     tipo: p.tipo, alcance: { tipo: p.alcance.tipo, valores: [...p.alcance.valores].sort() }, valor: p.valor, unidad: p.unidad, referencia: p.referencia ?? null,
     aplicacion: { modo: p.aplicacion.modo, desde: p.aplicacion.desde ?? null, hasta: p.aplicacion.hasta ?? null },
-  })),
+  })).sort(),
 });
 
 /** Huella de lo que cambia las cifras (todo menos el nombre). */
@@ -149,17 +185,24 @@ export const huellaCalculo = (esc: Escenario): string => normalizado(esc, false)
 /** Huella completa (con el nombre): decide si hay cambios por guardar. */
 export const huellaCompleta = (esc: Escenario): string => normalizado(esc, true);
 
-/** Formulario de un escenario guardado. `exacto` es falso si trae palancas que el formulario no puede representar (repetidas o sobre otro alcance). */
+/** Formulario de un escenario guardado: la palanca sobre el alcance de la vista es el ajuste principal; las demás (otro destino o repetidas) pasan a ajustes adicionales.
+ * `exacto` es falso solo si trae una variable que el formulario no ofrece. */
 export function desdeEscenario(esc: Escenario, descriptores: readonly PalancaDescriptor[]): { estados: EstadoPalanca[]; exacto: boolean } {
   const estados = estadosIniciales(descriptores, esGrupal(esc.alcance_vista));
   const mismoAlcance = (a: Alcance) => a.tipo === esc.alcance_vista.tipo && [...a.valores].sort().join("\u0000") === [...esc.alcance_vista.valores].sort().join("\u0000");
-  const puestas = new Set<TipoPalanca>();
+  const principales = new Set<TipoPalanca>();
   let exacto = true;
+  let n = 0;
   for (const p of esc.palancas) {
     const i = estados.findIndex((e) => e.tipo === p.tipo);
-    if (i < 0 || puestas.has(p.tipo) || !mismoAlcance(p.alcance)) { exacto = false; continue; }
-    puestas.add(p.tipo);
-    estados[i] = { ...estados[i], valor: String(p.valor), unidad: p.unidad, modo: p.aplicacion.modo, desde: p.aplicacion.desde ?? null, hasta: p.aplicacion.hasta ?? null, referencia: p.referencia ?? null };
+    if (i < 0) { exacto = false; continue; }
+    const parte: ParteAjuste = { valor: String(p.valor), unidad: p.unidad, modo: p.aplicacion.modo, desde: p.aplicacion.desde ?? null, hasta: p.aplicacion.hasta ?? null, referencia: p.referencia ?? null };
+    if (!principales.has(p.tipo) && mismoAlcance(p.alcance)) {
+      principales.add(p.tipo);
+      estados[i] = { ...estados[i], ...parte };
+    } else {
+      estados[i] = { ...estados[i], extras: [...(estados[i].extras ?? []), { ...parte, id: `a${++n}`, destino: { tipo: p.alcance.tipo, valores: [...p.alcance.valores] } }] };
+    }
   }
   return { estados, exacto };
 }

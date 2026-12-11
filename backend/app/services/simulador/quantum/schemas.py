@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from app.services.simulador.quantum.palancas import Alcance, Aplicacion, TipoPalanca
 
 
 class Banda(BaseModel):
@@ -375,3 +377,72 @@ class Validacion(BaseModel):
     cobertura_ucn_ensanchada: dict[int, float]
     escala_relativa_ucn: dict[int, float]
     origenes: list[OrigenValidado]
+
+
+# ---------------------------------------------------------------------------------------------------- sweep (D140, part B)
+class PlantillaPalanca(BaseModel):
+    """The lever a sweep tries on every group: a lever without scope (the group is the scope). A ``alcance`` sent along is ignored."""
+
+    tipo: TipoPalanca
+    valor: float
+    unidad: Literal["absoluto", "porcentaje", "pp", "personas"]
+    aplicacion: Aplicacion
+    referencia: Literal["mejor", "peor", "reciente"] | None = None
+    alcance: Alcance | None = None
+
+
+class SolicitudBarrido(BaseModel):
+    """``realizaciones`` is bounded by ``nucleo.barrido`` (``ErrorPalanca`` with a field-level message), like in a scenario."""
+
+    alcance_vista: Alcance
+    horizonte_anios: Literal[1, 3, 5, 10, 15]
+    palanca: PlantillaPalanca
+    agrupar_por: Literal["facultad", "carrera"]
+    realizaciones: int = 100
+    semilla: int = Field(ge=0, le=2 ** 63 - 1)
+    # Only these groups run (faculty names or program codes, as ``agrupar_por`` says), in the canonical order; unknown keys are an error. ``None``:
+    # all of them. ``[]`` runs nothing (not even the base) and only returns ``grupos_todos``. Batches give the rows of the full call.
+    grupos: list[str] | None = None
+
+
+class FilaBarrido(BaseModel):
+    """One group of the sweep. The ``delta_*`` figures are expected values of the lever on the group against the base, aggregated over the
+    whole view scope: stock of the last projected year, egresses added up over the horizon and tuition revenue of the last year (``None`` without
+    finance data). ``por100_*`` are the same per 100 base entrants of the group (``None`` when it has none). A group the lever cannot apply to
+    has ``motivo`` (``sin_tramo_vacantes``, ``sin_ingresos_base``, ``fuera_de_tope``, ``referencia_sin_historia``) and no figures."""
+
+    grupo: str
+    nombre: str
+    facultad: str
+    n_carreras: int
+    ingresos_base: float
+    motivo: str | None = None
+    delta_matricula: float | None = None
+    delta_egresos: float | None = None
+    delta_ingreso: float | None = None
+    por100_matricula: float | None = None
+    por100_egresos: float | None = None
+    por100_ingreso: float | None = None
+    avisos: list[str] = Field(default_factory=list)
+
+
+class GrupoBarrido(BaseModel):
+    grupo: str
+    nombre: str
+    facultad: str
+    n_carreras: int
+
+
+class ResultadoBarrido(BaseModel):
+    version_datos: str
+    version_vigente: bool
+    version_motor: str
+    semilla: int
+    realizaciones: int
+    horizonte_anios: int
+    anios: list[int]
+    anio_final: int
+    agrupar_por: Literal["facultad", "carrera"]
+    # Every group of the view in canonical order, even when ``solicitud.grupos`` ran only a subset (``filas`` follows the same order).
+    grupos_todos: list[GrupoBarrido]
+    filas: list[FilaBarrido]
