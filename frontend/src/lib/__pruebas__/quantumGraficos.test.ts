@@ -49,6 +49,20 @@ describe("opcionMatricula", () => {
     assert.ok((ancho.areaStyle?.opacity ?? 0) > 0);
     assert.equal(suelo.areaStyle?.opacity, 0);
   });
+  type Leyenda = { legend: { data: { name: string; icon?: string }[] }; grid: { top: number }; series: (S & { itemStyle?: { color?: string } })[] };
+  const ley = opcionMatricula(h, serie([950, 960, 970]), serie([950, 1000, 1100]), [2024, 2025, 2026], [{ anio: 2023, matricula_oficial: 1000, programas: 2 }]) as unknown as Leyenda;
+  const icono = (n: string) => ley.legend.data.find((d) => d.name === n)?.icon;
+  it("legend icons show the line style itself: solid, dashed, diamond", () => {
+    assert.equal(icono("Histórico"), icono("Escenario"));
+    assert.notEqual(icono("Base"), icono("Escenario"));
+    assert.match(icono("Base") ?? "", /^path:/);
+    assert.equal(icono("Cifra oficial (SIES)"), "diamond");
+  });
+  it("the band legend swatch uses the band colour", () => {
+    const ancho = ley.series.find((s) => s.name === "Banda 5–95 %")!;
+    assert.equal(ancho.itemStyle?.color, (ancho.areaStyle as { color?: string }).color);
+  });
+  it("leaves room for a legend that wraps to two rows", () => assert.ok(ley.grid.top >= 56));
 });
 
 const cerca = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
@@ -85,9 +99,26 @@ describe("opcionSankey", () => {
     const o = opcionSankey({ ...flujo, traslados_entrantes: 0, dejo_ucn: 0 }) as Op;
     assert.ok(o.series[0].links.every((l) => l.value > 0));
   });
+  it("keeps every node in a fixed order, year after year (no relayout)", () => {
+    const s = op.series[0] as unknown as { layoutIterations: number; nodeGap: number };
+    assert.equal(s.layoutIterations, 0);
+    assert.ok(s.nodeGap >= 16, "small nodes need room for their labels");
+    const orden = ["previo", "ingresos", "traslados", "matricula", "siguen", "egresos", "dejo_ucn", "eliminacion", "cambio_programa"];
+    assert.deepEqual(data.map((n) => n.name), orden);
+    const otro = opcionSankey({ ...flujo, egresos: 900, siguen: 220 }) as Op;
+    assert.deepEqual(otro.series[0].data.map((n) => n.name), orden);
+  });
+  it("labels each node with its count", () => {
+    const nodo = (op.series[0].data as unknown as { name: string; label: { formatter: string } }[]).find((n) => n.name === "siguen");
+    assert.equal(nodo?.label.formatter, `${NODOS_SANKEY.siguen} · 1.000`);
+  });
+  it("shows a small but nonzero flow as <1, never as 0", () => {
+    const o = opcionSankey({ ...flujo, cambio_programa: 0.2, siguen: 1029.8 }) as unknown as { series: { data: { name: string; label: { formatter: string } }[] }[] };
+    assert.equal(o.series[0].data.find((n) => n.name === "cambio_programa")?.label.formatter, `${NODOS_SANKEY.cambio_programa} · <1`);
+  });
   it("labels the prior stock as served, not estimated", () => {
     const nodo = (op.series[0].data as unknown as { name: string; label: { formatter: string } }[]).find((n) => n.name === "previo");
-    assert.equal(nodo?.label.formatter, NODOS_SANKEY.previo);
+    assert.ok(nodo?.label.formatter.startsWith(NODOS_SANKEY.previo));
     assert.doesNotMatch(NODOS_SANKEY.previo, /estimad/);
   });
 });

@@ -30,7 +30,8 @@ export function QuantumMatricula({ base, r, cargando }: { base: BaseQuantum; r: 
   const interrupcion = textoInterrupcion(base.interrupcion_pct);
   return (
     <section className={`${CARD} h-full min-w-0 space-y-3 ${opacidadCarga(cargando)}`} aria-label={TX.graficoTitulo} aria-busy={cargando}>
-      <Titulo sub={<QuantumNotaCorta texto={TX.leyenda} detalle={base.oficial.length > 0 ? `${TX.leyendaDetalle} ${TX.oficialNota}` : TX.leyendaDetalle} />}>{TX.graficoTitulo}</Titulo>
+      {/* The chart legend already draws each line type; only the official figure needs a word. */}
+      <Titulo sub={base.oficial.length > 0 ? <QuantumNotaCorta texto={TX.oficialCorta} detalle={TX.oficialNota} /> : undefined}>{TX.graficoTitulo}</Titulo>
       <MarcoGrafico descripcion={TX.graficoAria} datos={tabla}>
         <EChartsChart option={opcion} height={ALTO_GRAFICO} ariaLabel={TX.graficoAria} />
       </MarcoGrafico>

@@ -248,8 +248,7 @@ export const QUANTUM_TEXTOS = {
   resultados: {
     graficoTitulo: "Matrícula activa por año",
     graficoAria: "Matrícula activa por año: histórico, línea base, escenario y rango de 5 a 95 %",
-    leyenda: "Continua: histórico. Punteada: base. Acento: escenario. Banda: 5 a 95 %.",
-    leyendaDetalle: "Línea continua: histórico observado. Punteada: línea base. Color de acento: escenario. Banda: rango de 5 a 95 %.",
+    oficialCorta: "Rombos: cifra oficial (SIES), con otra definición.",
     impacto: "Impacto frente a la base",
     matricula: "Matrícula {anio}",
     rango: "Rango 5–95 %",
@@ -259,7 +258,7 @@ export const QUANTUM_TEXTOS = {
     titulados: "Titulados acumulados",
     avisos: "Avisos de estas cifras",
     oficial: "Cifra oficial (SIES)",
-    oficialNota: "Puntos: cifra oficial (SIES) de matrícula, que usa otra definición; la proyección no la reemplaza.",
+    oficialNota: "Rombos: cifra oficial (SIES) de matrícula, que usa otra definición; la proyección no la reemplaza.",
     interrupcion: "En el corte, el {pct} % de la matrícula del alcance está en interrupción de estudios: se cuenta como matrícula (la interrupción no es salida).",
     columnas: { anio: "Año", historico: "Histórico", oficial: "Oficial (SIES)", base: "Base", escenario: "Escenario", rango: "Rango 5–95 %", diferencia: "Diferencia" },
   },

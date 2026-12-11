@@ -26,16 +26,26 @@ export function opcionMatricula(historico: readonly PuntoHistorico[], base: Seri
   const piso = proyectada(esc.matricula_activa, (b) => b.p5);
   const ancho = proyectada(esc.matricula_activa, (b) => b.p95 - b.p5);
   const sinSimbolo = { showSymbol: false, silent: true, tooltip: { show: false } };
+  // The legend draws each line as it is (solid, dashed, diamond), so the chart needs no separate key in text.
+  const LINEA = "path://M0,0h16v2h-16z";
+  const PUNTEADA = "path://M0,0h4v2h-4zM6,0h4v2h-4zM12,0h4v2h-4z";
+  const leyenda = [
+    { name: "Histórico", icon: LINEA },
+    ...(oficial.length > 0 ? [{ name: nombreOficial, icon: "diamond" }] : []),
+    { name: "Base", icon: PUNTEADA },
+    { name: "Escenario", icon: LINEA },
+    { name: "Banda 5–95 %", icon: "roundRect" },
+  ];
   return {
     animation: false,
-    grid: { left: 8, right: 16, top: 40, bottom: 8, containLabel: true },
-    legend: { top: 0, data: ["Histórico", ...(oficial.length > 0 ? [nombreOficial] : []), "Base", "Escenario", "Banda 5–95 %"], textStyle: { color: PALETA.muted, fontSize: 13 } },
+    grid: { left: 8, right: 16, top: 60, bottom: 8, containLabel: true },   // room for a legend that wraps to two rows
+    legend: { top: 0, data: leyenda, itemWidth: 22, itemHeight: 12, itemGap: 16, textStyle: { color: PALETA.muted, fontSize: 13 } },
     tooltip: { trigger: "axis", valueFormatter: (v: unknown) => (v == null ? "—" : formatoCifra(Number(v))) },
     xAxis: { type: "category", data: eje.map(String), boundaryGap: false },
     yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => formatoCifra(v) }, splitLine: { lineStyle: { color: PALETA.linea } } },
     series: [
       { name: "Banda 5–95 % (suelo)", type: "line", stack: "banda", data: piso, lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 }, ...sinSimbolo },
-      { name: "Banda 5–95 %", type: "line", stack: "banda", data: ancho, lineStyle: { opacity: 0 }, areaStyle: { color: PALETA.azul, opacity: 0.22 }, ...sinSimbolo },
+      { name: "Banda 5–95 %", type: "line", stack: "banda", data: ancho, lineStyle: { opacity: 0 }, itemStyle: { color: PALETA.azul, opacity: 0.4 }, areaStyle: { color: PALETA.azul, opacity: 0.22 }, ...sinSimbolo },
       { name: "Histórico", type: "line", data: dHistorico, itemStyle: { color: PALETA.fg }, lineStyle: { color: PALETA.fg, width: 2.5, type: "solid" }, symbolSize: 6, z: 3 },
       ...(oficial.length > 0 ? [{ name: nombreOficial, type: "scatter", data: dOficial, symbol: "diamond", symbolSize: 10, itemStyle: { color: PALETA.serie3 }, z: 5 }] : []),
       { name: "Base", type: "line", data: proyectada(base.matricula_activa, (b) => b.esperado), itemStyle: { color: PALETA.neutro }, lineStyle: { color: PALETA.neutro, width: 2, type: "dashed" }, showSymbol: false, z: 2 },
@@ -44,16 +54,17 @@ export function opcionMatricula(historico: readonly PuntoHistorico[], base: Seri
   };
 }
 
+/** Nodes in their fixed drawing order: continuing students on top, then the exits from largest to smallest on average. */
 export const NODOS_SANKEY = {
   previo: "Vienen del año anterior",
   ingresos: "Ingresos",
   traslados: "Traslados entrantes",
   matricula: "Matrícula del año",
-  egresos: "Egresos",
-  cambio_programa: "Cambio de programa",
-  eliminacion: "Eliminación",
-  dejo_ucn: "Dejó la UCN",
   siguen: "Siguen estudiando",
+  egresos: "Egresos",
+  dejo_ucn: "Dejó la UCN",
+  eliminacion: "Eliminación",
+  cambio_programa: "Cambio de programa",
 } as const;
 
 /**
@@ -65,11 +76,13 @@ export function opcionSankey(flujo: Flujo): Record<string, unknown> {
   const color = { previo: PALETA.azul, ingresos: PALETA.azulClaro, traslados: PALETA.serie3, matricula: PALETA.azul, egresos: PALETA.serie3, cambio_programa: PALETA.neutro, eliminacion: PALETA.adverso, dejo_ucn: PALETA.tierraClara, siguen: PALETA.azul };
   const profundidad: Record<keyof typeof NODOS_SANKEY, number> = { previo: 0, ingresos: 0, traslados: 0, matricula: 1, egresos: 2, cambio_programa: 2, eliminacion: 2, dejo_ucn: 2, siguen: 2 };
   const claves = Object.keys(NODOS_SANKEY) as (keyof typeof NODOS_SANKEY)[];
-  const nodos = claves.map((k) => ({
-    name: k, depth: profundidad[k], label: { formatter: NODOS_SANKEY[k] }, itemStyle: { color: color[k], borderColor: "rgba(0,0,0,0.35)" },
-  }));
   const entradas: [keyof typeof NODOS_SANKEY, number][] = [["previo", flujo.previo], ["ingresos", flujo.ingresos], ["traslados", flujo.traslados_entrantes]];
-  const salidas: [keyof typeof NODOS_SANKEY, number][] = [["egresos", flujo.egresos], ["cambio_programa", flujo.cambio_programa], ["eliminacion", flujo.eliminacion], ["dejo_ucn", flujo.dejo_ucn], ["siguen", flujo.siguen]];
+  const salidas: [keyof typeof NODOS_SANKEY, number][] = [["siguen", flujo.siguen], ["egresos", flujo.egresos], ["dejo_ucn", flujo.dejo_ucn], ["eliminacion", flujo.eliminacion], ["cambio_programa", flujo.cambio_programa]];
+  const total = entradas.reduce((s, [, v]) => s + v, 0);
+  const valorDe: Record<keyof typeof NODOS_SANKEY, number> = { ...Object.fromEntries([...entradas, ...salidas]), matricula: total } as Record<keyof typeof NODOS_SANKEY, number>;
+  const nodos = claves.map((k) => ({
+    name: k, depth: profundidad[k], label: { formatter: `${NODOS_SANKEY[k]} · ${valorDe[k] > 0 && valorDe[k] < 0.5 ? "<1" : formatoCifra(Math.round(valorDe[k]))}` }, itemStyle: { color: color[k], borderColor: "rgba(0,0,0,0.35)" },
+  }));
   const links = [
     ...entradas.map(([source, value]) => ({ source, target: "matricula", value, lineStyle: { color: color[source], opacity: 0.4 } })),
     ...salidas.map(([target, value]) => ({ source: "matricula", target, value, lineStyle: { color: color[target], opacity: 0.4 } })),
@@ -87,7 +100,8 @@ export function opcionSankey(flujo: Flujo): Record<string, unknown> {
       },
     },
     series: [{
-      type: "sankey", data: nodos, links, left: 8, right: 150, top: 8, bottom: 8, nodeGap: 10, nodeWidth: 14, draggable: false, emphasis: { focus: "adjacency" },
+      // layoutIterations 0: nodes keep the data order every year, so moving the timeline never reshuffles them.
+      type: "sankey", data: nodos, links, layoutIterations: 0, left: 8, right: 210, top: 8, bottom: 8, nodeGap: 18, nodeWidth: 14, draggable: false, emphasis: { focus: "adjacency" },
       label: { color: PALETA.fg, fontSize: 13 }, lineStyle: { curveness: 0.5 },
     }],
   };
