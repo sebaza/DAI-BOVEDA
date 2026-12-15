@@ -20,6 +20,11 @@ export const AFECTA_A: readonly AfectaA[] = ["ambas", "eliminacion", "abandono"]
 /** Con `referencia`, el servidor ignora `valor` (se envía 0). Solo retención de primer año y salida posterior la admiten, y solo con `afecta` «ambas». `afecta` no viaja cuando es «ambas». */
 export interface Palanca { tipo: TipoPalanca; alcance: Alcance; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica; afecta?: AfectaA }
 export type Horizonte = 1 | 3 | 5 | 10 | 15;
+/** D144: cómo se creó un escenario a partir de texto. Solo un registro: no entra en el cálculo ni en la huella de las cifras. */
+export type OrigenSugerencia = "dicho" | "supuesto";
+export interface SugerenciaOrigen { tipo: string; alcance: Alcance; valor: number; unidad: string; aplicacion: Aplicacion; origen: OrigenSugerencia; frase: string; porque: string; alternativa?: string | null }
+export interface SinVariableTexto { frase: string; motivo: string }
+export interface OrigenTexto { textos: string[]; sugerencias: SugerenciaOrigen[]; sin_variable: SinVariableTexto[]; modelo?: string | null }
 export interface Escenario {
   nombre: string;
   alcance_vista: Alcance;
@@ -27,7 +32,24 @@ export interface Escenario {
   palancas: Palanca[];
   semilla: number;
   realizaciones: number;
+  /** Solo si el escenario se creó desde texto; ausente en los demás (así su huella no cambia). */
+  origen_texto?: OrigenTexto;
 }
+
+// ---- Asistente de texto (D144, espejo de sugerencias.py) ----
+export type CodigoProblema = "fuera_de_rango" | "no_aplicable";
+/** Una variable que la IA propone mover. `valor` ya viene en la unidad de la variable (un cambio relativo ya está convertido a puntos con la base del alcance). */
+export interface SugerenciaTexto {
+  id: string; tipo: TipoPalanca; origen: OrigenSugerencia; frase: string; porque: string; alternativa: string | null;
+  valor: number; unidad: UnidadPalanca; alcance: Alcance; aplicacion: Aplicacion;
+  valor_pedido: number | null; relativo: boolean;
+  /** Tasa del alcance en %, y la que resultaría con `valor`; `null` si la variable no es una tasa. */
+  base: number | null; resultante: number | null;
+  problema: string | null; codigo_problema: CodigoProblema | null;
+  carreras: number | null; con_historia: boolean;
+}
+export interface PropuestaTexto { nombre: string; resumen: string; sugerencias: SugerenciaTexto[]; sin_variable: SinVariableTexto[]; conflicto: string | null; modelo: string | null }
+export interface SolicitudAsistente { texto: string; alcance_vista: Alcance; horizonte_anios: Horizonte; textos_previos: string[]; propuesta: PropuestaTexto | null }
 
 /** Matrícula esperada e ingreso por arancel de una carrera, por año (orden de `anios`); el ingreso es `null` sin datos de ingresos. */
 export interface CarreraCampus { codigo: string; nombre: string; matricula_base: number[]; matricula_escenario: number[]; ingreso_base?: number[] | null; ingreso_escenario?: number[] | null; costo_base?: number[] | null; costo_escenario?: number[] | null; investigacion_base?: number[] | null; investigacion_escenario?: number[] | null }
