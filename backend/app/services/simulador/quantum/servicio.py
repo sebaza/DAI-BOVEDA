@@ -67,8 +67,9 @@ def _insumos(conn, version: Optional[str], *, con_backtest: bool = True, vacante
     snapshot) replaces the live mart, which is then not read."""
     usada, vigente, paquete = _cargar(conn, version)
     fin = datos.cargar_finanzas(conn, paquete.motor)
+    costos = datos.cargar_costos(conn, paquete.motor)
     bt = validacion.cargar_backtest(usada, paquete) if con_backtest else None
-    return Insumos(version_datos=usada, paquete=paquete, vacantes=dict(vacantes) if vacantes is not None else _vacantes(conn), fin=fin, bt=bt), vigente
+    return Insumos(version_datos=usada, paquete=paquete, vacantes=dict(vacantes) if vacantes is not None else _vacantes(conn), fin=fin, bt=bt, costos=costos), vigente
 
 
 # ------------------------------------------------------------------------------------------------------ run
@@ -84,7 +85,8 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
     insumos, vigente = _insumos(conn, version, vacantes=vacantes_d131)
     resultado = nucleo.ejecutar(insumos, esc, d131_vigente=d131_vigente, cancelada=cancelada)
     resultado = resultado.model_copy(update={"version_vigente": insumos.version_datos == vigente})
-    firma = huella(esc, insumos.version_datos, resultado.huella_d131, insumos.fin.version if insumos.fin is not None else None)
+    firma = huella(esc, insumos.version_datos, resultado.huella_d131, insumos.fin.version if insumos.fin is not None else None,
+                   insumos.costos.version if insumos.costos is not None else None)
     escenarios.get_repository().auditar(usuario.email, firma, insumos.version_datos, escenario_id)  # fail closed: raises before anything is returned
     return resultado
 

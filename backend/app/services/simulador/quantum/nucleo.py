@@ -20,8 +20,10 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 from app.services.simulador.quantum import datos, historia as modulo_historia, mezcla, radiografia, validacion as modulo_validacion
+from app.services.simulador.quantum import costos as modulo_costos
 from app.services.simulador.quantum import finanzas as modulo_finanzas
 from app.services.simulador.quantum.datos import CacheVersiones
+from app.services.simulador.quantum.costos import Costos
 from app.services.simulador.quantum.finanzas import AjustesFinanzas, Finanzas
 from app.services.simulador.quantum.identidad import huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, semestres_del_horizonte, sortear_tasas
@@ -29,9 +31,9 @@ from app.services.simulador.quantum.palancas import (
     _EFECTO, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, RANGOS, Alcance, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
     limite_absoluto, metrica_base, parte_eliminacion, resolver, titulacion_base, validar)
 from app.services.simulador.quantum.schemas import (
-    Banda, BaseQuantum, CatalogoPrograma, FilaCohorte, FilaIngresoUnidad, Flujo, HistoricoPalanca, IngresoPagador, Metricas, OrigenValidado,
-    PalancaDescriptor,
-    FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoEjecucion, ResultadoFinanzas, Serie, SerieValidada,
+    Banda, BaseQuantum, CarreraCampus, CatalogoPrograma, FilaCohorte, FilaIngresoUnidad, Flujo, HistoricoPalanca, IngresoPagador, InfoCostosCampus, Metricas, OrigenValidado,
+    PalancaDescriptor, UnidadCampus,
+    FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoCampus, ResultadoEjecucion, ResultadoFinanzas, Serie, SerieValidada,
     SolicitudBarrido, Validacion)
 
 
@@ -97,7 +99,7 @@ def _como_vacantes(instantanea: Optional[Mapping[str, Sequence[Any]]]) -> Option
 class Insumos:
     """Everything one run needs, already loaded: ``version_datos`` of the package, the ``paquete``, the D131 vacancy steps by program code
     (``{}`` when the mart of the simulator was not exported), the finance document aligned to the programs (``None`` without finance data) and
-    the backtest of the package (``validacion.cargar_backtest``). ``bt`` may be ``None`` only for ``base`` (which does not read it); ``ejecutar``
+    the backtest of the package (``validacion.cargar_backtest``) and, optionally, the cost document. ``bt`` may be ``None`` only for ``base`` (which does not read it); ``ejecutar``
     and ``validacion`` need it."""
 
     version_datos: str
@@ -105,6 +107,8 @@ class Insumos:
     vacantes: Dict[str, List[dict]]
     fin: Optional[Finanzas]
     bt: Optional[dict]
+    # Direct teaching cost aligned to the programs (``None`` without a cost document): only the campus block reads it.
+    costos: Optional[Costos] = None
 
     def backtest(self) -> dict:
         if self.bt is None:
@@ -314,18 +318,18 @@ def ejecutar(insumos: Insumos, esc: Escenario, *, vacantes_d131: Optional[Mappin
     The result is cached by its fingerprint (``huella``: scenario, data and engine versions, D131 inputs, finance version) and the very objects
     it was computed from. Engine runs are cached by their inputs, so a lever edit reuses the base projection and a change of view scope only
     aggregates. ``version_vigente`` is always ``True`` here: the caller that knows the current version overrides it."""
-    usada, paquete, fin, bt = insumos.version_datos, insumos.paquete, insumos.fin, insumos.backtest()
+    usada, paquete, fin, bt, costos = insumos.version_datos, insumos.paquete, insumos.fin, insumos.backtest(), insumos.costos
     motor = paquete.motor
     vacantes = dict(vacantes_d131) if vacantes_d131 is not None else dict(insumos.vacantes)
     ajustes, avisos_palancas = resolver(esc, motor, vacantes, paquete.ingresos_base, historia=paquete.historia)
     modulo_finanzas.validar_finanzas(esc, motor, fin)
     d131 = huella_d131(_instantanea(esc, vacantes, motor))
-    firma = huella(esc, usada, d131, fin.version if fin is not None else None)
+    firma = huella(esc, usada, d131, fin.version if fin is not None else None, costos.version if costos is not None else None)
     clave = (firma, bool(d131_vigente))
-    resultado = _en_cache(_RESULTADOS, clave, paquete, bt, fin)
+    resultado = _en_cache(_RESULTADOS, clave, paquete, bt, fin, costos)
     if resultado is None:
-        resultado = _calcular(esc, usada, paquete, bt, vacantes, ajustes, avisos_palancas, d131, d131_vigente, cancelada, fin)
-        _RESULTADOS.poner(clave, ((paquete, bt, fin), resultado))
+        resultado = _calcular(esc, usada, paquete, bt, vacantes, ajustes, avisos_palancas, d131, d131_vigente, cancelada, fin, costos)
+        _RESULTADOS.poner(clave, ((paquete, bt, fin, costos), resultado))
     if cancelada():
         raise EjecucionCancelada()
     return resultado
@@ -333,7 +337,7 @@ def ejecutar(insumos: Insumos, esc: Escenario, *, vacantes_d131: Optional[Mappin
 
 def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[str, Any], vacantes: Mapping[str, List[dict]], ajustes: Ajustes,
               avisos_palancas: Sequence[str], d131: str, d131_vigente: bool, cancelada: Callable[[], bool],
-              fin: Optional[Finanzas] = None) -> ResultadoEjecucion:
+              fin: Optional[Finanzas] = None, costos: Optional[Costos] = None) -> ResultadoEjecucion:
     motor = paquete.motor
     ajustes_base, _ = resolver(esc.model_copy(update={"palancas": []}), motor, dict(vacantes), paquete.ingresos_base, historia=paquete.historia)
     proy_b = _proyeccion(paquete, usada, ajustes_base, esc, cancelada)
@@ -402,7 +406,41 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios),
         cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios, medible), rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible,
         periodos_por_anio=[por_anio.get(a, []) for a in anios], avisos=avisos, supuestos=supuestos, aviso_validacion=modulo_validacion.aviso_validacion(bt),
-        finanzas=finanzas, radiografia=radiografia_)
+        finanzas=finanzas, radiografia=radiografia_, campus=_campus(motor, paquete, fin, proy_b, proy_e, montos_b, montos_e, costos))
+
+
+def _campus(motor, paquete: datos.Paquete, fin: Optional[Finanzas], proy_b, proy_e, montos_b, montos_e, costos: Optional[Costos] = None) -> ResultadoCampus:
+    """Expected students and income of every program of the engine (never the view scope), grouped by (campus, faculty): expectation row only, like
+    ``_finanzas``. Income is the stock times the sum of the income payers' amounts; ``None`` without finance data. Reuses the amounts of the run.
+    Direct teaching cost (``costos``; ``None`` without a cost document): the fee follows each run's enrolment, the fixed parts the base run's."""
+    mat_b, mat_e = proy_b.matricula_activa[0], proy_e.matricula_activa[0]  # (A, P)
+    ing_b = ing_e = None
+    if fin is not None:
+        ing_b = mat_b * montos_b[:, :, :fin.n_ingreso].sum(-1)
+        ing_e = mat_e * montos_e[:, :, :fin.n_ingreso].sum(-1)
+    cos_b = cos_e = inv = info = None
+    if costos is not None:
+        cos_b, cos_e = modulo_costos.costo(costos, mat_b, mat_b), modulo_costos.costo(costos, mat_e, mat_b)
+        inv = modulo_costos.investigacion(costos, mat_b)  # fixed: the same in both runs
+        info = InfoCostosCampus(version_costos=costos.version, anio_base=costos.anio_base,
+                                carreras_sin_datos=modulo_costos.sin_datos_con_matricula(costos, mat_b, mat_e))
+    nombres = {c["cod_programa"]: c.get("nombre") for c in paquete.catalogo}
+    lista = lambda m, i: None if m is None else [float(v) for v in m[:, i]]
+    grupos: Dict[Tuple[str, str], List[int]] = {}
+    for i in range(len(motor.programas)):
+        grupos.setdefault((motor.sede[i] or "", motor.facultad[i]), []).append(i)
+    unidades = []
+    for (sede, facultad), miembros in sorted(grupos.items()):
+        miembros = sorted(miembros, key=lambda i: motor.programas[i])
+        carreras = [CarreraCampus(codigo=motor.programas[i], nombre=str(nombres.get(motor.programas[i]) or motor.programas[i]),
+                                  matricula_base=lista(mat_b, i), matricula_escenario=lista(mat_e, i), ingreso_base=lista(ing_b, i),
+                                  ingreso_escenario=lista(ing_e, i), costo_base=lista(cos_b, i), costo_escenario=lista(cos_e, i),
+                                  investigacion_base=lista(inv, i), investigacion_escenario=lista(inv, i)) for i in miembros]
+        suma = lambda campo: None if getattr(carreras[0], campo) is None else [float(v) for v in np.sum([getattr(c, campo) for c in carreras], axis=0)]
+        unidades.append(UnidadCampus(sede=sede, facultad=facultad, carreras=carreras, **{c: suma(c) for c in (
+            "matricula_base", "matricula_escenario", "ingreso_base", "ingreso_escenario", "costo_base", "costo_escenario",
+            "investigacion_base", "investigacion_escenario")}))
+    return ResultadoCampus(unidades=unidades, costos=info)
 
 
 def _de_alcance(avisos: Sequence[str], codigos: set) -> List[str]:

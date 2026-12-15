@@ -44,12 +44,15 @@ class TramoD131(BaseModel):
 InstantaneaD131 = dict[str, list[TramoD131]]
 
 
-def huella(esc: Escenario, version_datos: str, d131: str = "", version_finanzas: str | None = None) -> str:
+def huella(esc: Escenario, version_datos: str, d131: str = "", version_finanzas: str | None = None, version_costos: str | None = None) -> str:
     """sha256 of the canonical JSON of scenario + data version + engine version + content hash of the D131 steps used (``d131``) + the finance
-    version used (``version_finanzas``; left out of the document when there is none, so runs without finance data keep their fingerprint)."""
+    version used (``version_finanzas``) and the cost version used (``version_costos``); each is left out of the document when there is none, so runs
+    without that data keep their fingerprint."""
     doc = {"escenario": esc.model_dump(mode="json"), "version_datos": version_datos, "version_motor": VERSION_MOTOR, "d131": d131}
     if version_finanzas:
         doc["version_finanzas"] = version_finanzas
+    if version_costos:
+        doc["version_costos"] = version_costos
     canon = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
 

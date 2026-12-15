@@ -209,6 +209,56 @@ class ResultadoRadiografia(BaseModel):
     ingresos: RadiografiaIngresos | None = None
 
 
+class CarreraCampus(BaseModel):
+    """Expected students and tuition income of one program by year (``anios`` order); income is ``None`` when no finance data is loaded."""
+
+    codigo: str
+    nombre: str
+    matricula_base: list[float]
+    matricula_escenario: list[float]
+    ingreso_base: list[float] | None = None
+    ingreso_escenario: list[float] | None = None
+    # Direct teaching cost by year (``anios`` order); ``None`` when no cost document is loaded.
+    costo_base: list[float] | None = None
+    costo_escenario: list[float] | None = None
+    # The research part INSIDE the cost (never added to it); ``None`` when the cost document does not say.
+    investigacion_base: list[float] | None = None
+    investigacion_escenario: list[float] | None = None
+
+
+class UnidadCampus(BaseModel):
+    """Academic unit (campus + faculty): the same four series as its programs, summed. The pair is the key, so one faculty name in two campuses
+    gives two units. An empty campus stays ``""``."""
+
+    sede: str
+    facultad: str
+    matricula_base: list[float]
+    matricula_escenario: list[float]
+    ingreso_base: list[float] | None = None
+    ingreso_escenario: list[float] | None = None
+    costo_base: list[float] | None = None
+    costo_escenario: list[float] | None = None
+    investigacion_base: list[float] | None = None
+    investigacion_escenario: list[float] | None = None
+    carreras: list[CarreraCampus]
+
+
+class InfoCostosCampus(BaseModel):
+    """Provenance of the cost series: the cost version, its base year (annual pesos of that year, no inflation adjustment) and the programs that
+    have projected students but borrow a per-student cost rate from their faculty, else from the UCN."""
+
+    version_costos: str
+    anio_base: int
+    carreras_sin_datos: list[str]
+
+
+class ResultadoCampus(BaseModel):
+    """Expectation row (no bands) of every program of the engine, whatever the view scope: the campus map always shows the whole university."""
+
+    unidades: list[UnidadCampus]
+    costos: InfoCostosCampus | None = None
+
+
 class ResultadoEjecucion(BaseModel):
     version_datos: str
     version_vigente: bool
@@ -239,6 +289,8 @@ class ResultadoEjecucion(BaseModel):
     finanzas: ResultadoFinanzas | None = None
     # How the engine operates in the view scope (rates of the data version, base against scenario); ``None`` when the scope has no base entrants.
     radiografia: ResultadoRadiografia | None = None
+    # Expected students and income per unit and program over the whole university (independent of the view scope).
+    campus: ResultadoCampus | None = None
 
 
 class CatalogoPrograma(BaseModel):
