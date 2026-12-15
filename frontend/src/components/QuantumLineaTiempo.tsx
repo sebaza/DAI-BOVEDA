@@ -2,7 +2,7 @@
 
 // Línea de tiempo de DAI Quantum: ◀ ▶ ⏯, deslizador por años y velocidad. Solo recorre los años ya calculados (no finge cálculo). Presentacional.
 // El deslizador es un control nativo: Tab para llegar y flechas, Inicio y Fin para moverse.
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { VELOCIDADES, intervaloMs, moverAnio, type Velocidad } from "../lib/quantumVista";
@@ -12,6 +12,7 @@ const TX = QUANTUM_TEXTOS.tiempo;
 
 export function QuantumLineaTiempo({ anios, anio, onAnio, sinMarco = false }: { anios: readonly number[]; anio: number; onAnio: (a: number) => void; sinMarco?: boolean }) {
   const id = useId();
+  const raiz = useRef<HTMLElement | null>(null);
   const [reproduciendo, setReproduciendo] = useState(false);
   const [velocidad, setVelocidad] = useState<Velocidad>(1);
   const indice = Math.max(0, anios.indexOf(anio));
@@ -24,7 +25,11 @@ export function QuantumLineaTiempo({ anios, anio, onAnio, sinMarco = false }: { 
   useEffect(() => {
     if (!reproduciendo) return;
     if (alFinal) { setReproduciendo(false); return; }
-    const t = window.setTimeout(() => onAnio(moverAnio(anios, anio, 1)), intervaloMs(velocidad));
+    // Si la pestaña que la contiene se ocultó, se detiene: el año es común a «Escenarios» y «Campus».
+    const t = window.setTimeout(() => {
+      if (raiz.current?.offsetParent === null) setReproduciendo(false);
+      else onAnio(moverAnio(anios, anio, 1));
+    }, intervaloMs(velocidad));
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reproduciendo, anio, velocidad, alFinal, clave]);
@@ -34,7 +39,7 @@ export function QuantumLineaTiempo({ anios, anio, onAnio, sinMarco = false }: { 
     setReproduciendo((r) => !r);
   };
   return (
-    <section className={`${sinMarco ? "" : CARD} flex flex-wrap items-center gap-4`} aria-label={TX.etiqueta}>
+    <section ref={raiz} className={`${sinMarco ? "" : CARD} flex flex-wrap items-center gap-4`} aria-label={TX.etiqueta}>
       <div className="flex items-center gap-2" role="group" aria-label={TX.etiqueta}>
         <button type="button" className={`${BOTON} min-h-11 w-11 px-0`} aria-label={TX.anterior} disabled={indice <= 0} onClick={() => onAnio(moverAnio(anios, anio, -1))}>◀</button>
         <button type="button" className={`${BOTON} min-h-11 w-11 px-0`} aria-label={TX.siguiente} disabled={alFinal} onClick={() => onAnio(moverAnio(anios, anio, 1))}>▶</button>

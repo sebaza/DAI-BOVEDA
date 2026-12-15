@@ -90,7 +90,7 @@ def _conexion_falsa():
 def estado():
     """Mutable fake of the mart: current version, packages by version and the backtest in force."""
     return {"vigente": "v1", "paquetes": {"v1": hacer_paquete(), "v2": hacer_paquete(ingresos=600.0)}, "backtest": backtest_falso(),
-            "vacantes": vacantes_falsas(), "finanzas": None}
+            "vacantes": vacantes_falsas(), "finanzas": None, "costos": None}
 
 
 @pytest.fixture()
@@ -120,6 +120,7 @@ def api(monkeypatch, estado, repo_esc):
 
     monkeypatch.setattr(datos, "cargar", cargar)
     monkeypatch.setattr(datos, "cargar_finanzas", lambda conn, motor: estado["finanzas"])
+    monkeypatch.setattr(datos, "cargar_costos", lambda conn, motor: estado["costos"])
     monkeypatch.setattr(validacion, "cargar_backtest", lambda version, paquete, *a, **k: estado["backtest"])
     monkeypatch.setattr(sim_repo, "simulador_vacantes", lambda conn: estado["vacantes"])
     servicio.limpiar_caches()
@@ -578,7 +579,7 @@ def test_base_describes_scope_history_and_levers(api):
     j = api.get("/simulador/quantum/base", params={"tipo": "carreras", "valor": "A,B"}, headers=_h(LECTOR)).json()
     assert j["version_datos"] == "v1" and j["horizontes"] == [1, 3, 5, 10, 15]
     assert {c["cod_programa"] for c in j["catalogo"]} == {"A", "B", "C"}
-    assert {p["tipo"] for p in j["palancas"]} == {"matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno"}
+    assert {p["tipo"] for p in j["palancas"]} == {"matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"}
     assert [h["anio"] for h in j["historico"]] == [2022, 2023, 2024, 2025, 2026] and j["historico"][0]["matricula_activa"] == 2000.0
     assert j["oficial"] == [{"anio": 2022, "matricula_oficial": 1100, "programas": 1}] and j["interrupcion_pct"] == pytest.approx(3.0, abs=1.0)
     ucn = api.get("/simulador/quantum/base", headers=_h(LECTOR)).json()
@@ -961,3 +962,21 @@ def test_paquete_route_revalidates_with_the_etag_and_follows_the_data_version(ap
     estado["vigente"] = "v2"
     otra = api.get("/simulador/quantum/paquete", headers={**_h(LECTOR), "If-None-Match": primera.headers["etag"]})
     assert otra.status_code == 200 and otra.json()["version_datos"] == "v2" and otra.headers["etag"] != primera.headers["etag"]
+
+
+def test_paquete_route_never_carries_costs_even_when_they_are_loaded(api, con_finanzas):
+    import dataclasses
+
+    from tests.test_quantum_costos import costos_de_prueba
+
+    base = api.get("/simulador/quantum/paquete", headers=_h(LECTOR))
+    costos = costos_de_prueba(con_finanzas["paquetes"]["v1"])
+    con_finanzas["costos"] = dataclasses.replace(costos, investigacion=costos.planta * 0.5, investigacion_por_est=costos.planta_por_est * 0.5)
+    servicio.limpiar_caches()
+    r = api.get("/simulador/quantum/paquete", headers=_h(LECTOR))
+    assert r.status_code == 200
+    assert b"costo" not in r.content.lower() and b"investigacion" not in r.content.lower() and "costos" not in r.json()
+    assert r.content == base.content  # byte-identical to the package without costs
+    corrida = ejecutar(api, esc()).json()
+    assert corrida["campus"]["costos"]["version_costos"] == "c1"  # the run itself does use them (authorised, local)
+    assert all(u["costo_base"] and u["investigacion_base"] for u in corrida["campus"]["unidades"])

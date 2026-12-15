@@ -6,11 +6,11 @@ figures are aggregates over a scope (program-level aggregates are the finest, as
 """
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
-from app.services.simulador.quantum.palancas import Alcance, Aplicacion, TipoPalanca
+from app.services.simulador.quantum.palancas import Afecta, Alcance, Aplicacion, TipoPalanca
 
 
 class Banda(BaseModel):
@@ -83,6 +83,61 @@ class FilaIngresoUnidad(BaseModel):
     escenario: float
 
 
+class ComponenteCosto(BaseModel):
+    """Expected annual direct cost of one component (``planta``, ``honorarios`` or ``otros``) in the view scope, by year (``anios`` order)."""
+
+    componente: Literal["planta", "honorarios", "otros"]
+    etiqueta: str
+    base: list[float]
+    escenario: list[float]
+
+
+class FilaMargenUnidad(BaseModel):
+    """Expected direct cost, margin and research of a faculty or program of the view scope in the last projected year: the same rows, in the same
+    order and with the same codes as ``ResultadoFinanzas.unidades``. ``investigacion_*`` is ``None`` when the cost document does not say."""
+
+    tipo: Literal["facultad", "carrera"]
+    codigo: str
+    nombre: str
+    facultad: str
+    costo_base: float
+    costo_escenario: float
+    margen_base: float
+    margen_escenario: float
+    investigacion_base: float | None = None
+    investigacion_escenario: float | None = None
+
+
+class ResultadoMargen(BaseModel):
+    """Teaching margin of a run (D142): tuition income minus the direct cost of the academic units, in pesos of the cost document. Local only: the
+    cost document never travels in the published package unless it is asked for. Bands are per year (``anios`` order) and come from the cost and
+    the margin of EACH realization over the view scope (the margin is income - cost within a realization, never a subtraction of percentiles).
+
+    ``investigacion_*`` is the expected research per year, an "of which" INSIDE planta (``None`` when the document does not say). The interface
+    shows the "margin without research" as income - (cost - research); it is not a field. ``carreras_sin_datos`` are the programs of the view that
+    borrow a faculty or UCN rate and have projected students; ``peso_costos_ajenos`` their share (0-1) of the expected base cost of the scope in the
+    last year (``None`` when there are none or the total is not positive). ``no_asignado`` (only in the whole-UCN view): the direct cost the document
+    keeps outside the programs, by bucket."""
+
+    version_costos: str
+    anio_costos: int
+    nota: str
+    rango: Literal["solo_monte_carlo"] = "solo_monte_carlo"
+    costo_base: list[Banda]
+    costo_escenario: list[Banda]
+    costo_diferencia: list[Banda]
+    margen_base: list[Banda]
+    margen_escenario: list[Banda]
+    margen_diferencia: list[Banda]
+    componentes: list[ComponenteCosto]
+    investigacion_base: list[float] | None = None
+    investigacion_escenario: list[float] | None = None
+    unidades: list[FilaMargenUnidad]
+    carreras_sin_datos: list[str] = Field(default_factory=list)
+    peso_costos_ajenos: float | None = None
+    no_asignado: dict[str, float] | None = None
+
+
 class ResultadoFinanzas(BaseModel):
     """Revenue layer of a run (billed, not collected; pesos of ``anio_base``). Bands are per year (``anios`` order) and come from the sum of each
     realization over the view scope, never from adding percentiles; they are Monte Carlo only (``rango``), with no backtest widening."""
@@ -104,6 +159,8 @@ class ResultadoFinanzas(BaseModel):
     # Share (0-1) of the scope's expected BASE revenue of the last projected year (the ``unidades`` rows) that comes from programs with projected
     # students but no amounts of their own (``finanzas_sin_datos``: they got the faculty or UCN mean). ``None`` when there are none or the total is 0.
     peso_montos_ajenos: float | None = None
+    # D142: teaching margin; only when the cost document is loaded (``None`` otherwise, and then nothing else of the run changes).
+    margen: ResultadoMargen | None = None
 
 
 class FilaRadiografia(BaseModel):
@@ -209,6 +266,57 @@ class ResultadoRadiografia(BaseModel):
     ingresos: RadiografiaIngresos | None = None
 
 
+class CarreraCampus(BaseModel):
+    """Expected students and tuition income of one program by year (``anios`` order); income is ``None`` when no finance data is loaded."""
+
+    codigo: str
+    nombre: str
+    matricula_base: list[float]
+    matricula_escenario: list[float]
+    ingreso_base: list[float] | None = None
+    ingreso_escenario: list[float] | None = None
+    # Direct teaching cost by year (``anios`` order); ``None`` when no cost document is loaded.
+    costo_base: list[float] | None = None
+    costo_escenario: list[float] | None = None
+    # The research part INSIDE the cost (never added to it); ``None`` when the cost document does not say.
+    investigacion_base: list[float] | None = None
+    investigacion_escenario: list[float] | None = None
+
+
+class UnidadCampus(BaseModel):
+    """Academic unit (campus + faculty): the same four series as its programs, summed. The pair is the key, so one faculty name in two campuses
+    gives two units. An empty campus stays ``""``."""
+
+    sede: str
+    facultad: str
+    matricula_base: list[float]
+    matricula_escenario: list[float]
+    ingreso_base: list[float] | None = None
+    ingreso_escenario: list[float] | None = None
+    costo_base: list[float] | None = None
+    costo_escenario: list[float] | None = None
+    investigacion_base: list[float] | None = None
+    investigacion_escenario: list[float] | None = None
+    carreras: list[CarreraCampus]
+
+
+class InfoCostosCampus(BaseModel):
+    """Provenance of the cost series: the cost version, the base year of its students, the year of its amounts (annual
+    pesos of ``anio_costos``, no inflation adjustment) and the programs that have projected students but borrow a per-student cost rate from their faculty, else from the UCN."""
+
+    version_costos: str
+    anio_base: int
+    anio_costos: int
+    carreras_sin_datos: list[str]
+
+
+class ResultadoCampus(BaseModel):
+    """Expectation row (no bands) of every program of the engine, whatever the view scope: the campus map always shows the whole university."""
+
+    unidades: list[UnidadCampus]
+    costos: InfoCostosCampus | None = None
+
+
 class ResultadoEjecucion(BaseModel):
     version_datos: str
     version_vigente: bool
@@ -239,6 +347,8 @@ class ResultadoEjecucion(BaseModel):
     finanzas: ResultadoFinanzas | None = None
     # How the engine operates in the view scope (rates of the data version, base against scenario); ``None`` when the scope has no base entrants.
     radiografia: ResultadoRadiografia | None = None
+    # Expected students and income per unit and program over the whole university (independent of the view scope).
+    campus: ResultadoCampus | None = None
 
 
 class CatalogoPrograma(BaseModel):
@@ -300,6 +410,12 @@ class PalancaDescriptor(BaseModel):
     # ``salida_posterior``). ``historico``: ``None`` when the data version carries no history.
     base: float | None = None
     historico: HistoricoPalanca | None = None
+    # D141. ``parte_eliminacion`` (only ``retencion_primer_anio`` and ``salida_posterior``): share in [0, 1] of the exits (eliminacion + dejo_ucn) of
+    # the scope that is academic elimination, over the slots the lever acts on, weighted by the people at risk (current stock times the mean event
+    # rates). ``titulacion``: ``base`` is the percent of egresses that get a title, weighted by the expected base egresses of each program, and
+    # ``medible`` says whether titles are measurable in the scope (weighted share >= 80 %); the lever needs it.
+    parte_eliminacion: float | None = None
+    medible: bool | None = None
 
 
 class PuntoHistorico(BaseModel):
@@ -330,6 +446,8 @@ class BaseQuantum(BaseModel):
     horizontes: list[int]
     # Whether the finance mart is loaded: only then are the accounting levers offered and ``ejecutar`` returns ``finanzas``.
     finanzas_disponible: bool = False
+    # D142: whether the cost mart is loaded too (and finance): only then are the cost levers offered and ``ejecutar`` returns ``finanzas.margen``.
+    costos_disponible: bool = False
 
 
 # --------------------------------------------------------------------------- backtest (UCN scope only)
@@ -388,7 +506,15 @@ class PlantillaPalanca(BaseModel):
     unidad: Literal["absoluto", "porcentaje", "pp", "personas"]
     aplicacion: Aplicacion
     referencia: Literal["mejor", "peor", "reciente"] | None = None
+    afecta: Afecta = "ambas"  # D141: only ``retencion_primer_anio`` and ``salida_posterior``; left out of the dump when ``ambas``
     alcance: Alcance | None = None
+
+    @model_serializer(mode="wrap")
+    def _sin_afecta_por_defecto(self, siguiente: Any) -> dict:
+        doc = siguiente(self)
+        if doc.get("afecta") == "ambas":
+            doc.pop("afecta", None)
+        return doc
 
 
 class SolicitudBarrido(BaseModel):
@@ -408,7 +534,7 @@ class SolicitudBarrido(BaseModel):
 class FilaBarrido(BaseModel):
     """One group of the sweep. The ``delta_*`` figures are expected values of the lever on the group against the base, aggregated over the
     whole view scope: stock of the last projected year, egresses added up over the horizon and tuition revenue of the last year (``None`` without
-    finance data). ``por100_*`` are the same per 100 base entrants of the group (``None`` when it has none). A group the lever cannot apply to
+    finance data); ``delta_margen`` is that revenue change minus the change of the direct cost (D142; ``None`` without finance AND costs). ``por100_*`` are the same per 100 base entrants of the group (``None`` when it has none). A group the lever cannot apply to
     has ``motivo`` (``sin_tramo_vacantes``, ``sin_ingresos_base``, ``fuera_de_tope``, ``referencia_sin_historia``) and no figures."""
 
     grupo: str
@@ -420,6 +546,8 @@ class FilaBarrido(BaseModel):
     delta_matricula: float | None = None
     delta_egresos: float | None = None
     delta_ingreso: float | None = None
+    delta_margen: float | None = None  # D142: delta_ingreso minus the cost change of the last year, over the view; ``None`` without finance AND costs
+    delta_titulados: float | None = None  # D141: titles over the horizon against the base; only for the ``titulacion`` lever, ``None`` otherwise
     por100_matricula: float | None = None
     por100_egresos: float | None = None
     por100_ingreso: float | None = None

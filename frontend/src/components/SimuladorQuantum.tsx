@@ -24,6 +24,7 @@ import { anioVigente, avisoMotorGuardado, avisoVersionGuardado, puedeModificar, 
 import { usuarioDeEscenarios, type UsuarioEscenarios } from "../lib/quantumUsuario";
 import { Aviso, BOTON, ErrorCarga, Esqueleto } from "./NeuralUI";
 import { ChipAvisos, ChipNotas, ListaAvisos } from "./QuantumAvisos";
+import { QuantumCampus } from "./QuantumCampus";
 import { QuantumComparar } from "./QuantumComparar";
 import { QuantumFichas } from "./QuantumFichas";
 import { QuantumDetalle } from "./QuantumDetalle";
@@ -44,7 +45,9 @@ const ESPERA_MS = 400;
 /** Tope del archivo de escenarios que se importa (cada escenario pesa pocos KB). */
 const MAX_ARCHIVO_BYTES = 5_000_000;
 type Alcance = { tipo: TipoAlcance; valores: string[] };
-export function SimuladorQuantum() {
+/** «Campus» muestra el mismo escenario sobre el mapa de las sedes: solo cambia la columna de resultados. */
+export type VistaSimulador = "escenarios" | "campus";
+export function SimuladorQuantum({ vista }: { vista: VistaSimulador }) {
   const [intento, setIntento] = useState(0);
   const [ranuraAvisos, setRanuraAvisos] = useState<HTMLElement | null>(null);
   const [inicial, setInicial] = useState<{ fase: "cargando" } | { fase: "ok"; base: BaseQuantum } | { fase: "error"; fallo: Fallo }>({ fase: "cargando" });
@@ -60,19 +63,23 @@ export function SimuladorQuantum() {
     <div className="space-y-3">
       {/* Los avisos plegables de la pestaña (Escenarios) se dibujan aquí, a la derecha del título; abiertos, ocupan todo el ancho bajo él. */}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="portal-title mr-auto text-2xl font-bold text-[var(--portal-fg)]">{TX.pagina.titulo}</h2>
+        <h2 className="portal-title mr-auto text-2xl font-bold text-[var(--portal-fg)]">{vista === "campus" ? TX.pagina.tituloCampus : TX.pagina.titulo}</h2>
         <div ref={setRanuraAvisos} className="contents" />
-        <p className="basis-full text-base leading-7 text-[var(--portal-fg)]">{TX.pagina.intro}</p>
+        <p className="basis-full text-base leading-7 text-[var(--portal-fg)]">{vista === "campus" ? TX.pagina.introCampus : TX.pagina.intro}</p>
       </header>
       {inicial.fase === "cargando" && USA_MOTOR_NAVEGADOR ? <QuantumPreparandoMotor /> : null}
       {inicial.fase === "cargando" ? <Esqueleto filas={6} alto="h-10" /> : null}
       {inicial.fase === "error" ? <ErrorCarga mensaje={inicial.fallo.mensaje} status={inicial.fallo.status} onReintentar={() => setIntento((n) => n + 1)} /> : null}
-      {inicial.fase === "ok" ? <Escenarios inicial={inicial.base} ranuraAvisos={ranuraAvisos} /> : null}
+      {inicial.fase === "ok" ? <Escenarios inicial={inicial.base} ranuraAvisos={ranuraAvisos} vista={vista} /> : null}
     </div>
   );
 }
 
-function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvisos: HTMLElement | null }) {
+function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ranuraAvisos: HTMLElement | null; vista: VistaSimulador }) {
+  const enCampus = vista === "campus";
+  // El mapa se monta al abrir su pestaña por primera vez; después las dos vistas se ocultan sin desmontarse y conservan lo elegido en ellas.
+  const [campusVisto, setCampusVisto] = useState(enCampus);
+  if (enCampus && !campusVisto) setCampusVisto(true);
   const [alcance, setAlcance] = useState<Alcance>({ tipo: "ucn", valores: [] });
   const [horizonte, setHorizonte] = useState(10);
   const [nombre, setNombre] = useState<string>(TX.filtros.nombreInicial);
@@ -90,6 +97,8 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   // Un solo selector para las dos radiografías: «Porcentaje» (de los ingresos base y del arancel facturado base) o «Ingresos reales» (los ingresos del año de referencia a su tamaño proyectado).
   const [modoCohorte, setModoCohorte] = useState<ModoCohorte>(MODO_COHORTE_INICIAL);
   const [anioLinea, setAnioLinea] = useState<number | null>(null);
+  // «Ver investigación aparte» (D142): solo cambia cómo se muestra el margen; no es parte del escenario ni se envía al motor.
+  const [aparte, setAparte] = useState(false);
   // Por debajo de 1024 px el riel de palancas es un panel plegable sobre los resultados; desde 1024 px siempre está a la vista.
   const [rielAbierto, setRielAbierto] = useState(false);
   // Confirmación breve de la última acción sobre un ajuste (región en vivo educada, se apaga sola) y el ajuste al que llevar el foco desde una ficha.
@@ -222,7 +231,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const agregarProbado = (tipo: TipoPalanca, destino: AlcanceEscenario, parte: Partial<ParteAjuste>) => {
     editado();
     setEstados((es) => agregarAjusteConValor(es, tipo, destino, parte));
-    avisar(textoCambioAjuste("agregado", tipo, { valor: parte.valor ?? "0", unidad: parte.unidad ?? "pp", referencia: parte.referencia }, destino, ctxAjustes));
+    avisar(textoCambioAjuste("agregado", tipo, { valor: parte.valor ?? "0", unidad: parte.unidad ?? "pp", referencia: parte.referencia, afecta: parte.afecta }, destino, ctxAjustes));
   };
   const quitarPalanca = (tipo: TipoPalanca, id: string) => {
     editado();
@@ -233,7 +242,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
   const quitarFicha = (f: Ficha) => {
     if (f.id !== ID_PRINCIPAL) return quitarPalanca(f.tipo, f.id);
     const a = ajusteActual(f.tipo, f.id);
-    cambiarPalanca(f.tipo, ID_PRINCIPAL, { valor: "0", referencia: null });
+    cambiarPalanca(f.tipo, ID_PRINCIPAL, { valor: "0", referencia: null, afecta: "ambas" });
     if (a) avisar(textoCambioAjuste("quitado", f.tipo, a, null, ctxAjustes));
   };
   const abrirFicha = (f: Ficha) => { setRielAbierto(true); setEnfocar(`ajuste-${f.tipo}-${f.id}`); };
@@ -367,7 +376,7 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
             <QuantumPalancas
               descriptores={inicial.palancas} estados={estados} onCambio={cambiarPalanca} onQuitar={quitarPalanca} anios={anios} pasosVacantes={pasos} errores={errores}
               catalogo={inicial.catalogo} vista={alcanceVista} descriptoresDestino={descriptoresDestino}
-              saturadas={avisos?.saturadas ?? []} deshabilitado={!editable} descriptoresAlcance={baseVigente?.palancas ?? null} grupal={esGrupal(alcanceVista)}
+              saturadas={avisos?.saturadas ?? []} deshabilitado={!editable} descriptoresAlcance={baseVigente?.palancas ?? null} grupal={esGrupal(alcanceVista)} costosDisponible={!!inicial.costos_disponible}
               nombreAlcance={etiquetaAlcance(alcanceVista, inicial.catalogo)}
             />
           </div>
@@ -385,33 +394,42 @@ function Escenarios({ inicial, ranuraAvisos }: { inicial: BaseQuantum; ranuraAvi
           ) : falloBaseActual ? <ErrorCarga mensaje={falloBaseActual.mensaje} status={falloBaseActual.status} onReintentar={() => setReintentoBase((n) => n + 1)} />
           : resultado && baseVigente ? (
             <div className="min-w-0 space-y-4">
-              <QuantumResumen r={resultado} cargando={cargando} />
-              {radiografia ? (
-                <section aria-label={TX.tablero.principales} className="grid items-stretch gap-4 xl:grid-cols-2">
-                  <div className={`min-w-0 ${radiografia.ingresos ? "" : "xl:col-span-2"}`}>
-                    <QuantumRadiografia rad={radiografia} versionDatos={resultado.version_datos} cargando={cargando} modo={modoCohorte} onModo={setModoCohorte} />
-                  </div>
-                  {radiografia.ingresos ? (
-                    <div className="min-w-0"><QuantumRadiografiaIngresos rad={radiografia.ingresos} anioReferencia={radiografia.anio_referencia} cargando={cargando} modo={modoCohorte} tamanoCohorte={radiografia.tamano_cohorte_base} /></div>
-                  ) : null}
-                </section>
+              <QuantumResumen r={resultado} cargando={cargando} titulados={todosLosAjustes(estados).some((e) => e.tipo === "titulacion" && estaActiva(e))} aparte={aparte} onAparte={setAparte} />
+              {campusVisto ? (
+                <div hidden={!enCampus}>
+                  {resultado.campus && anio !== null
+                    ? <QuantumCampus campus={resultado.campus} anios={resultado.anios} anio={anio} onAnio={setAnioLinea} cargando={cargando} anioPesos={resultado.finanzas?.anio_base ?? null} alcanceParcial={alcanceVista.tipo !== "ucn"} avisarSinCostos={!USA_MOTOR_NAVEGADOR} pideAparte={aparte} />
+                    : <Aviso tono="tierra">{TX.campus.sinDatos}</Aviso>}
+                </div>
               ) : null}
-              <section aria-label={TX.tablero.segunda} className="grid items-stretch gap-4 xl:grid-cols-2">
-                <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} /></div>
-                {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
-              </section>
-              {hayDetalle ? <QuantumDetalle r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} /> : null}
+              <div hidden={enCampus} className="min-w-0 space-y-4">
+                {radiografia ? (
+                  <section aria-label={TX.tablero.principales} className="grid items-stretch gap-4 xl:grid-cols-2">
+                    <div className={`min-w-0 ${radiografia.ingresos ? "" : "xl:col-span-2"}`}>
+                      <QuantumRadiografia rad={radiografia} versionDatos={resultado.version_datos} cargando={cargando} modo={modoCohorte} onModo={setModoCohorte} />
+                    </div>
+                    {radiografia.ingresos ? (
+                      <div className="min-w-0"><QuantumRadiografiaIngresos rad={radiografia.ingresos} anioReferencia={radiografia.anio_referencia} cargando={cargando} modo={modoCohorte} tamanoCohorte={radiografia.tamano_cohorte_base} /></div>
+                    ) : null}
+                  </section>
+                ) : null}
+                <section aria-label={TX.tablero.segunda} className="grid items-stretch gap-4 xl:grid-cols-2">
+                  <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} /></div>
+                  {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
+                </section>
+                {hayDetalle ? <QuantumDetalle r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} aparte={aparte} /> : null}
+              </div>
             </div>
           ) : <Esqueleto filas={8} alto="h-10" />}
           {baseVigente && vistaCompleta ? (
-            <div className="mt-4">
+            <div className="mt-4" hidden={enCampus}>
               <QuantumComparar descriptores={inicial.palancas} descriptoresAlcance={baseVigente.palancas} estados={estados} alcance={alcanceVista} horizonte={horizonte} semilla={escenario.semilla}
                 catalogo={inicial.catalogo} anios={anios} deshabilitado={!editable} onAgregar={agregarProbado} />
             </div>
           ) : null}
         </div>
       </div>
-      {hayDetalle ? null : <QuantumMetodologia r={ejec.fase === "error" ? null : resultado} />}
+      {hayDetalle || enCampus ? null : <QuantumMetodologia r={ejec.fase === "error" ? null : resultado} />}
     </div>
   );
 }

@@ -108,11 +108,12 @@ function DibujoTira({ tira, ancho }: { tira: ComposicionArancel; ancho: number }
   const yBase = 20;
   const yEsc = tira.mostrarBase ? yBase + 12 : yBase;
   const alto = yEsc + ALTO_BARRA + 4;
+  // "Same composition" goes below with the rest: beside the title the two texts overlapped in a narrow card.
+  const pie = [tira.resto, tira.mostrarBase ? "" : T.mismaComposicion].filter(Boolean).join(" · ");
   return (
     <>
     <svg role="img" aria-label={textoAriaComposicion(tira)} width={ancho} height={alto} viewBox={`0 0 ${ancho} ${alto}`} style={TEXTO} className="block max-w-none">
       <text x={0} y={12} fill={PALETA.fg} fontWeight={600}>{T.titulo}</text>
-      {tira.mostrarBase ? null : <text x={ancho} y={12} textAnchor="end" fill={PALETA.muted}>{T.mismaComposicion}</text>}
       {tira.mostrarBase ? (
         <g>
           <text x={0} y={yBase + 9} fill={PALETA.muted}>{T.base}</text>
@@ -129,7 +130,7 @@ function DibujoTira({ tira, ancho }: { tira: ComposicionArancel; ancho: number }
       ))}
     </svg>
     {/* What does not fit inside a segment goes in plain text, which wraps instead of being cut at the edge of the drawing. */}
-    {tira.resto ? <p aria-hidden="true" className="mt-1 text-[13px] leading-snug" style={{ color: PALETA.muted, paddingLeft: x0 }}>{tira.resto}</p> : null}
+    {pie ? <p aria-hidden="true" className="mt-1 text-[13px] leading-snug" style={{ color: PALETA.muted, paddingLeft: x0 }}>{pie}</p> : null}
     </>
   );
 }

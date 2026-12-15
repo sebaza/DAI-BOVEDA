@@ -4,16 +4,21 @@ import { QUANTUM_TEXTOS } from "./quantumTextos";
 // ---- Escenario (cuerpo de POST/PUT, espejo de palancas.py) ----
 export type TipoAlcance = "ucn" | "sede" | "facultad" | "carreras";
 export interface Alcance { tipo: TipoAlcance; valores: string[] }
-export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_anio" | "salida_posterior" | "egreso_oportuno" | "arancel" | "cobertura_gratuidad" | "becas_propias";
-/** Palancas contables de los ingresos: no cambian la matrícula; solo existen cuando hay datos de ingresos cargados (`finanzas_disponible`). */
-export const PALANCAS_CONTABLES: readonly TipoPalanca[] = ["arancel", "cobertura_gratuidad", "becas_propias"];
+export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_anio" | "salida_posterior" | "egreso_oportuno" | "titulacion" | "arancel" | "cobertura_gratuidad" | "becas_propias" | "planta_academica" | "honorarios_hora";
+/** Palancas de costo (D142): planta académica y honorarios por hora; solo existen con datos de ingresos y de costos (`costos_disponible`) y rigen para la UCN, una sede o una facultad, nunca para carreras sueltas. */
+export const PALANCAS_DE_COSTO: readonly TipoPalanca[] = ["planta_academica", "honorarios_hora"];
+/** Palancas contables: no cambian la matrícula; solo existen cuando hay datos de ingresos cargados (`finanzas_disponible`); las de costo, además, con costos. */
+export const PALANCAS_CONTABLES: readonly TipoPalanca[] = ["arancel", "cobertura_gratuidad", "becas_propias", ...PALANCAS_DE_COSTO];
 export type UnidadPalanca = "absoluto" | "porcentaje" | "pp" | "personas";
 export interface Aplicacion { modo: "inmediata" | "desde" | "gradual"; desde?: number | null; hasta?: number | null }
 /** Valor histórico de la variable en cada carrera del alcance (D139): el mejor año, el peor año o el promedio de los últimos años; no incluye 2020–2021. */
 export type ReferenciaHistorica = "mejor" | "peor" | "reciente";
 export const REFERENCIAS_HISTORICAS: readonly ReferenciaHistorica[] = ["mejor", "peor", "reciente"];
-/** Con `referencia`, el servidor ignora `valor` (se envía 0). Solo retención de primer año y salida posterior la admiten. */
-export interface Palanca { tipo: TipoPalanca; alcance: Alcance; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica }
+/** Qué salida mueve Retención de primer año o Salida posterior (D141): las dos (por defecto), solo la eliminación académica o solo el abandono. */
+export type AfectaA = "ambas" | "eliminacion" | "abandono";
+export const AFECTA_A: readonly AfectaA[] = ["ambas", "eliminacion", "abandono"];
+/** Con `referencia`, el servidor ignora `valor` (se envía 0). Solo retención de primer año y salida posterior la admiten, y solo con `afecta` «ambas». `afecta` no viaja cuando es «ambas». */
+export interface Palanca { tipo: TipoPalanca; alcance: Alcance; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica; afecta?: AfectaA }
 export type Horizonte = 1 | 3 | 5 | 10 | 15;
 export interface Escenario {
   nombre: string;
@@ -24,6 +29,14 @@ export interface Escenario {
   realizaciones: number;
 }
 
+/** Matrícula esperada e ingreso por arancel de una carrera, por año (orden de `anios`); el ingreso es `null` sin datos de ingresos. */
+export interface CarreraCampus { codigo: string; nombre: string; matricula_base: number[]; matricula_escenario: number[]; ingreso_base?: number[] | null; ingreso_escenario?: number[] | null; costo_base?: number[] | null; costo_escenario?: number[] | null; investigacion_base?: number[] | null; investigacion_escenario?: number[] | null }
+/** Unidad académica (sede + facultad): las mismas series, sumadas. Una misma facultad en dos sedes son dos unidades. */
+export interface UnidadCampus { sede: string; facultad: string; matricula_base: number[]; matricula_escenario: number[]; ingreso_base?: number[] | null; ingreso_escenario?: number[] | null; costo_base?: number[] | null; costo_escenario?: number[] | null; investigacion_base?: number[] | null; investigacion_escenario?: number[] | null; carreras: CarreraCampus[] }
+/** Todas las carreras del motor, sea cual sea el alcance de la vista (el mapa muestra siempre la universidad completa). */
+/** Origen de las series de costo docente directo: versión, año base (pesos de ese año) y carreras con alumnos proyectados que usan un promedio por estudiante. */
+export interface InfoCostosCampus { version_costos: string; anio_base: number; anio_costos: number; carreras_sin_datos: string[] }
+export interface ResultadoCampus { unidades: UnidadCampus[]; costos?: InfoCostosCampus | null }
 // ---- Resultado (espejo de schemas.py) ----
 export type RangoSerie = "monte_carlo" | "ensanchado_backtest" | "solo_monte_carlo";
 export interface Banda { esperado: number; p5: number; p50: number; p95: number; extrapolado: boolean }
@@ -54,6 +67,33 @@ export interface Flujo {
 export interface IngresoPagador { pagador: string; etiqueta: string; tipo: "ingreso" | "no_percibido"; base: number[]; escenario: number[] }
 /** Ingreso esperado de una facultad o carrera del alcance en el último año proyectado. */
 export interface FilaIngresoUnidad { tipo: "facultad" | "carrera"; codigo: string; nombre: string; facultad: string; base: number; escenario: number }
+/** Costo directo esperado de un componente por año (orden de `anios`); `investigacion` no es un componente: es una parte de `planta`. */
+export interface ComponenteCosto { componente: "planta" | "honorarios" | "otros"; etiqueta: string; base: number[]; escenario: number[] }
+/** Costo, margen e investigación de una facultad o carrera en el último año proyectado: las mismas filas y el mismo orden que `ResultadoFinanzas.unidades`. */
+export interface FilaMargenUnidad {
+  tipo: "facultad" | "carrera"; codigo: string; nombre: string; facultad: string;
+  costo_base: number; costo_escenario: number; margen_base: number; margen_escenario: number;
+  /** `null` (o ausente) cuando el documento de costos no la informa. */
+  investigacion_base?: number | null; investigacion_escenario?: number | null;
+}
+/** Margen de docencia (D142): ingreso por arancel menos costo directo de las unidades académicas, en pesos del documento de costos; solo local, salvo que se publique con costos. */
+export interface ResultadoMargen {
+  version_costos: string;
+  anio_costos: number;
+  nota: string;
+  rango: "solo_monte_carlo";
+  costo_base: Banda[]; costo_escenario: Banda[]; costo_diferencia: Banda[];
+  margen_base: Banda[]; margen_escenario: Banda[]; margen_diferencia: Banda[];
+  componentes: ComponenteCosto[];
+  /** Esperado por año, dentro de la planta; `null` (o ausente) si el documento no la informa. */
+  investigacion_base?: number[] | null; investigacion_escenario?: number[] | null;
+  unidades: FilaMargenUnidad[];
+  /** Carreras de la vista que toman la tasa de su facultad o de la UCN, y su parte (0 a 1) del costo base esperado del último año. */
+  carreras_sin_datos?: string[];
+  peso_costos_ajenos?: number | null;
+  /** Solo en la vista UCN: costo directo que el documento deja fuera de las carreras, por grupo (`comunes`, `sin_repartir`, `fuera_del_modelo`). */
+  no_asignado?: Record<string, number> | null;
+}
 /** Capa de ingresos por arancel: monto facturado (no recaudado) en pesos del año base, con rango solo de la simulación (Monte Carlo). */
 export interface ResultadoFinanzas {
   version_finanzas: string;
@@ -70,6 +110,8 @@ export interface ResultadoFinanzas {
   conciliacion: Record<string, number>;
   /** Parte (0 a 1) del ingreso base esperado del último año proyectado que viene de carreras vigentes sin montos propios (`finanzas_sin_datos`); `null` si no hay. */
   peso_montos_ajenos?: number | null;
+  /** D142: margen de docencia; `null` o ausente sin datos de costos (motor anterior o paquete sin costos): entonces nada del margen se muestra. */
+  margen?: ResultadoMargen | null;
 }
 /** Un semestre desde el ingreso `j` (`semestre`) de la cohorte normalizada. Las tasas son condicionales a estar en riesgo al inicio de `j`, en el orden de
  * `ResultadoRadiografia.desenlaces`; `sigue` = 1 − su suma. `siguen_*` son las personas de la cohorte en riesgo al inicio de `j`; `salidas_*`, las salidas de
@@ -185,6 +227,8 @@ export interface ResultadoEjecucion {
   finanzas: ResultadoFinanzas | null;
   /** `null` (o ausente) cuando el alcance no tiene ingresos base. */
   radiografia?: ResultadoRadiografia | null;
+  /** Matrícula e ingreso esperados por unidad y carrera de toda la universidad; ausente en respuestas antiguas. */
+  campus?: ResultadoCampus | null;
 }
 export interface CatalogoPrograma { cod_programa: string; nombre: string | null; facultad: string | null; sede: string | null; duracion_nominal_sem: number | null; fuente: string | null }
 export interface PalancaDescriptor {
@@ -205,6 +249,10 @@ export interface PalancaDescriptor {
   base?: number | null;
   /** Lo observado en la variable (D139); `null` si no aplica o el paquete no trae historia. */
   historico?: HistoricoPalanca | null;
+  /** D141, solo retención de primer año y salida posterior: parte (0 a 1) de las salidas que es eliminación académica en el alcance; `null` sin dato. */
+  parte_eliminacion?: number | null;
+  /** D141, solo `titulacion`: `false` si los titulados no se pueden medir en el alcance (menos del 80 % de los egresos se enlaza a un título); entonces el servidor rechaza la variable. */
+  medible?: boolean | null;
 }
 /** Franja observada de una variable, en su unidad (puntos o %): un valor por año y las referencias del alcance (promedio ponderado por ingresantes). */
 export interface HistoricoPalanca {
@@ -239,6 +287,8 @@ export interface BaseQuantum {
   horizontes: number[];
   /** Hay datos de ingresos cargados: solo entonces se ofrecen las palancas contables y la ejecución trae `finanzas`. */
   finanzas_disponible: boolean;
+  /** D142: hay datos de costos además de ingresos: solo entonces se ofrecen las variables de planta y honorarios y la ejecución trae `finanzas.margen`. Ausente en un motor anterior. */
+  costos_disponible?: boolean;
 }
 export interface EscenarioGuardado {
   id: string;
@@ -370,7 +420,7 @@ export function formatoDiferenciaMillones(base: number, escenario: number): stri
 
 // ---- «Comparar dónde rinde» (barrido, espejo de schemas.py) ----
 /** La variable que se prueba en cada grupo: una palanca sin alcance (el grupo es el alcance). Solo las que cambian la matrícula. */
-export interface PlantillaBarrido { tipo: TipoPalanca; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica }
+export interface PlantillaBarrido { tipo: TipoPalanca; valor: number; unidad: UnidadPalanca; aplicacion: Aplicacion; referencia?: ReferenciaHistorica; afecta?: AfectaA }
 export type AgruparPor = "facultad" | "carrera";
 export interface SolicitudBarrido {
   alcance_vista: Alcance;
@@ -387,6 +437,10 @@ export interface FilaBarrido {
   grupo: string; nombre: string; facultad: string; n_carreras: number; ingresos_base: number;
   motivo: MotivoBarrido | string | null;
   delta_matricula: number | null; delta_egresos: number | null; delta_ingreso: number | null;
+  /** D142: Δ ingreso menos Δ costo del último año sobre la vista; `null` o ausente sin ingresos o sin costos. */
+  delta_margen?: number | null;
+  /** Solo en un barrido de `titulacion`; `null` en las demás variables. */
+  delta_titulados?: number | null;
   por100_matricula: number | null; por100_egresos: number | null; por100_ingreso: number | null;
   avisos: string[];
 }
