@@ -24,6 +24,7 @@ BACKTEST = "backtest"
 HISTORIA = "historia"
 HISTORICO_DESDE = 2022  # the source is left-truncated: UCN gap vs SIES is -58.7 % in 2016 ... -5.6 % in 2022; earlier years are not served
 MAX_VERSIONES = 4
+PESO_PRESTAMO = 30.0  # pseudo-people behind a borrowed rate: the prior weight of the faculty rates in Redes (``M_CONTRACCION``)
 
 T = TypeVar("T")
 
@@ -93,6 +94,45 @@ class Paquete:
     historia: dict | None = None
 
 
+# ------------------------------------------------------------------------------------------------------ programs without graduates yet (D147)
+def _prestar_tasas(alfa: np.ndarray, n_riesgo: np.ndarray, j_max: List[int], duracion: np.ndarray, facultad: Sequence[str],
+                   fuente: Sequence[str]) -> List[int]:
+    """Completes IN PLACE the rates of the programs whose own data stop before their nominal length, and returns the new ``j_max``.
+
+    Redes keeps own rates up to the last semester with enough people and the engine repeats that row from there on. For a program that has
+    not reached its nominal semester the row says «nobody graduates», so its stock would grow without end. From that semester on (its pooled
+    row included) the program takes the mean rates of the MATURE programs (own rates beyond the nominal semester) of its faculty, or of the
+    same length in the whole university when the faculty has none. Semesters are lined up by their distance to the nominal one, each
+    reference weighs the people observed in that semester, and the result counts ``PESO_PRESTAMO`` pseudo-people, so its range is wide.
+    ``n_riesgo`` is not touched: a borrowed semester keeps showing how few people were really observed. Without any reference nothing changes."""
+    propias = [i for i in range(len(j_max)) if fuente[i] == "propia" and duracion[i] > 0]
+    maduras = [i for i in propias if j_max[i] > duracion[i]]
+    medias = alfa / np.where(alfa.sum(-1, keepdims=True) > 0, alfa.sum(-1, keepdims=True), 1.0)
+    nuevo = list(j_max)
+    for i in propias:
+        if j_max[i] >= duracion[i]:
+            continue
+        refs = [r for r in maduras if facultad[r] == facultad[i]] or [r for r in maduras if duracion[r] == duracion[i]]
+        if not refs:
+            continue
+        nuevo[i] = min(alfa.shape[1], max(int(duracion[i] + j_max[r] - duracion[r]) for r in refs))
+        for k in range(j_max[i] - 1, alfa.shape[1]):
+            filas = [min(max(int(k + duracion[r] - duracion[i]), 0), j_max[r] - 1) for r in refs]
+            pesos = np.array([max(1.0, n_riesgo[r, f]) for r, f in zip(refs, filas)])
+            alfa[i, k] = PESO_PRESTAMO * np.average([medias[r, f] for r, f in zip(refs, filas)], axis=0, weights=pesos)
+    return nuevo
+
+
+def _prestar_titulacion(prop: np.ndarray, rezago: np.ndarray, facultad: Sequence[str]) -> None:
+    """Completes IN PLACE the title share and lag of the programs without any title on record: that is «unknown», not «nobody gets a title».
+    They take the mean of their faculty's programs with titles, or of the whole university when there is none."""
+    con = [i for i in range(len(prop)) if rezago[i].sum() > 0]
+    for i in range(len(prop)):
+        refs = ([r for r in con if facultad[r] == facultad[i]] or con) if i not in con else []
+        if refs:
+            prop[i], rezago[i] = prop[refs].mean(), rezago[refs].mean(0)
+
+
 # ------------------------------------------------------------------------------------------------------ engine inputs
 def armar_motor(programas: Sequence[Mapping[str, Any]], corte: str) -> DatosMotor:
     """``DatosMotor`` from program entries ``{cod_programa, facultad, sede, duracion_nominal_sem, tasas, stock_inicial, destinos, titulacion}``
@@ -102,7 +142,8 @@ def armar_motor(programas: Sequence[Mapping[str, Any]], corte: str) -> DatosMoto
     * ``stock_inicial`` counts people who COMPLETED slot ``j``: they are at risk in slot ``j + 1`` (zero-based index ``j``); slots past ``J`` go to the tail.
     * ``destinos``: columns in program order; ``fuera_alcance`` and codes not loaded go to the last column; rows are normalized, an empty row
       goes entirely to the last column.
-    * ``rezago`` is padded to the longest lag distribution (at least 1); ``prop_titulo`` is ``proporcion_enlazada`` (0 when missing).
+    * ``rezago`` is padded to the longest lag distribution (at least 1); ``prop_titulo`` is ``proporcion_enlazada``.
+    * a program without data up to its nominal length borrows the missing rates, and one without titles their share (``_prestar_*``, D147).
     """
     entradas = list(programas)
     p = len(entradas)
@@ -138,12 +179,18 @@ def armar_motor(programas: Sequence[Mapping[str, Any]], corte: str) -> DatosMoto
     for i, e in enumerate(entradas):
         riesgo = np.asarray(e["tasas"].get("n_riesgo") or [], dtype=float).reshape(-1)[: j_max[i]]
         n_riesgo[i, : len(riesgo)] = riesgo
+    facultad = tuple(str(e.get("facultad") or "") for e in entradas)
+    duracion = np.array([float(e.get("duracion_nominal_sem") or 0.0) for e in entradas])
+    fuente = tuple(str(e["tasas"].get("fuente") or "propia") for e in entradas)
+    prop = np.clip(prop, 0.0, 1.0)
+    j_max = _prestar_tasas(alfa, n_riesgo, j_max, duracion, facultad, fuente)
+    _prestar_titulacion(prop, rezago, facultad)
     return DatosMotor(
-        programas=codigos, facultad=tuple(str(e.get("facultad") or "") for e in entradas),
+        programas=codigos, facultad=facultad,
         sede=tuple(str(e.get("sede") or "") for e in entradas),
-        duracion_nominal=np.array([float(e.get("duracion_nominal_sem") or 0.0) for e in entradas]),
-        alfa=alfa, stock=stock, destinos=destinos, rezago=rezago, prop_titulo=np.clip(prop, 0.0, 1.0), corte=str(corte),
-        n_riesgo=n_riesgo, j_max=np.array(j_max, dtype=np.int64), fuente=tuple(str(e["tasas"].get("fuente") or "propia") for e in entradas))
+        duracion_nominal=duracion,
+        alfa=alfa, stock=stock, destinos=destinos, rezago=rezago, prop_titulo=prop, corte=str(corte),
+        n_riesgo=n_riesgo, j_max=np.array(j_max, dtype=np.int64), fuente=fuente)
 
 
 # ------------------------------------------------------------------------------------------------------ SQL

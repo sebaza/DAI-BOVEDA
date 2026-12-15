@@ -51,6 +51,7 @@ SUPUESTOS = [
     "La matrícula activa de cada año corresponde al primer semestre (AAAA10) y sigue las definiciones de DAI Neural; no es la cifra oficial.",
     "Los ingresos de cada año repiten los de la última cohorte observada, salvo que una variable los modifique.",
     "Los egresos anteriores al corte no se convierten en titulados, así que la titulación de los primeros años proyectados queda subestimada.",
+    "Una carrera nueva, sin datos hasta su plazo de egreso, usa desde ahí las tasas de las carreras con historia de su facultad (o de igual duración en la UCN).",
     "El año de corte solo tiene su segundo semestre proyectado: sus flujos son de medio año. Los demás años suman sus dos semestres.",
 ]
 SUPUESTO_VACANTES = "La curva de matrícula esperada por tramo de vacantes (D131) se supone estable después de 2027."
