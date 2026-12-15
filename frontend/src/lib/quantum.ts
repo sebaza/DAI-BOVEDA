@@ -27,6 +27,14 @@ export interface Escenario {
   realizaciones: number;
 }
 
+/** Matrícula esperada e ingreso por arancel de una carrera, por año (orden de `anios`); el ingreso es `null` sin datos de ingresos. */
+export interface CarreraCampus { codigo: string; nombre: string; matricula_base: number[]; matricula_escenario: number[]; ingreso_base?: number[] | null; ingreso_escenario?: number[] | null; costo_base?: number[] | null; costo_escenario?: number[] | null; investigacion_base?: number[] | null; investigacion_escenario?: number[] | null }
+/** Unidad académica (sede + facultad): las mismas series, sumadas. Una misma facultad en dos sedes son dos unidades. */
+export interface UnidadCampus { sede: string; facultad: string; matricula_base: number[]; matricula_escenario: number[]; ingreso_base?: number[] | null; ingreso_escenario?: number[] | null; costo_base?: number[] | null; costo_escenario?: number[] | null; investigacion_base?: number[] | null; investigacion_escenario?: number[] | null; carreras: CarreraCampus[] }
+/** Todas las carreras del motor, sea cual sea el alcance de la vista (el mapa muestra siempre la universidad completa). */
+/** Origen de las series de costo docente directo: versión, año base (pesos de ese año) y carreras con alumnos proyectados que usan un promedio por estudiante. */
+export interface InfoCostosCampus { version_costos: string; anio_base: number; carreras_sin_datos: string[] }
+export interface ResultadoCampus { unidades: UnidadCampus[]; costos?: InfoCostosCampus | null }
 // ---- Resultado (espejo de schemas.py) ----
 export type RangoSerie = "monte_carlo" | "ensanchado_backtest" | "solo_monte_carlo";
 export interface Banda { esperado: number; p5: number; p50: number; p95: number; extrapolado: boolean }
@@ -188,6 +196,8 @@ export interface ResultadoEjecucion {
   finanzas: ResultadoFinanzas | null;
   /** `null` (o ausente) cuando el alcance no tiene ingresos base. */
   radiografia?: ResultadoRadiografia | null;
+  /** Matrícula e ingreso esperados por unidad y carrera de toda la universidad; ausente en respuestas antiguas. */
+  campus?: ResultadoCampus | null;
 }
 export interface CatalogoPrograma { cod_programa: string; nombre: string | null; facultad: string | null; sede: string | null; duracion_nominal_sem: number | null; fuente: string | null }
 export interface PalancaDescriptor {

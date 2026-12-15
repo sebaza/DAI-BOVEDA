@@ -1,0 +1,259 @@
+// Tests of the pure helpers of the «Campus» view: unit -> building table, values per year, one height scale for everything, colour by change.
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  ALTO_MAXIMO, BANDA_NEUTRA, COLOR_BAJA, COLOR_COSTO, COLOR_INGRESO, COLOR_INVESTIGACION, COLOR_NEUTRO, COLOR_SUBE, SEDES_CAMPUS, UBICACIONES, altoColumna, carrerasSinCosto, claveUnidad, colorCambio, filasCampus,
+  marcasDeSede, margenEn, maximoEscala, nombreCorto, ordenarPorMargen, tieneCostos, tieneIngresos, tieneInvestigacion, totalMargen, totalSede, ubicacionDe, valorEn,
+} from "../campusUnidades";
+import type { ResultadoCampus, UnidadCampus } from "../quantum";
+
+const unidad = (sede: string, facultad: string, base: number[], escenario: number[], ingresos: [number[], number[]] | null = null): UnidadCampus => ({
+  sede, facultad, matricula_base: base, matricula_escenario: escenario, ingreso_base: ingresos?.[0] ?? null, ingreso_escenario: ingresos?.[1] ?? null, carreras: [],
+});
+const JURIDICAS = "Facultad de Ciencias Jurídicas";
+const campus: ResultadoCampus = {
+  unidades: [
+    unidad("Antofagasta", JURIDICAS, [500, 500], [500, 550], [[1e9, 1e9], [1e9, 1.1e9]]),
+    unidad("Antofagasta", "Instituto de Ciencias Religiosas y Filosofía", [0, 0], [0, 0], [[0, 0], [0, 0]]),
+    unidad("Coquimbo", JURIDICAS, [600, 400], [600, 800], [[2e9, 1e9], [2e9, 4e9]]),
+    unidad("Coquimbo", "Facultad Nueva", [10, 10], [10, 5], [[1e6, 1e6], [1e6, 1e6]]),
+  ],
+};
+
+describe("unit locations", () => {
+  it("keeps the same faculty of the two campuses apart", () => {
+    const a = ubicacionDe(campus.unidades[0]);
+    const c = ubicacionDe(campus.unidades[2]);
+    assert.ok(a && c);
+    assert.notEqual(a.ancla, c.ancla);
+    assert.notEqual(claveUnidad(campus.unidades[0]), claveUnidad(campus.unidades[2]));
+  });
+  it("has no location for the institutes nor for an unknown unit", () => {
+    assert.equal(ubicacionDe(campus.unidades[1]), null);
+    assert.equal(ubicacionDe(campus.unidades[3]), null);
+    assert.equal(nombreCorto(campus.unidades[3]), "Facultad Nueva");
+  });
+  it("marks exactly the two units whose place is only a reference", () => {
+    const ref = Object.entries(UBICACIONES).filter(([, u]) => u.referencial).map(([k]) => k).sort();
+    assert.deepEqual(ref, ["Antofagasta|Facultad de Ciencias", "Coquimbo|Escuela de Educación Coquimbo"]);
+  });
+  it("never gives one building to two units, and does not colour the borrowed anchor of Educación Coquimbo", () => {
+    const todos = Object.values(UBICACIONES).flatMap((u) => u.edificios);
+    assert.equal(new Set(todos).size, todos.length);
+    const ed = UBICACIONES["Coquimbo|Escuela de Educación Coquimbo"];
+    assert.deepEqual(ed.edificios, []);
+    assert.ok(!todos.includes(ed.ancla));
+    for (const [k, u] of Object.entries(UBICACIONES)) if (u !== ed) assert.ok(u.edificios.includes(u.ancla), k);
+  });
+});
+
+describe("values of a year", () => {
+  it("gives base, scenario, difference and percentage", () => {
+    assert.deepEqual(valorEn(campus.unidades[0], "alumnos", 1), { base: 500, escenario: 550, diferencia: 50, pct: 10 });
+    assert.equal(valorEn(campus.unidades[0], "ingresos", 1)?.base, 1e9);
+  });
+  it("has no percentage over a zero base and no value without income data or outside the years", () => {
+    assert.equal(valorEn(campus.unidades[1], "alumnos", 0)?.pct, null);
+    assert.equal(valorEn(unidad("Coquimbo", "X", [1], [1]), "ingresos", 0), null);
+    assert.equal(valorEn(campus.unidades[0], "alumnos", 9), null);
+  });
+  it("adds up one campus", () => {
+    assert.deepEqual(totalSede(campus, "Coquimbo", "alumnos", 1), { base: 410, escenario: 805, diferencia: 395, pct: (395 / 410) * 100 });
+    assert.equal(totalSede({ unidades: [unidad("Coquimbo", "X", [1], [1])] }, "Coquimbo", "ingresos", 0), null);
+  });
+  it("offers income only when some unit has it", () => {
+    assert.equal(tieneIngresos(campus), true);
+    assert.equal(tieneIngresos({ unidades: [unidad("Coquimbo", "X", [1], [1])] }), false);
+  });
+});
+
+describe("column height", () => {
+  it("uses one scale: the largest value of both campuses, all years, base and scenario", () => {
+    assert.equal(maximoEscala(campus, "alumnos"), 800);
+    assert.equal(maximoEscala(campus, "ingresos"), 4e9);
+    assert.equal(maximoEscala({ unidades: [] }, "alumnos"), 0);
+  });
+  it("is proportional from zero", () => {
+    assert.equal(altoColumna(800, 800), ALTO_MAXIMO);
+    assert.equal(altoColumna(200, 800), ALTO_MAXIMO / 4);
+    assert.equal(altoColumna(0, 800), 0);
+    assert.equal(altoColumna(5, 0), 0);
+  });
+});
+
+describe("colour by change", () => {
+  const v = (base: number, escenario: number) => ({ base, escenario, diferencia: escenario - base, pct: base > 0 ? ((escenario - base) / base) * 100 : null });
+  it("is neutral inside the dead band and saturates at both ends", () => {
+    assert.equal(colorCambio(v(1000, 1000)), COLOR_NEUTRO);
+    assert.equal(colorCambio(v(1000, 1000 + 10 * BANDA_NEUTRA * 0.9)), COLOR_NEUTRO);
+    assert.equal(colorCambio(v(100, 150)), COLOR_SUBE);
+    assert.equal(colorCambio(v(100, 50)), COLOR_BAJA);
+  });
+  it("gives intermediate colours between the neutral and the end, and full colour when the base is zero", () => {
+    const medio = colorCambio(v(100, 105));
+    assert.match(medio, /^#[0-9a-f]{6}$/);
+    assert.ok(![COLOR_NEUTRO, COLOR_SUBE].includes(medio));
+    assert.equal(colorCambio(v(0, 3)), COLOR_SUBE);
+    assert.equal(colorCambio(v(0, 0)), COLOR_NEUTRO);
+  });
+});
+
+describe("markers and table rows", () => {
+  it("draws only located units of the chosen campus, and the table lists every unit of both", () => {
+    const m = marcasDeSede(campus, "Coquimbo", "alumnos", 1);
+    assert.deepEqual(m.map((x) => x.clave), [`Coquimbo|${JURIDICAS}`]);
+    assert.equal(m[0].columnas.length, 1);
+    assert.equal(m[0].columnas[0].alto, ALTO_MAXIMO);
+    assert.equal(m[0].columnas[0].altoBase, ALTO_MAXIMO / 2);
+    assert.equal(m[0].columnas[0].color, colorCambio(m[0].valor));
+    assert.equal(m[0].tinte, m[0].columnas[0].color);
+    const filas = filasCampus(campus, "alumnos", 1);
+    assert.equal(filas.length, 4);
+    assert.deepEqual(filas.filter((f) => !f.ubicada).map((f) => f.unidad.facultad), ["Instituto de Ciencias Religiosas y Filosofía", "Facultad Nueva"]);
+  });
+});
+
+// Invented figures: income and direct cost in pesos.
+const conCosto = (u: UnidadCampus, base: number[] | null, escenario: number[] | null): UnidadCampus => ({ ...u, costo_base: base, costo_escenario: escenario });
+const costos = { version_costos: "prueba", anio_base: 2024, carreras_sin_datos: ["B"] };
+const DERECHO = conCosto(unidad("Antofagasta", JURIDICAS, [500, 500], [500, 550], [[10e8, 10e8], [10e8, 12e8]]), [6e8, 6e8], [6e8, 7e8]);
+const ARQUITECTURA = conCosto(unidad("Antofagasta", "Escuela de Arquitectura", [90, 90], [90, 60], [[4e8, 4e8], [4e8, 2e8]]), [3e8, 3e8], [3e8, 3e8]);
+const EDUCACION = unidad("Antofagasta", "Facultad de Educación", [90, 90], [90, 90], [[9e8, 9e8], [9e8, 9e8]]);      // without cost series
+const MAR = conCosto(unidad("Coquimbo", "Facultad de Ciencias del Mar", [80, 80], [80, 80], [[5e8, 5e8], [5e8, 5e8]]), [16e8, 2e8], [2e8, 2e8]);
+const conCostos: ResultadoCampus = { unidades: [DERECHO, ARQUITECTURA, EDUCACION, MAR], costos };
+
+describe("income, direct cost and margin", () => {
+  it("is income minus cost in base and scenario, without a percentage", () => {
+    const m = margenEn(DERECHO, 1);
+    assert.equal(m?.ingreso.escenario, 12e8);
+    assert.equal(m?.costo.escenario, 7e8);
+    assert.deepEqual(m?.margen, { base: 4e8, escenario: 5e8, diferencia: 1e8, pct: null });
+  });
+  it("keeps a negative margin and a negative cost", () => {
+    assert.deepEqual(margenEn(ARQUITECTURA, 1)?.margen, { base: 1e8, escenario: -1e8, diferencia: -2e8, pct: null });
+    assert.equal(margenEn(conCosto(DERECHO, [-1e8, -1e8], [-1e8, -1e8]), 0)?.margen.base, 11e8);
+  });
+  it("has no margin when either series or the year is missing", () => {
+    assert.equal(margenEn(EDUCACION, 0), null);
+    assert.equal(margenEn(conCosto(DERECHO, [1], null), 0), null);
+    assert.equal(margenEn(conCosto(unidad("Coquimbo", "X", [1], [1]), [1], [1]), 0), null);
+    assert.equal(margenEn(DERECHO, 9), null);
+  });
+  it("offers the measure only with cost data and some unit with both series", () => {
+    assert.equal(tieneCostos(conCostos), true);
+    assert.equal(tieneCostos({ ...conCostos, costos: null }), false);
+    assert.equal(tieneCostos(campus), false);
+    assert.equal(tieneCostos({ unidades: [EDUCACION], costos }), false);
+  });
+  it("adds up one campus with the units that have both figures, so income and cost cover the same units", () => {
+    const t = totalMargen(conCostos, "Antofagasta", 1);
+    assert.equal(t?.ingreso.escenario, 14e8);
+    assert.equal(t?.costo.escenario, 10e8);
+    assert.deepEqual(t?.margen, { base: 5e8, escenario: 4e8, diferencia: -1e8, pct: null });
+    assert.equal(totalMargen(campus, "Antofagasta", 1), null);
+  });
+  it("uses one scale for income and cost over both campuses, all years, base and scenario", () => {
+    assert.equal(maximoEscala(conCostos, "margen"), 16e8);
+    assert.equal(maximoEscala(conCostos, "ingresos"), 12e8);
+  });
+  it("draws two columns per unit and tints the buildings only when the scenario margin is negative", () => {
+    const m = marcasDeSede(conCostos, "Antofagasta", "margen", 1);
+    assert.deepEqual(m.map((x) => x.ubicacion.corto), ["Derecho", "Arquitectura"]);
+    assert.deepEqual(m[0].columnas, [
+      { alto: altoColumna(12e8, 16e8), altoBase: altoColumna(10e8, 16e8), color: COLOR_INGRESO },
+      { alto: altoColumna(7e8, 16e8), altoBase: altoColumna(6e8, 16e8), color: COLOR_COSTO },
+    ]);
+    assert.equal(m[0].tinte, COLOR_NEUTRO);
+    assert.equal(m[1].tinte, COLOR_BAJA);
+    assert.equal(m[1].valor.escenario, -1e8);
+    assert.equal(m[1].margen?.costo.escenario, 3e8);
+  });
+  it("never draws a column below the ground", () => {
+    const m = marcasDeSede({ unidades: [conCosto(DERECHO, [-1e8, -1e8], [-1e8, -1e8])], costos }, "Antofagasta", "margen", 0);
+    assert.equal(m[0].columnas[1].alto, 0);
+    assert.equal(m[0].columnas[1].altoBase, 0);
+  });
+  it("orders by scenario margin with the missing ones at the end", () => {
+    const filas = [ARQUITECTURA, EDUCACION, MAR, DERECHO].map((u) => ({ u, margen: margenEn(u, 1) }));
+    assert.deepEqual(ordenarPorMargen(filas).map((f) => f.u.facultad), [JURIDICAS, "Facultad de Ciencias del Mar", "Escuela de Arquitectura", "Facultad de Educación"]);
+    assert.equal(filas[0].u, ARQUITECTURA);      // the input is not reordered
+  });
+  it("gives the table the margin of every unit, null where it is unknown", () => {
+    const filas = filasCampus(conCostos, "margen", 1);
+    assert.deepEqual(filas.map((f) => f.margen?.margen.escenario ?? null), [5e8, -1e8, null, 3e8]);
+    assert.equal(filas[2].valor, null);
+  });
+  it("names the programs without their own cost, with the code when the program is not in the result", () => {
+    const u: UnidadCampus = { ...DERECHO, carreras: [{ codigo: "B", nombre: "Derecho", matricula_base: [1], matricula_escenario: [1] }] };
+    assert.deepEqual(carrerasSinCosto({ unidades: [u], costos: { ...costos, carreras_sin_datos: ["B", "Z"] } }), ["Derecho (B)", "Z"]);
+    assert.deepEqual(carrerasSinCosto(campus), []);
+  });
+});
+
+describe("both campuses together", () => {
+  it("adds up the units of the two campuses, and only those", () => {
+    const tercera = { unidades: [...campus.unidades, unidad("Otra", "X", [7, 7], [7, 7])] };
+    const t = totalSede(tercera, SEDES_CAMPUS, "alumnos", 1);
+    assert.equal(t?.base, 500 + 400 + 10);
+    assert.equal(t?.escenario, 550 + 800 + 5);
+    assert.equal(totalSede(tercera, [], "alumnos", 1), null);
+  });
+  it("adds up income, cost and margin of the two campuses", () => {
+    const t = totalMargen(conCostos, SEDES_CAMPUS, 1);
+    const [a, c] = SEDES_CAMPUS.map((s) => totalMargen(conCostos, s, 1));
+    assert.equal(t?.margen.escenario, a!.margen.escenario + c!.margen.escenario);
+    assert.equal(t?.costo.base, a!.costo.base + c!.costo.base);
+  });
+});
+
+// Invented figures: research is a part OF the cost, never added to it.
+const conInvestigacion = (u: UnidadCampus, v: number[] | null): UnidadCampus => ({ ...u, investigacion_base: v, investigacion_escenario: v });
+const separable: ResultadoCampus = { unidades: [conInvestigacion(DERECHO, [1e8, 1e8]), conInvestigacion(ARQUITECTURA, [2e8, 2e8]), EDUCACION, conInvestigacion(MAR, [0, 0])], costos };
+
+describe("research seen apart", () => {
+  it("is offered only when every unit with cost says how much of it is research", () => {
+    assert.equal(tieneInvestigacion(separable), true);
+    assert.equal(tieneInvestigacion(conCostos), false);
+    assert.equal(tieneInvestigacion({ ...separable, unidades: [...separable.unidades.slice(0, 3), MAR] }), false);
+    assert.equal(tieneInvestigacion({ ...separable, costos: null }), false);
+  });
+  it("takes research out of the cost and of the margin, and shows it as its own figure", () => {
+    const m = margenEn(separable.unidades[0], 1, true);
+    assert.equal(m?.costo.escenario, 6e8);
+    assert.equal(m?.investigacion?.escenario, 1e8);
+    assert.deepEqual(m?.margen, { base: 5e8, escenario: 6e8, diferencia: 1e8, pct: null });
+  });
+  it("changes nothing while it is not asked for, and has no margin when the research is unknown", () => {
+    const m = margenEn(separable.unidades[0], 1);
+    assert.equal(m?.costo.escenario, 7e8);
+    assert.equal(m?.investigacion, null);
+    assert.equal(margenEn(DERECHO, 1, true), null);
+  });
+  it("keeps the total height of the cost column and cuts it where research begins", () => {
+    const junto = marcasDeSede(separable, "Antofagasta", "margen", 1);
+    const aparte = marcasDeSede(separable, "Antofagasta", "margen", 1, true);
+    assert.equal(junto[0].columnas[1].corte, undefined);
+    assert.equal(aparte[0].columnas[0].corte, undefined);
+    assert.equal(aparte[0].columnas[1].alto, junto[0].columnas[1].alto);
+    assert.equal(aparte[0].columnas[1].altoBase, junto[0].columnas[1].altoBase);
+    assert.deepEqual(aparte[0].columnas[1].corte, { alto: altoColumna(6e8, 16e8), color: COLOR_INVESTIGACION });
+  });
+  it("tints, orders and totals with the margin without research", () => {
+    const aparte = marcasDeSede(separable, "Antofagasta", "margen", 1, true);
+    assert.equal(aparte[1].valor.escenario, 1e8);       // it was -1e8 with research inside
+    assert.equal(aparte[1].tinte, COLOR_NEUTRO);
+    const t = totalMargen(separable, "Antofagasta", 1, true);
+    assert.equal(t?.investigacion?.escenario, 3e8);
+    assert.equal(t?.costo.escenario, 7e8);
+    assert.equal(t?.margen.escenario, 7e8);
+    assert.deepEqual(filasCampus(separable, "margen", 1, true).map((f) => f.margen?.margen.escenario ?? null), [6e8, 1e8, null, 3e8]);
+  });
+  it("never cuts below the ground nor above the column", () => {
+    const u = conInvestigacion(DERECHO, [9e8, 9e8]);
+    const [m] = marcasDeSede({ unidades: [u], costos }, "Antofagasta", "margen", 1, true);
+    assert.equal(m.columnas[1].corte?.alto, 0);
+    const [n2] = marcasDeSede({ unidades: [conInvestigacion(DERECHO, [-1e8, -1e8])], costos }, "Antofagasta", "margen", 1, true);
+    assert.equal(n2.columnas[1].corte?.alto, n2.columnas[1].alto);
+  });
+});
