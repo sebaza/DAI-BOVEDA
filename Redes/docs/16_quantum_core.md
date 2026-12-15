@@ -375,3 +375,47 @@ Una variable de tasa en un grupo sin ingresos base sí tiene cifras (el grupo co
 - **Fuera de lo observado:** con `afecta` distinto de `ambas` no se calcula la franja observada (la historia guarda las dos salidas juntas).
 - **Barrido:** la plantilla acepta `afecta`.
 
+
+## 21. Vista «Campus» (D143)
+
+**Qué hace.** Muestra los estudiantes y el ingreso por arancel de cada unidad académica sobre el modelo 3D de su sede, año a año. Una columna sobre el edificio de la unidad lleva el valor del escenario y un anillo marca el de la base. La lista de unidades, la ficha y la tabla entregan las mismas cifras sin el mapa. Es una pestaña propia de DAI Simulador, junto a «Escenarios»: las dos comparten variables, escenario y año, y cambiar de pestaña no recalcula.
+
+**Sedes.** La vista abre con «Las dos sedes»: Antofagasta y Coquimbo (campus Guayacán) en un solo recuadro, con la cámara a la misma distancia, así un alto significa lo mismo en los dos mapas. También se puede ver una sola. En pantallas angostas los mapas van uno sobre otro y las etiquetas llevan solo el nombre de la unidad.
+
+**Datos.** `ResultadoEjecucion.campus` (`ResultadoCampus`) trae una fila por sede y facultad, y dentro una por carrera, con cuatro series por año: matrícula e ingreso, base y escenario.
+
+- **Clave:** sede y facultad juntas. «Facultad de Ciencias Jurídicas» existe en las dos sedes y son dos unidades. `finanzas.unidades` agrupa solo por nombre de facultad, así que ahí siguen sumadas.
+- **Cobertura:** siempre toda la UCN, aunque el alcance de la vista sea otro.
+- **Valores:** la esperanza, sin rango, como `finanzas.unidades`. Sin datos de ingresos, esas series son `null`.
+- **Motor:** las cifras existentes no cambian y los insumos del paquete tampoco, por lo que `VERSION_MOTOR` no sube.
+
+**Lectura.**
+
+| Elemento | Regla |
+|---|---|
+| Alto de la columna | Proporcional al valor, con una sola escala por medida para las dos sedes, todos los años, base y escenario |
+| Color | Azul si sube, naranja si baja, gris si cambia menos de 0,5 %; se satura en 15 % |
+| Edificios | Conservan su tamaño: el simulador no modela infraestructura |
+| Ingreso | Monto facturado en pesos del año base, no recaudado |
+| Ingreso y costo | Dos columnas por unidad con la misma escala: azul para el ingreso y cobre para el costo. La etiqueta lleva el margen, y los edificios van en naranja si es negativo |
+
+**Costo y margen por unidad.** Usan el documento de costos de D142 (`quantum_costos`). Sin ese documento, la medida es solo «Ingreso por arancel» y en local un aviso dice que los costos no están cargados.
+
+- **Margen:** ingreso por arancel facturado − costo directo de docencia. No incluye rectoría ni vicerrectorías.
+- **Qué costo es:** el de las carreras de la unidad, repartido según los ramos que toman sus estudiantes. No es el gasto propio de la unidad: lo que dicta para otras carreras aparece en ellas.
+- **Fórmula** (`quantum/costos.py`): planta y otros quedan fijos; los honorarios siguen a la matrícula de cada corrida con el honorario por estudiante del año base.
+- **Carreras sin costo propio:** sus montos en cero significan «desconocido», no gratis. Usan el costo por estudiante de su facultad o, si no hay, el de la UCN. Su parte fija sigue a la matrícula base en las dos corridas, así una variable no la mueve. La vista las nombra.
+- **Por carrera:** el margen queda detrás de «Ver costo y margen por carrera», porque el reparto es menos confiable en carreras con pocos estudiantes.
+- **Investigación:** es parte de la planta, no se suma otra vez. Por defecto va dentro del costo; «Ver investigación aparte» divide la columna de costo en dos tramos y muestra el «Margen sin investigación» = ingreso − (costo − investigación). Si el documento de costos no trae el campo `investigacion`, se trata como desconocido y la opción no aparece.
+- **Publicación:** `insumos_a_json` omite los costos salvo que se pida `con_costos=True`, y ni la ruta del paquete ni el publicador lo piden. Una prueba falla si el paquete trae la palabra «costo». La exportación JSON de un escenario en local sí los incluye.
+- **Estado:** el 15-12-2026 se auditó con los costos reales en local: los totales de Campus coinciden con los de Finanzas y con las cifras de control de D142.
+- **Al unir con D142:** `_campus` debe pasar al escenario las variables de planta académica y honorarios, o Campus y Finanzas mostrarán márgenes distintos.
+
+**Edificio de cada unidad.** La tabla está en `frontend/src/lib/campusUnidades.ts` y sale de los nombres de los edificios en OpenStreetMap, no de un registro de uso de espacios. Dos unidades llevan la marca «Ubicación referencial» y la DAI debe confirmarlas:
+
+- **Facultad de Ciencias (Antofagasta):** no hay un edificio con su nombre; se usan los departamentos de Matemáticas y Física.
+- **Escuela de Educación Coquimbo:** ningún edificio identificado; la columna está junto a las salas de clases.
+
+Los dos institutos de Ciencias Religiosas no tienen columna (0 y 1 estudiantes al corte) y aparecen solo en la tabla.
+
+**Modelos.** `frontend/public/campus/{antofagasta,coquimbo}.glb` vienen del visor «Sedes 3D» de la Torre de Control. `frontend/scripts/campus/preparar-modelos.mjs` quita las capas que no se dibujan, la textura del suelo y las notas internas; solo deja la capa, el id de OpenStreetMap y el nombre de cada edificio. Si la Torre actualiza el modelo, hay que volver a correrlo. El crédito a OpenStreetMap (ODbL), Copernicus DEM, Google Open Buildings y 3D-GloBFP (CC BY 4.0) es obligatorio y está al pie de la sección.
