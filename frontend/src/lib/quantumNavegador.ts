@@ -2,10 +2,11 @@
 // paquete de datos que sirve `GET /simulador/quantum/paquete` (con el token de la sesión o del PIN). Los escenarios guardados viven en localStorage.
 import { API_PAGES_URL } from "./accesoPages";
 import { authHeaders, errorDeRespuesta, NeuralError } from "./neural";
-import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, ResultadoBarrido, ResultadoEjecucion, TipoAlcance, Validacion } from "./quantum";
+import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, PropuestaTexto, ResultadoBarrido, ResultadoEjecucion, SolicitudAsistente, TipoAlcance, Validacion } from "./quantum";
 import { descargarTexto, nombreExportacion, type EntornoDescarga } from "./quantumDescarga";
 import type { TransporteQuantum } from "./quantumApi";
 import * as local from "./quantumEscenariosLocal";
+import { crearAsistente } from "./quantumAsistentePages";
 import { ClienteMotor, type WorkerLike } from "./quantumMotorCliente";
 import { almacenMotor } from "./quantumMotorEstado";
 import { urlFuentesQuantum } from "./quantumMotorProtocolo";
@@ -96,6 +97,11 @@ export async function exportarEscenarios(entornoDescarga: EntornoDescarga): Prom
 export async function importarEscenarios(texto: string): Promise<local.ResultadoImportacion> {
   return local.importarArchivo(entornoLectura, texto);
 }
+
+// ---- Asistente de texto (D144): solo en Pages, con `wh-api` (ver quantumAsistentePages.ts). Con el indicador de pruebas del motor en local, no hay ruta: falso. ----
+const asistente = crearAsistente({ motor, base: API_PAGES_URL, habilitado: MODO_PAGES });
+export const asistenteDisponible = (signal?: AbortSignal): Promise<boolean> => asistente.disponible(signal);
+export const sugerirDesdeTexto = (solicitud: SolicitudAsistente, signal?: AbortSignal): Promise<PropuestaTexto> => asistente.sugerir(solicitud, signal);
 
 /** Tipos reexportados para quien consume este módulo cargado bajo demanda. */
 export type { EscenarioGuardado };
