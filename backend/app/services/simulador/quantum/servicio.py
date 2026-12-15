@@ -67,8 +67,9 @@ def _insumos(conn, version: Optional[str], *, con_backtest: bool = True, vacante
     snapshot) replaces the live mart, which is then not read."""
     usada, vigente, paquete = _cargar(conn, version)
     fin = datos.cargar_finanzas(conn, paquete.motor)
+    costos = datos.cargar_costos(conn, paquete.motor)
     bt = validacion.cargar_backtest(usada, paquete) if con_backtest else None
-    return Insumos(version_datos=usada, paquete=paquete, vacantes=dict(vacantes) if vacantes is not None else _vacantes(conn), fin=fin, bt=bt), vigente
+    return Insumos(version_datos=usada, paquete=paquete, vacantes=dict(vacantes) if vacantes is not None else _vacantes(conn), fin=fin, bt=bt, costos=costos), vigente
 
 
 # ------------------------------------------------------------------------------------------------------ run
@@ -84,7 +85,8 @@ def ejecutar(esc: Escenario, version: Optional[str], usuario: AuthUser, conn, es
     insumos, vigente = _insumos(conn, version, vacantes=vacantes_d131)
     resultado = nucleo.ejecutar(insumos, esc, d131_vigente=d131_vigente, cancelada=cancelada)
     resultado = resultado.model_copy(update={"version_vigente": insumos.version_datos == vigente})
-    firma = huella(esc, insumos.version_datos, resultado.huella_d131, insumos.fin.version if insumos.fin is not None else None)
+    firma = huella(esc, insumos.version_datos, resultado.huella_d131, insumos.fin.version if insumos.fin is not None else None,
+                   insumos.costos.version if insumos.costos is not None else None)
     escenarios.get_repository().auditar(usuario.email, firma, insumos.version_datos, escenario_id)  # fail closed: raises before anything is returned
     return resultado
 
@@ -96,7 +98,8 @@ def barrido(solicitud: SolicitudBarrido, usuario: AuthUser, conn, *, cancelada: 
     insumos, vigente = _insumos(conn, None, con_backtest=False)
     resultado = nucleo.barrido(insumos, solicitud, cancelada=cancelada)
     resultado = resultado.model_copy(update={"version_vigente": insumos.version_datos == vigente})
-    firma = huella_barrido(solicitud, insumos.version_datos, insumos.fin.version if insumos.fin is not None else None)
+    firma = huella_barrido(solicitud, insumos.version_datos, insumos.fin.version if insumos.fin is not None else None,
+                           insumos.costos.version if insumos.costos is not None else None)
     escenarios.get_repository().auditar(usuario.email, firma, insumos.version_datos, None)  # fail closed: raises before anything is returned
     return resultado
 
@@ -114,7 +117,7 @@ def guardar(esc: Escenario, usuario: AuthUser, conn) -> EscenarioGuardado:
     version, _, paquete = _cargar(conn, None)
     vivas = _vacantes(conn)
     validar(esc, paquete.motor, vivas, paquete.ingresos_base, historia=paquete.historia)
-    modulo_finanzas.validar_finanzas(esc, paquete.motor, datos.cargar_finanzas(conn, paquete.motor))
+    modulo_finanzas.validar_finanzas(esc, paquete.motor, datos.cargar_finanzas(conn, paquete.motor), datos.cargar_costos(conn, paquete.motor))
     return escenarios.get_repository().crear(esc, usuario.email, version, VERSION_MOTOR, vacantes_d131=_instantanea(esc, vivas, paquete.motor))
 
 
@@ -126,7 +129,7 @@ def actualizar(id: UUID, esc: Escenario, usuario: AuthUser, conn) -> EscenarioGu
     motor = paquete.motor
     vacantes = _mezcla(_como_vacantes(g.vacantes_d131), _vacantes(conn))
     validar(esc, motor, vacantes, paquete.ingresos_base, historia=paquete.historia)
-    modulo_finanzas.validar_finanzas(esc, motor, datos.cargar_finanzas(conn, motor))
+    modulo_finanzas.validar_finanzas(esc, motor, datos.cargar_finanzas(conn, motor), datos.cargar_costos(conn, motor))
     return escenarios.get_repository().actualizar(id, esc, usuario.email, usuario.is_admin, vacantes_d131=_instantanea(esc, vacantes, motor))
 
 

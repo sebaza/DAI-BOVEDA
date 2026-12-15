@@ -14,6 +14,10 @@ Encoding (every value is plain JSON; ``json.dumps(..., allow_nan=False)`` always
 
 Top level: ``formato`` (this layout, ``FORMATO``), ``version_motor`` (``VERSION_MOTOR`` of the exporter: the reader refuses another engine),
 ``version_datos``, ``paquete``, ``vacantes`` (the D131 steps with their yearly ``anios``: the curves of D138), ``finanzas`` (``null`` without finance data) and ``backtest`` (``null`` only for inputs without one).
+
+The direct teaching cost (``Costos``) is internal and the published package is public behind one shared PIN, so it is NOT part of the package by
+default: only ``insumos_a_json(..., con_costos=True)`` adds a ``costos`` key (and only when there are costs). The default output is byte-identical
+to a package without cost support. ``insumos_de_json`` reads packages with and without that key.
 """
 from __future__ import annotations
 
@@ -23,13 +27,14 @@ from typing import Any, Dict
 
 import numpy as np
 
+from app.services.simulador.quantum.costos import Costos
 from app.services.simulador.quantum.datos import Paquete
 from app.services.simulador.quantum.finanzas import Finanzas
 from app.services.simulador.quantum.motor import VERSION_MOTOR, DatosMotor
 from app.services.simulador.quantum.nucleo import Insumos
 
 FORMATO = 1
-_OBJETOS = {c.__name__: c for c in (Paquete, DatosMotor, Finanzas)}
+_OBJETOS = {c.__name__: c for c in (Paquete, DatosMotor, Finanzas, Costos)}
 _NO_FINITOS = {"nan": math.nan, "inf": math.inf, "-inf": -math.inf}
 
 
@@ -109,11 +114,14 @@ def _array(a: Dict[str, Any]) -> np.ndarray:
 
 
 # ------------------------------------------------------------------------------------------------------ public
-def insumos_a_json(insumos: Insumos) -> dict:
-    """The JSON-ready package of ``insumos`` (see the module docstring)."""
-    return {"formato": FORMATO, "version_motor": VERSION_MOTOR, "version_datos": insumos.version_datos,
-            "paquete": _codificar(insumos.paquete), "vacantes": _codificar(insumos.vacantes), "finanzas": _codificar(insumos.fin),
-            "backtest": _codificar(insumos.bt)}
+def insumos_a_json(insumos: Insumos, *, con_costos: bool = False) -> dict:
+    """The JSON-ready package of ``insumos`` (see the module docstring). Costs are left out unless ``con_costos`` is true (and they exist)."""
+    doc = {"formato": FORMATO, "version_motor": VERSION_MOTOR, "version_datos": insumos.version_datos,
+           "paquete": _codificar(insumos.paquete), "vacantes": _codificar(insumos.vacantes), "finanzas": _codificar(insumos.fin),
+           "backtest": _codificar(insumos.bt)}
+    if con_costos and insumos.costos is not None:
+        doc["costos"] = _codificar(insumos.costos)
+    return doc
 
 
 def insumos_de_json(doc: dict) -> Insumos:
@@ -129,6 +137,7 @@ def insumos_de_json(doc: dict) -> Insumos:
         if not isinstance(paquete, Paquete):
             raise PaqueteIncompatible("the package has no data package")
         return Insumos(version_datos=str(doc["version_datos"]), paquete=paquete, vacantes=_decodificar(doc["vacantes"]),
-                       fin=_decodificar(doc["finanzas"]), bt=_decodificar(doc["backtest"]))
+                       fin=_decodificar(doc["finanzas"]), bt=_decodificar(doc["backtest"]),
+                       costos=_decodificar(doc["costos"]) if doc.get("costos") is not None else None)
     except KeyError as exc:
         raise PaqueteIncompatible(f"the package lacks {exc.args[0]!r}") from exc

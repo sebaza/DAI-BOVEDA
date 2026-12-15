@@ -90,7 +90,7 @@ def _conexion_falsa():
 def estado():
     """Mutable fake of the mart: current version, packages by version and the backtest in force."""
     return {"vigente": "v1", "paquetes": {"v1": hacer_paquete(), "v2": hacer_paquete(ingresos=600.0)}, "backtest": backtest_falso(),
-            "vacantes": vacantes_falsas(), "finanzas": None}
+            "vacantes": vacantes_falsas(), "finanzas": None, "costos": None}
 
 
 @pytest.fixture()
@@ -120,6 +120,7 @@ def api(monkeypatch, estado, repo_esc):
 
     monkeypatch.setattr(datos, "cargar", cargar)
     monkeypatch.setattr(datos, "cargar_finanzas", lambda conn, motor: estado["finanzas"])
+    monkeypatch.setattr(datos, "cargar_costos", lambda conn, motor: estado["costos"])
     monkeypatch.setattr(validacion, "cargar_backtest", lambda version, paquete, *a, **k: estado["backtest"])
     monkeypatch.setattr(sim_repo, "simulador_vacantes", lambda conn: estado["vacantes"])
     servicio.limpiar_caches()

@@ -30,7 +30,7 @@ from . import mezcla
 from .motor import Ajustes, DatosMotor, semestres_del_horizonte
 
 TipoPalanca = Literal["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "arancel",
-                      "cobertura_gratuidad", "becas_propias", "titulacion"]
+                      "cobertura_gratuidad", "becas_propias", "titulacion", "planta_academica", "honorarios_hora"]
 
 # Allowed value of each lever that has a numeric range; ``vacantes`` only accepts the steps present in D131 for the program. The absolute
 # intake lever (``matricula_nueva`` in ``absoluto``) adds its value to EACH program of the group with base entrants, bounded per program by
@@ -39,11 +39,12 @@ RANGOS: Dict[str, Tuple[float, float]] = {
     "matricula_nueva": (-50.0, 50.0), "salida_posterior": (-50.0, 50.0),
     "retencion_primer_anio": (-20.0, 20.0), "egreso_oportuno": (-20.0, 20.0),
     "arancel": (-30.0, 30.0), "cobertura_gratuidad": (-20.0, 20.0), "becas_propias": (-50.0, 50.0),
-    "titulacion": (-20.0, 20.0)}
+    "titulacion": (-20.0, 20.0), "planta_academica": (-20.0, 20.0), "honorarios_hora": (-50.0, 50.0)}
 _UNIDADES: Dict[str, Tuple[str, ...]] = {
     "matricula_nueva": ("absoluto", "porcentaje"), "vacantes": ("personas",), "retencion_primer_anio": ("pp",),
     "salida_posterior": ("porcentaje",), "egreso_oportuno": ("pp",), "arancel": ("porcentaje",), "cobertura_gratuidad": ("pp",),
-    "becas_propias": ("porcentaje",), "titulacion": ("pp",)}
+    "becas_propias": ("porcentaje",), "titulacion": ("pp",), "planta_academica": ("porcentaje",),
+    "honorarios_hora": ("porcentaje",)}
 _EFECTO = ("retencion_primer_anio", "salida_posterior", "egreso_oportuno")
 # Levers whose effect is an assumption of the scenario: the rate levers plus ``titulacion`` (D141), which moves only the titles.
 CON_SUPUESTO = _EFECTO + ("titulacion",)
@@ -52,7 +53,12 @@ CON_AFECTA = ("retencion_primer_anio", "salida_posterior")
 _EVENTOS_AFECTA = {"ambas": (2, 3), "eliminacion": (2,), "abandono": (3,)}
 Afecta = Literal["ambas", "eliminacion", "abandono"]
 # Accounting levers of the revenue layer (``finanzas``): they never reach ``Ajustes`` nor the stock; they need the finance mart (stage 1).
-CONTABLES = ("arancel", "cobertura_gratuidad", "becas_propias")
+CONTABLES_INGRESO = ("arancel", "cobertura_gratuidad", "becas_propias")
+# D142: accounting levers of the cost layer (``costos``). They need the finance mart AND the cost mart, and never apply to single programs: an
+# academic serves several programs, so their scope is the UCN, a sede or a faculty.
+CONTABLES_COSTO = ("planta_academica", "honorarios_hora")
+# Every accounting lever: the engine skips them all, they never reach ``Ajustes`` nor the stock, and the sweep refuses them.
+CONTABLES = CONTABLES_INGRESO + CONTABLES_COSTO
 TOPE_ABSOLUTO = 0.5
 MAX_PALANCAS = 50
 MAX_SEMILLA = 2 ** 63 - 1
@@ -237,6 +243,9 @@ def validar(esc: Escenario, datos: DatosMotor, vacantes: Dict[str, List[dict]], 
             minimo, maximo = RANGOS[lever.tipo]
             if not minimo <= lever.valor <= maximo:
                 raise ErrorPalanca("palancas", f"El valor de «{lever.tipo}» debe estar entre {minimo:g} y {maximo:g}.")
+        if lever.tipo in CONTABLES_COSTO and lever.alcance.tipo == "carreras":
+            raise ErrorPalanca("palancas", f"La variable «{lever.tipo}» no se puede aplicar a carreras sueltas: un académico atiende a varias carreras, "
+                                           "así que rige para toda la UCN, una sede o una facultad.")
         _validar_aplicacion(lever.aplicacion, anios)
         idx = _indices(lever.alcance, datos, "palancas")
         if lever.tipo == "matricula_nueva" and lever.unidad == "absoluto" and ingresos_base is not None:

@@ -20,18 +20,21 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 from app.services.simulador.quantum import datos, historia as modulo_historia, mezcla, radiografia, validacion as modulo_validacion
+from app.services.simulador.quantum import costos as modulo_costos
 from app.services.simulador.quantum import finanzas as modulo_finanzas
 from app.services.simulador.quantum.datos import CacheVersiones
+from app.services.simulador.quantum.costos import Costos
 from app.services.simulador.quantum.finanzas import AjustesFinanzas, Finanzas
 from app.services.simulador.quantum.identidad import huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, semestres_del_horizonte, sortear_tasas
 from app.services.simulador.quantum.palancas import (
-    _EFECTO, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, RANGOS, Alcance, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
+    _EFECTO, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, CONTABLES_COSTO, CONTABLES_INGRESO, RANGOS, Alcance, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
     limite_absoluto, metrica_base, parte_eliminacion, resolver, titulacion_base, validar)
 from app.services.simulador.quantum.schemas import (
-    Banda, BaseQuantum, CatalogoPrograma, FilaCohorte, FilaIngresoUnidad, Flujo, HistoricoPalanca, IngresoPagador, Metricas, OrigenValidado,
+    Banda, BaseQuantum, CatalogoPrograma, ComponenteCosto, FilaCohorte, FilaIngresoUnidad, FilaMargenUnidad, Flujo, HistoricoPalanca, IngresoPagador, Metricas, OrigenValidado,
     PalancaDescriptor,
-    FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoEjecucion, ResultadoFinanzas, Serie, SerieValidada,
+    FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoEjecucion, ResultadoFinanzas, ResultadoMargen,
+    Serie, SerieValidada,
     SolicitudBarrido, Validacion)
 
 
@@ -60,6 +63,8 @@ SUPUESTO_INGRESOS = ("El ingreso de cada año es la matrícula activa proyectada
                      "repartido por quién paga. Es monto facturado, no recaudado, en pesos de {anio} sin ajuste por inflación. El rango de ingresos "
                      "es solo el de la simulación (Monte Carlo): no se validó con años pasados.")
 SUPUESTO_CONTABLE = "Las variables de arancel, cobertura de gratuidad y becas propias son reglas contables: no cambian la matrícula ni los flujos."
+SUPUESTO_CONTABLE_COSTO = ("Las variables de planta académica y honorarios por hora son reglas contables del costo: no cambian la matrícula ni los flujos. "
+                           "El costo directo se reparte según los ramos que toma cada carrera y solo los honorarios siguen a la matrícula.")
 SUPUESTO_EFECTO = ("El efecto de las variables de retención, salida posterior, egreso oportuno y titulación es un supuesto del escenario: "
                    "no se midió una intervención equivalente.")
 
@@ -97,7 +102,7 @@ def _como_vacantes(instantanea: Optional[Mapping[str, Sequence[Any]]]) -> Option
 class Insumos:
     """Everything one run needs, already loaded: ``version_datos`` of the package, the ``paquete``, the D131 vacancy steps by program code
     (``{}`` when the mart of the simulator was not exported), the finance document aligned to the programs (``None`` without finance data) and
-    the backtest of the package (``validacion.cargar_backtest``). ``bt`` may be ``None`` only for ``base`` (which does not read it); ``ejecutar``
+    the backtest of the package (``validacion.cargar_backtest``) and, optionally, the cost document. ``bt`` may be ``None`` only for ``base`` (which does not read it); ``ejecutar``
     and ``validacion`` need it."""
 
     version_datos: str
@@ -105,6 +110,8 @@ class Insumos:
     vacantes: Dict[str, List[dict]]
     fin: Optional[Finanzas]
     bt: Optional[dict]
+    # Direct teaching cost aligned to the programs (``None`` without a cost document).
+    costos: Optional[Costos] = None
 
     def backtest(self) -> dict:
         if self.bt is None:
@@ -314,18 +321,18 @@ def ejecutar(insumos: Insumos, esc: Escenario, *, vacantes_d131: Optional[Mappin
     The result is cached by its fingerprint (``huella``: scenario, data and engine versions, D131 inputs, finance version) and the very objects
     it was computed from. Engine runs are cached by their inputs, so a lever edit reuses the base projection and a change of view scope only
     aggregates. ``version_vigente`` is always ``True`` here: the caller that knows the current version overrides it."""
-    usada, paquete, fin, bt = insumos.version_datos, insumos.paquete, insumos.fin, insumos.backtest()
+    usada, paquete, fin, bt, costos = insumos.version_datos, insumos.paquete, insumos.fin, insumos.backtest(), insumos.costos
     motor = paquete.motor
     vacantes = dict(vacantes_d131) if vacantes_d131 is not None else dict(insumos.vacantes)
     ajustes, avisos_palancas = resolver(esc, motor, vacantes, paquete.ingresos_base, historia=paquete.historia)
-    modulo_finanzas.validar_finanzas(esc, motor, fin)
+    modulo_finanzas.validar_finanzas(esc, motor, fin, costos)
     d131 = huella_d131(_instantanea(esc, vacantes, motor))
-    firma = huella(esc, usada, d131, fin.version if fin is not None else None)
+    firma = huella(esc, usada, d131, fin.version if fin is not None else None, costos.version if costos is not None else None)
     clave = (firma, bool(d131_vigente))
-    resultado = _en_cache(_RESULTADOS, clave, paquete, bt, fin)
+    resultado = _en_cache(_RESULTADOS, clave, paquete, bt, fin, costos)
     if resultado is None:
-        resultado = _calcular(esc, usada, paquete, bt, vacantes, ajustes, avisos_palancas, d131, d131_vigente, cancelada, fin)
-        _RESULTADOS.poner(clave, ((paquete, bt, fin), resultado))
+        resultado = _calcular(esc, usada, paquete, bt, vacantes, ajustes, avisos_palancas, d131, d131_vigente, cancelada, fin, costos)
+        _RESULTADOS.poner(clave, ((paquete, bt, fin, costos), resultado))
     if cancelada():
         raise EjecucionCancelada()
     return resultado
@@ -333,7 +340,7 @@ def ejecutar(insumos: Insumos, esc: Escenario, *, vacantes_d131: Optional[Mappin
 
 def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[str, Any], vacantes: Mapping[str, List[dict]], ajustes: Ajustes,
               avisos_palancas: Sequence[str], d131: str, d131_vigente: bool, cancelada: Callable[[], bool],
-              fin: Optional[Finanzas] = None) -> ResultadoEjecucion:
+              fin: Optional[Finanzas] = None, costos: Optional[Costos] = None) -> ResultadoEjecucion:
     motor = paquete.motor
     ajustes_base, _ = resolver(esc.model_copy(update={"palancas": []}), motor, dict(vacantes), paquete.ingresos_base, historia=paquete.historia)
     proy_b = _proyeccion(paquete, usada, ajustes_base, esc, cancelada)
@@ -371,7 +378,7 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
     montos_b = montos_e = None
     if fin is not None:
         montos_b, montos_e, _ = _montos(esc, motor, fin)
-        finanzas, avisos_fin = _finanzas(esc, motor, paquete, fin, proy_b, proy_e, idx, anios)
+        finanzas, avisos_fin = _finanzas(esc, motor, paquete, fin, proy_b, proy_e, idx, anios, costos)
         avisos += [a for a in avisos_fin if a not in avisos]
     codigos = {motor.programas[i] for i in idx}
     usa_vacantes = any(p.tipo == "vacantes" for p in esc.palancas)
@@ -393,8 +400,10 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         supuestos.append(SUPUESTO_EFECTO)
     if fin is not None:
         supuestos.append(SUPUESTO_INGRESOS.format(anio=fin.anio_base))
-        if modulo_finanzas.usa_finanzas(esc):
+        if any(p.tipo in CONTABLES_INGRESO for p in esc.palancas):
             supuestos.append(SUPUESTO_CONTABLE)
+        if modulo_finanzas.usa_costos(esc):
+            supuestos.append(SUPUESTO_CONTABLE_COSTO)
 
     return ResultadoEjecucion(
         version_datos=usada, version_vigente=True, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
@@ -419,9 +428,10 @@ def _montos(esc: Escenario, motor, fin: Finanzas) -> Tuple[np.ndarray, np.ndarra
 
 
 def _finanzas(esc: Escenario, motor, paquete: datos.Paquete, fin: Finanzas, proy_b, proy_e, idx: np.ndarray,
-              anios: Sequence[int]) -> Tuple[ResultadoFinanzas, List[str]]:
+              anios: Sequence[int], costos: Optional[Costos] = None) -> Tuple[ResultadoFinanzas, List[str]]:
     """Revenue of base and scenario over the view scope: the stock of every realization times the amount per student of each payer. The accounting
-    levers change the amounts, never the stock (``proy_e`` already is the stock of the scenario). Bands come from the per-realization totals."""
+    levers change the amounts, never the stock (``proy_e`` already is the stock of the scenario). Bands come from the per-realization totals. With
+    a cost document (``costos``) the result also carries the teaching margin (``_margen``); without it ``margen`` is ``None``."""
     idx = np.unique(np.asarray(idx, dtype=np.int64))
     montos_b, montos_e, avisos_e = _montos(esc, motor, fin)
     k = fin.n_ingreso
@@ -454,13 +464,71 @@ def _finanzas(esc: Escenario, motor, paquete: datos.Paquete, fin: Finanzas, proy
     total_ultimo = sum(c.base for c in carreras)
     peso_ajenos = sum(c.base for c in carreras if c.codigo in sin_datos) / total_ultimo if sin_datos and total_ultimo > 0 else None
     avisos_alcance = [a for a in list(fin.avisos) + avisos_e if not a.startswith("finanzas_sin_datos:") or a.split(":", 1)[1] in vigentes]
+    unidades = facultades + sorted(carreras, key=lambda c: (c.facultad, c.codigo))
+    margen = None if costos is None else _margen(costos, esc, motor, proy_b, proy_e, idx, total_b, total_e, unidades)
     resultado = ResultadoFinanzas(
         version_finanzas=fin.version, anio_base=fin.anio_base, nota=f"Monto facturado, no recaudado. Pesos de {fin.anio_base} sin ajuste por inflación.",
         ingreso_base=_bandas(total_b), ingreso_escenario=_bandas(total_e), ingreso_diferencia=_bandas(total_e - total_b),
         no_percibido_base=[float(v) for v in esp_b[:, :, k:].sum((1, 2))], no_percibido_escenario=[float(v) for v in esp_e[:, :, k:].sum((1, 2))],
-        por_pagador=por_pagador, unidades=facultades + sorted(carreras, key=lambda c: (c.facultad, c.codigo)), conciliacion=conciliacion,
-        peso_montos_ajenos=peso_ajenos)
+        por_pagador=por_pagador, unidades=unidades, conciliacion=conciliacion, peso_montos_ajenos=peso_ajenos, margen=margen)
     return resultado, _de_alcance(avisos_alcance, codigos)
+
+
+ETIQUETAS_COSTO = {"planta": "Planta académica", "honorarios": "Honorarios por hora", "otros": "Otros gastos"}
+
+
+def _margen(costos: Costos, esc: Escenario, motor, proy_b, proy_e, idx: np.ndarray, ingreso_b: np.ndarray, ingreso_e: np.ndarray,
+            unidades: Sequence[FilaIngresoUnidad]) -> ResultadoMargen:
+    """Teaching margin (D142) of the view scope ``idx`` (unique): the direct cost of every realization (``modulo_costos``: base and scenario enrolment,
+    the cost levers applied to the scenario) against the income of that same realization (``ingreso_b`` / ``ingreso_e``, ``(R + 1, A)``, already
+    computed by ``_finanzas``), so the margin is income - cost within each realization and its bands never come from subtracting percentiles. The
+    unit rows follow ``unidades`` (the revenue rows) one by one. The "margin without research" is income - (cost - research) and is left to the
+    interface."""
+    aj = modulo_costos.resolver_costos(esc, motor)
+    mat_b, mat_e = proy_b.matricula_activa, proy_e.matricula_activa  # (R + 1, A, P)
+    comp_b = modulo_costos.componentes(costos, mat_b, mat_b)
+    comp_e = modulo_costos.componentes(costos, mat_e, mat_b, aj.planta_pct, aj.honorarios_pct)
+
+    def total(c: Mapping[str, np.ndarray]) -> np.ndarray:  # (R + 1, A)
+        return sum(c[k][..., idx] for k in ETIQUETAS_COSTO).sum(-1)
+
+    costo_b, costo_e = total(comp_b), total(comp_e)
+    esperado_b, esperado_e = {k: v[0] for k, v in comp_b.items()}, {k: v[0] for k, v in comp_e.items()}  # (A, P): the expectation row
+    por_programa_b, por_programa_e = sum(esperado_b.values())[-1], sum(esperado_e.values())[-1]  # (P,) last year
+    inv_b = modulo_costos.investigacion(costos, mat_b[0])
+    inv_e = modulo_costos.investigacion(costos, mat_b[0], aj.planta_pct)
+    componentes = [ComponenteCosto(componente=k, etiqueta=etiqueta, base=[float(v) for v in esperado_b[k][:, idx].sum(-1)],
+                                   escenario=[float(v) for v in esperado_e[k][:, idx].sum(-1)]) for k, etiqueta in ETIQUETAS_COSTO.items()]
+
+    por_codigo = {c: i for i, c in enumerate(motor.programas)}
+    filas: List[FilaMargenUnidad] = []
+    for u in unidades:
+        if u.tipo == "carrera":
+            i = por_codigo[u.codigo]
+            cb, ce = float(por_programa_b[i]), float(por_programa_e[i])
+            ib = None if inv_b is None else float(inv_b[-1, i])
+            ie = None if inv_e is None else float(inv_e[-1, i])
+        else:
+            propias = [por_codigo[c.codigo] for c in unidades if c.tipo == "carrera" and c.facultad == u.codigo]
+            cb, ce = float(por_programa_b[propias].sum()), float(por_programa_e[propias].sum())
+            ib = None if inv_b is None else float(inv_b[-1, propias].sum())
+            ie = None if inv_e is None else float(inv_e[-1, propias].sum())
+        filas.append(FilaMargenUnidad(tipo=u.tipo, codigo=u.codigo, nombre=u.nombre, facultad=u.facultad, costo_base=cb, costo_escenario=ce,
+                                      margen_base=u.base - cb, margen_escenario=u.escenario - ce, investigacion_base=ib, investigacion_escenario=ie))
+
+    vista = {motor.programas[i] for i in idx}
+    sin_datos = [c for c in modulo_costos.sin_datos_con_matricula(costos, mat_b[0]) if c in vista]
+    total_ultimo = float(por_programa_b[idx].sum())
+    peso = float(sum(por_programa_b[por_codigo[c]] for c in sin_datos)) / total_ultimo if sin_datos and total_ultimo > 0 else None
+    anio = costos.anio_costos if costos.anio_costos is not None else costos.anio_base
+    return ResultadoMargen(
+        version_costos=costos.version, anio_costos=int(anio),
+        nota=f"Costo directo de {anio} repartido según los ramos que toma cada carrera. No incluye rectoría ni vicerrectorías.",
+        costo_base=_bandas(costo_b), costo_escenario=_bandas(costo_e), costo_diferencia=_bandas(costo_e - costo_b),
+        margen_base=_bandas(ingreso_b - costo_b), margen_escenario=_bandas(ingreso_e - costo_e), margen_diferencia=_bandas((ingreso_e - costo_e) - (ingreso_b - costo_b)),
+        componentes=componentes, investigacion_base=None if inv_b is None else [float(v) for v in inv_b[:, idx].sum(-1)],
+        investigacion_escenario=None if inv_e is None else [float(v) for v in inv_e[:, idx].sum(-1)], unidades=filas, carreras_sin_datos=sin_datos,
+        peso_costos_ajenos=peso, no_asignado=dict(costos.no_asignado) if esc.alcance_vista.tipo == "ucn" and costos.no_asignado else None)
 
 
 # ------------------------------------------------------------------------------------------------------ sweep (D140, part B)
@@ -545,6 +613,12 @@ def barrido(insumos: Insumos, solicitud: SolicitudBarrido, *, cancelada: Callabl
         return (proy.matricula_activa[:1][..., idx] * montos[None]).sum(-1)[0]
 
     ingreso_b = ingreso(proy_b) if montos is not None else None
+    costos = insumos.costos if montos is not None else None
+
+    def costo_final(proy) -> float:  # expected direct cost of the view in the last year; borrowed fixed amounts follow the BASE enrolment
+        return float(modulo_costos.costo(costos, proy.matricula_activa[0], proy_b.matricula_activa[0])[-1, idx].sum())
+
+    costo_b = costo_final(proy_b) if costos is not None else None
     filas: List[FilaBarrido] = []
     for hechos, (grupo, nombre, facultad, indices) in enumerate(grupos, start=1):
         if cancelada():
@@ -573,7 +647,8 @@ def barrido(insumos: Insumos, solicitud: SolicitudBarrido, *, cancelada: Callabl
             d_egr = float((agg["egresos"][0] - agg_b["egresos"][0])[1:].sum())
             d_ing = None if ingreso_b is None else float((ingreso(proy) - ingreso_b)[-1])
             d_tit = float((agg["titulados"][0] - agg_b["titulados"][0])[1:].sum()) if plantilla.tipo == "titulacion" else None
-            filas.append(FilaBarrido(**fila, delta_matricula=d_mat, delta_egresos=d_egr, delta_ingreso=d_ing, delta_titulados=d_tit,
+            d_mar = None if costo_b is None or d_ing is None else d_ing - (costo_final(proy) - costo_b)
+            filas.append(FilaBarrido(**fila, delta_matricula=d_mat, delta_egresos=d_egr, delta_ingreso=d_ing, delta_margen=d_mar, delta_titulados=d_tit,
                                      por100_matricula=_por_100(d_mat, entrantes), por100_egresos=_por_100(d_egr, entrantes),
                                      por100_ingreso=_por_100(d_ing, entrantes), avisos=[a for a in avisos if a != "supuesto_efecto"]))
         if progreso is not None:
@@ -624,6 +699,17 @@ def exportar_csv(esc: Escenario, r: ResultadoEjecucion, hoy: Optional[date] = No
             for i, anio in enumerate(r.anios):
                 w.writerow([anio, f"{'ingreso' if pg.tipo == 'ingreso' else 'no_percibido'}_{pg.pagador}", pg.base[i], "", "", pg.escenario[i], "", "",
                             pg.escenario[i] - pg.base[i], f.rango, f"{anio}10"])
+        m = f.margen
+        if m is not None:  # teaching margin (D142): direct cost and margin as bands, research (expectation only) when the document says it
+            for indicador, base_, escenario_, dif_ in (("costo_directo", m.costo_base, m.costo_escenario, m.costo_diferencia),
+                                                       ("margen_docencia", m.margen_base, m.margen_escenario, m.margen_diferencia)):
+                for i, anio in enumerate(r.anios):
+                    b, e, d = base_[i], escenario_[i], dif_[i]
+                    w.writerow([anio, indicador, b.esperado, b.p5, b.p95, e.esperado, e.p5, e.p95, d.esperado, m.rango, f"{anio}10"])
+            if m.investigacion_base is not None and m.investigacion_escenario is not None:
+                for i, anio in enumerate(r.anios):
+                    w.writerow([anio, "investigacion", m.investigacion_base[i], "", "", m.investigacion_escenario[i], "", "",
+                                m.investigacion_escenario[i] - m.investigacion_base[i], m.rango, f"{anio}10"])
     return salida.getvalue()
 
 
@@ -664,6 +750,14 @@ def _efecto(p: datos.Paquete, idx: np.ndarray, tipo: str) -> Tuple[Optional[floa
     return valor, HistoricoPalanca(**franja) if franja else None
 
 
+def _ofrecida(tipo: str, fin: Optional[Finanzas], costos: Optional[Costos], alcance: Alcance) -> bool:
+    """Whether the descriptor offers the lever ``tipo``: the accounting levers need finance, the cost ones also the cost document and a scope that is
+    not a list of programs (an academic serves several of them)."""
+    if tipo in CONTABLES_COSTO:
+        return fin is not None and costos is not None and alcance.tipo != "carreras"
+    return fin is not None or tipo not in CONTABLES
+
+
 def base(insumos: Insumos, tipo: str, valor: str) -> BaseQuantum:
     """Catalogue, levers, history and official figures of the data version of ``insumos``, for the scope ``tipo`` / ``valor`` (comma-separated)."""
     version, p, fin = insumos.version_datos, insumos.paquete, insumos.fin
@@ -684,7 +778,7 @@ def base(insumos: Insumos, tipo: str, valor: str) -> BaseQuantum:
                                   parte_eliminacion=parte_eliminacion(t, p.motor, idx) if t in CON_AFECTA else None,
                                   medible=titulos[1] if t == "titulacion" else None,
                                   **dict(zip(("base", "historico"), (titulos[0], None) if t == "titulacion" else _efecto(p, idx, t))))
-               for t, u in _UNIDADES.items() if fin is not None or t not in CONTABLES]
+               for t, u in _UNIDADES.items() if _ofrecida(t, fin, insumos.costos, alcance)]
     historico = [PuntoHistorico(**f) for f in _agregado_anual(p.serie, cods, p.historico_desde, list(PuntoHistorico.model_fields)[1:])]
     oficial = []
     for a in sorted({int(f["anio"]) for c in cods for f in p.oficial.get(c) or [] if int(f["anio"]) >= p.historico_desde}):
@@ -695,7 +789,8 @@ def base(insumos: Insumos, tipo: str, valor: str) -> BaseQuantum:
     interrupcion = float(np.average([p.interrupcion[c] for c in con_dato], weights=[pesos[c] for c in con_dato])) if con_dato else None
     catalogo = [CatalogoPrograma(**{k: f.get(k) for k in CatalogoPrograma.model_fields}) for f in p.catalogo]
     return BaseQuantum(version_datos=version, catalogo=catalogo, palancas=palancas, historico=historico, oficial=oficial,
-                       interrupcion_pct=interrupcion, horizontes=list(HORIZONTES), finanzas_disponible=fin is not None)
+                       interrupcion_pct=interrupcion, horizontes=list(HORIZONTES), finanzas_disponible=fin is not None,
+                       costos_disponible=fin is not None and insumos.costos is not None)
 
 
 def _metricas(m: Optional[Mapping[str, Any]]) -> Optional[Metricas]:

@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 import numpy as np
 
-from .palancas import CONTABLES, RANGOS, ErrorPalanca, Escenario, _anios_proyectados, _fracciones, _indices
+from .palancas import CONTABLES, CONTABLES_COSTO, RANGOS, ErrorPalanca, Escenario, _anios_proyectados, _fracciones, _indices
 
 PAGADORES_INGRESO = ("gratuidad", "cae", "fscu", "becas_externas", "otros_beneficios", "saldo")
 PAGADORES_NO_PERCIBIDO = ("gratuidad_ucn", "rebaja_gratuidad", "becas_internas", "posicionamiento", "decil")
@@ -29,6 +29,7 @@ ETIQUETAS = {
     "gratuidad_ucn": "Brecha de gratuidad absorbida por la UCN", "rebaja_gratuidad": "Rebaja asociada a gratuidad",
     "becas_internas": "Becas internas", "posicionamiento": "Rebaja por posicionamiento", "decil": "Rebaja por decil"}
 SIN_DATOS = "No hay datos de ingresos cargados."
+SIN_COSTOS = "No hay datos de costos cargados."
 
 
 @dataclass(frozen=True, eq=False)
@@ -206,34 +207,51 @@ def usa_finanzas(esc: Escenario) -> bool:
     return any(lever.tipo in CONTABLES for lever in esc.palancas)
 
 
+def usa_costos(esc: Escenario) -> bool:
+    """``esc`` uses a lever of the cost layer (D142); it then needs the cost document as well as the finance one."""
+    return any(lever.tipo in CONTABLES_COSTO for lever in esc.palancas)
+
+
 _CAMPO = {"arancel": "arancel_pct", "cobertura_gratuidad": "cobertura_pp", "becas_propias": "becas_pct"}
+_CAMPO_COSTO = {"planta_academica": "planta_pct", "honorarios_hora": "honorarios_pct"}
 
 
-def resolver_finanzas(esc: Escenario, datos) -> AjustesFinanzas:
-    """The accounting levers of ``esc`` as ``(A, P)`` adjustments (``A = horizon + 1``: row 0 is the cut year, which no lever touches). Levers of the
-    same type add up where their scope and timing overlap; a sum beyond the range of the lever is an error. ``esc`` is assumed validated."""
+def acumular(esc: Escenario, datos, campos: Mapping[str, str]) -> Dict[str, np.ndarray]:
+    """The levers of ``esc`` whose type is in ``campos`` (type -> name of its adjustment) as ``(A, P)`` arrays by name (``A = horizon + 1``: row 0
+    is the cut year, which no lever touches). Levers of the same type add up where their scope and timing overlap; a sum beyond the range of the
+    lever is an error. The other levers are ignored. ``esc`` is assumed validated."""
     anios = _anios_proyectados(datos, esc)
-    aj = AjustesFinanzas.neutro(len(anios) + 1, len(datos.programas))
+    salida = {campo: np.zeros((len(anios) + 1, len(datos.programas))) for campo in campos.values()}
     for lever in esc.palancas:
-        if lever.tipo not in CONTABLES:
+        if lever.tipo not in campos:
             continue
         idx = _indices(lever.alcance, datos, "palancas")
         fr = _fracciones(lever.aplicacion, anios)
-        destino = getattr(aj, _CAMPO[lever.tipo])
+        destino = salida[campos[lever.tipo]]
         for a, f in enumerate(fr, start=1):
             destino[a, idx] += lever.valor * f
-    for tipo, campo in _CAMPO.items():
+    for tipo, campo in campos.items():
         minimo, maximo = RANGOS[tipo]
-        suma = getattr(aj, campo)
+        suma = salida[campo]
         if np.any(suma < minimo - 1e-9) or np.any(suma > maximo + 1e-9):
             raise ErrorPalanca("palancas", f"La suma de las variables de «{tipo}» en una carrera y año debe estar entre {minimo:g} y {maximo:g}.")
-    return aj
+    return salida
 
 
-def validar_finanzas(esc: Escenario, datos, fin: Finanzas | None) -> None:
-    """``ErrorPalanca`` when ``esc`` uses an accounting lever and there is no finance data, or the levers add up beyond their range."""
+def resolver_finanzas(esc: Escenario, datos) -> AjustesFinanzas:
+    """The accounting levers of the revenue layer as ``(A, P)`` adjustments (see ``acumular``); the cost levers are not read here."""
+    return AjustesFinanzas(**acumular(esc, datos, _CAMPO))
+
+
+def validar_finanzas(esc: Escenario, datos, fin: Finanzas | None, costos: Any = None) -> None:
+    """``ErrorPalanca`` when ``esc`` uses an accounting lever and there is no finance data, uses a cost lever and there is no cost document
+    (``costos``: the aligned ``Costos`` or ``None``), or the levers add up beyond their range."""
     if not usa_finanzas(esc):
         return
     if fin is None:
         raise ErrorPalanca("palancas", SIN_DATOS)
+    if usa_costos(esc) and costos is None:
+        raise ErrorPalanca("palancas", SIN_COSTOS)
     resolver_finanzas(esc, datos)
+    if usa_costos(esc):
+        acumular(esc, datos, _CAMPO_COSTO)

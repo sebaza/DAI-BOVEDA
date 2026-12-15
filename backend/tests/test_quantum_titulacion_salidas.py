@@ -32,7 +32,7 @@ def datos_con_titulo(prop=0.5):
 
 
 def test_engine_version_is_1_7_0():
-    assert VERSION_MOTOR == "1.7.0"
+    assert VERSION_MOTOR == "1.8.0"
 
 
 # --------------------------------------------------------------------------- #

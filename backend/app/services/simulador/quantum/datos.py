@@ -13,7 +13,9 @@ from typing import Any, Callable, Dict, List, Mapping, Sequence, TypeVar
 
 import numpy as np
 
+from app.services.simulador.quantum import costos as modulo_costos
 from app.services.simulador.quantum import finanzas as modulo_finanzas
+from app.services.simulador.quantum.costos import Costos
 from app.services.simulador.quantum.finanzas import Finanzas
 from app.services.simulador.quantum.motor import DatosMotor
 
@@ -245,3 +247,38 @@ def cargar_finanzas(conn, motor: DatosMotor) -> Finanzas | None:
 
 
 cargar_finanzas.cache_clear = _CACHE_FINANZAS.limpiar  # type: ignore[attr-defined]
+
+
+# ------------------------------------------------------------------------------------------------------ cost layer
+_CACHE_COSTOS = CacheVersiones(2)
+
+
+def version_costos(conn) -> str | None:
+    """``version_datos`` of the latest ``meta`` row of ``quantum_costos``, or ``None`` when the table does not exist (checked with ``to_regclass``,
+    so the transaction is never left aborted) or holds no version."""
+    if not conn.execute(text("SELECT to_regclass('quantum_costos') IS NOT NULL")).scalar():
+        return None
+    filas = conn.execute(text("SELECT version_datos FROM quantum_costos WHERE cod_programa = :meta ORDER BY creado DESC, version_datos DESC LIMIT 1"),
+                         {"meta": META}).mappings().all()
+    return str(filas[0]["version_datos"]) if filas else None
+
+
+def cargar_costos(conn, motor: DatosMotor) -> Costos | None:
+    """The latest cost version aligned to the programs of ``motor`` (cached per version and program list), or ``None`` without cost data."""
+    version = version_costos(conn)
+    if version is None:
+        return None
+
+    def leer() -> Costos | None:
+        filas = conn.execute(text("SELECT cod_programa, facultad, contenido FROM quantum_costos WHERE version_datos = :v ORDER BY cod_programa"),
+                             {"v": version}).mappings().all()
+        meta = next((_json(f["contenido"]) for f in filas if f["cod_programa"] == META), None)
+        if not isinstance(meta, dict):
+            return None
+        docs = [_json(f["contenido"]) for f in filas if f["cod_programa"] != META]
+        return modulo_costos.alinear([d for d in docs if isinstance(d, dict)], meta, motor)
+
+    return _CACHE_COSTOS.obtener((version, tuple(motor.programas), tuple(motor.facultad)), leer)
+
+
+cargar_costos.cache_clear = _CACHE_COSTOS.limpiar  # type: ignore[attr-defined]
