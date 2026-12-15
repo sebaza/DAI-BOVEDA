@@ -183,19 +183,20 @@ def validacion_vigente(conn) -> Validacion:
 
 
 # ------------------------------------------------------------------------------------------------------ package for the browser engine
-_PAQUETES = CacheVersiones(1)  # (version, finance version, engine) -> (owners, body, etag); the body is ~2-4 MB of JSON
+_PAQUETES = CacheVersiones(2)  # (version, finance version, engine, cost version or None) -> (owners, body, etag); the body is ~2-4 MB of JSON
 
 
-def paquete_json(conn) -> Tuple[bytes, str]:
+def paquete_json(conn, *, con_costos: bool = False) -> Tuple[bytes, str]:
     """``(body, etag)``: the strict-JSON package (``serializacion``) of the inputs of the current data version, which the browser feeds to the
-    same core (``nucleo``). Cached by version; the etag is a hash of the body."""
+    same core (``nucleo``). ``con_costos`` adds the cost document when there is one. Cached by version; the etag is a hash of the body."""
     insumos, _ = _insumos(conn, None)
-    clave = (insumos.version_datos, insumos.fin.version if insumos.fin is not None else None, VERSION_MOTOR)
-    guardado = nucleo._en_cache(_PAQUETES, clave, insumos.paquete, insumos.bt, insumos.fin)
+    costos = insumos.costos if con_costos else None
+    clave = (insumos.version_datos, insumos.fin.version if insumos.fin is not None else None, VERSION_MOTOR, costos.version if costos is not None else None)
+    guardado = nucleo._en_cache(_PAQUETES, clave, insumos.paquete, insumos.bt, insumos.fin, costos)
     if guardado is None:
-        cuerpo = json.dumps(serializacion.insumos_a_json(insumos), allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        cuerpo = json.dumps(serializacion.insumos_a_json(insumos, con_costos=con_costos), allow_nan=False, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         guardado = (cuerpo, '"' + hashlib.sha256(cuerpo).hexdigest()[:32] + '"')
-        _PAQUETES.poner(clave, ((insumos.paquete, insumos.bt, insumos.fin), guardado))
+        _PAQUETES.poner(clave, ((insumos.paquete, insumos.bt, insumos.fin, costos), guardado))
     return guardado
 
 
@@ -205,11 +206,11 @@ def asistente_disponible() -> bool:
     return asistente_llm.disponible()
 
 
-def contexto_asistente(conn) -> Dict[str, Any]:
-    """The document the text assistant publishes for GitHub Pages (``sugerencias.documento_contexto``) for the current data version: always without
-    the cost levers, no AI key needed, nothing audited. ``VersionNoEncontrada`` when there is no current version."""
+def contexto_asistente(conn, *, con_costos: bool = False) -> Dict[str, Any]:
+    """The document the text assistant publishes for GitHub Pages (``sugerencias.documento_contexto``) for the current data version, with the
+    cost levers only when ``con_costos`` (as the package it goes with); no AI key needed, nothing audited. ``VersionNoEncontrada`` when there is no current version."""
     insumos, _ = _insumos(conn, None, con_backtest=False)
-    return sugerencias.documento_contexto(insumos, datos.historia_finanzas(conn))
+    return sugerencias.documento_contexto(insumos, datos.historia_finanzas(conn), con_costos=con_costos)
 
 
 def sugerir_desde_texto(solicitud: sugerencias.SolicitudAsistente, conn) -> sugerencias.Propuesta:

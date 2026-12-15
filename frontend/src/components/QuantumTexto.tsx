@@ -1,7 +1,7 @@
 "use client";
 
 // «Describir un escenario» (D144): el usuario escribe qué podría pasar, la IA propone qué variables mover y el usuario revisa y genera el escenario.
-// La IA traduce y supone; el motor calcula. Nada cambia hasta «Generar escenario». El texto es estado local: escribir no recalcula el motor.
+// La IA traduce y supone; el motor calcula. Nada cambia hasta «Aceptar y generar escenario». El texto es estado local: escribir no recalcula el motor.
 import { useEffect, useId, useRef, useState } from "react";
 
 import { esCancelacion } from "../lib/neural";
@@ -37,7 +37,8 @@ export interface PropsTexto {
 export function QuantumTexto(p: PropsTexto) {
   const id = useId();
   const [disponible, setDisponible] = useState(false);
-  const [abierto, setAbierto] = useState(false);
+  // Abierto al entrar, en «Escenarios» y en «Campus», para que se vea dónde escribir; se pliega al aceptar y deja a la vista el resultado.
+  const [abierto, setAbierto] = useState(true);
   const [texto, setTexto] = useState("");
   const [textos, setTextos] = useState<string[]>([]);
   const [propuesta, setPropuesta] = useState<PropuestaLocal | null>(null);

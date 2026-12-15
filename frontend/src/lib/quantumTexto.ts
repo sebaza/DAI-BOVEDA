@@ -123,7 +123,7 @@ export const puedeSeguir = (textos: readonly string[]): boolean => textos.length
 export interface Armado { nombre: string; estados: EstadoPalanca[]; origen: OrigenTexto; cantidad: number }
 
 /**
- * Lo que «Generar escenario» pone en la pantalla: el estado del formulario (con `desdeEscenario`: lo que cae en la vista es el ajuste principal; el resto, ajustes
+ * Lo que «Aceptar y generar escenario» pone en la pantalla: el estado del formulario (con `desdeEscenario`: lo que cae en la vista es el ajuste principal; el resto, ajustes
  * adicionales con su destino), el nombre propuesto y el registro de origen con los valores finales.
  */
 export function armarDesdePropuesta(p: PropuestaLocal, descriptores: readonly PalancaDescriptor[], vista: { alcance: Alcance; horizonte: number }, textos: readonly string[]): Armado {

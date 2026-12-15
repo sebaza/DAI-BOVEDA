@@ -378,7 +378,7 @@ Una variable de tasa en un grupo sin ingresos base sí tiene cifras (el grupo co
 
 ## 21. Margen de docencia (D142, etapa 2)
 
-**Versión del motor:** 1.8.0 (antes 1.7.0). Sin datos de costos el resultado es el de antes (salvo la versión y la huella que depende de ella). Hay que volver a publicar el paquete y reconstruir Pages, pero **el costo no viaja en el paquete por defecto**: `serializacion.insumos_a_json` lo omite salvo `con_costos=True`, y una prueba comprueba que el paquete por defecto no contiene la palabra `costos` ni sus montos. El margen se ve **solo en local**, hasta que la DAI autorice publicarlo.
+**Versión del motor:** 1.8.0 (antes 1.7.0). Sin datos de costos el resultado es el de antes (salvo la versión y la huella que depende de ella). Hay que volver a publicar el paquete y reconstruir Pages, pero **el costo no viaja en el paquete por defecto**: `serializacion.insumos_a_json` lo omite salvo `con_costos=True`, y una prueba comprueba que el paquete por defecto no contiene la palabra `costos` ni sus montos. Desde D145 la DAI autoriza mostrarlo en Pages: el publicador lo incluye con `--con-costos`.
 
 **Qué hace.** Si `quantum_costos` está cargada (etapa 1, migración 044), `ResultadoFinanzas.margen` trae el costo directo y el margen de docencia: ingreso por arancel menos costo directo de las unidades académicas. Sin costos `margen` es `null` y nada más cambia.
 
@@ -420,7 +420,7 @@ Solo los honorarios siguen a la matrícula del escenario. La planta y los otros 
 
 `FilaBarrido.delta_margen` es Δ ingreso menos Δ costo del último año sobre la vista (`null` sin ingresos o sin costos). El CSV agrega `costo_directo` y `margen_docencia` por año (como `ingreso_arancel`) y `investigacion` (solo el esperado) cuando se conoce.
 
-**Límites.** (1) El margen es solo local. (2) No es la rentabilidad de una carrera ni sirve para decidir cierres: cerrar una carrera no elimina su parte de planta. (3) Las cifras por carrera son débiles: con los pesos de otros años, 20 de 49 carreras cambian más de 10 %; las cifras por facultad son más estables. (4) No incluye rectoría, vicerrectorías, postgrado, AFD ni fondo basal. (5) Montos en pesos del año de costos, sin inflación. Falta la interfaz (etapa 3). Para Pages: nada que publicar mientras la DAI no autorice el costo; si lo autoriza, habría que publicar el paquete con `con_costos=True` y reconstruir el frontend.
+**Límites.** (1) En Pages lo ve quien tenga el PIN compartido (D145). (2) No es la rentabilidad de una carrera ni sirve para decidir cierres: cerrar una carrera no elimina su parte de planta. (3) Las cifras por carrera son débiles: con los pesos de otros años, 20 de 49 carreras cambian más de 10 %; las cifras por facultad son más estables. (4) No incluye rectoría, vicerrectorías, postgrado, AFD ni fondo basal. (5) Montos en pesos del año de costos, sin inflación. Para verlo en Pages basta publicar el paquete con `--con-costos`: el frontend lo muestra cuando el paquete lo trae.
 
 ## 22. Vista «Campus» (D143)
 
@@ -453,7 +453,7 @@ Solo los honorarios siguen a la matrícula del escenario. La planta y los otros 
 - **Carreras sin costo propio:** sus montos en cero significan «desconocido», no gratis. Usan el costo por estudiante de su facultad o, si no hay, el de la UCN. Su parte fija sigue a la matrícula base en las dos corridas, así una variable no la mueve. La vista las nombra.
 - **Por carrera:** el margen queda detrás de «Ver costo y margen por carrera», porque el reparto es menos confiable en carreras con pocos estudiantes.
 - **Investigación:** es parte de la planta, no se suma otra vez. Por defecto va dentro del costo; «Ver investigación aparte» divide la columna de costo en dos tramos y muestra el «Margen sin investigación» = ingreso − (costo − investigación). Si el documento de costos no trae el campo `investigacion`, se trata como desconocido y la opción no aparece.
-- **Publicación:** `insumos_a_json` omite los costos salvo que se pida `con_costos=True`, y ni la ruta del paquete ni el publicador lo piden. Una prueba falla si el paquete trae la palabra «costo». La exportación JSON de un escenario en local sí los incluye.
+- **Publicación:** `insumos_a_json` omite los costos salvo que se pida `con_costos=True`, y el publicador lo pide solo con `--con-costos` (D145). Una prueba falla si el paquete por defecto trae la palabra «costo». La exportación JSON de un escenario en local sí los incluye.
 - **Estado:** el 15-12-2026 se auditó con los costos reales en local: los totales de Campus coinciden con los de Finanzas y con las cifras de control de D142.
 - **Igual que Finanzas:** `_campus` aplica al escenario las variables de planta académica y honorarios con las mismas funciones que `_margen` (sección 21). El costo, el margen y la investigación de todas las unidades suman lo mismo que `ResultadoFinanzas.margen` en la vista UCN; una prueba lo comprueba.
 - **Una sola casilla:** «Ver investigación aparte» vale para las dos pestañas.
@@ -482,5 +482,5 @@ El usuario describe un escenario y una IA propone variables; el motor no cambia.
 - **Validación:** cada sugerencia pasa sola por `palancas.validar` y `finanzas.validar_finanzas`; después pasan todas juntas. Un choque entre ellas vuelve en `conflicto`.
 - **Historia para los supuestos:** franjas de la sección 18, variación anual de los ingresos, y variación del arancel por estudiante (nominal) y de la cobertura de gratuidad entre los años del documento de finanzas. Solo porcentajes y puntos.
 - **Configuración:** `ANTHROPIC_API_KEY`, la misma del resumen del Termómetro, y `QUANTUM_ASISTENTE_MODELO`, opcional (por defecto `claude-opus-5-5`). Sin clave, el cuadro de texto no aparece.
-- **En Pages:** `documento_contexto` publica el bloque fijo del mensaje sin variables de costo, `mensaje_usuario` arma en el navegador la parte variable y `resolver_propuesta` valida allí la respuesta. `wh-api` solo agrega la clave y llama a la IA. Detalle en `docs/github-pages.md`.
+- **En Pages:** `documento_contexto` publica el bloque fijo del mensaje (con las variables de planta y honorarios solo si el paquete lleva costos; nunca montos), `mensaje_usuario` arma en el navegador la parte variable y `resolver_propuesta` valida allí la respuesta. `wh-api` solo agrega la clave y llama a la IA. Detalle en `docs/github-pages.md`.
 - **Límite:** el efecto de un hecho como un cambio de gobierno no sale de los datos de la UCN. Es una hipótesis para explorar, no un pronóstico.
