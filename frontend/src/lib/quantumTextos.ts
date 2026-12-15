@@ -137,9 +137,9 @@ export const QUANTUM_TEXTOS = {
       fueraDeRango: "El valor debe estar entre {min} y {max} {unidad}.",
       sinExplicacion: "Esta sugerencia no se puede aplicar.",
     },
-    generar: "Generar escenario",
-    reemplazarUna: "Reemplazar la variable puesta y generar",
-    reemplazarVarias: "Reemplazar las {n} variables puestas y generar",
+    generar: "Aceptar y generar escenario",
+    reemplazarUna: "Aceptar y generar (reemplaza la variable puesta)",
+    reemplazarVarias: "Aceptar y generar (reemplaza las {n} variables puestas)",
     sinMarcadas: "Marque al menos una variable para generar el escenario.",
     generado: "Escenario generado desde el texto: {n} variables puestas.",
     // Errores del servicio de IA cuando el servidor no manda un mensaje propio (en Pages lo manda `wh-api`).

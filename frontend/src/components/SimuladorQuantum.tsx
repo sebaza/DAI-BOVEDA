@@ -331,7 +331,7 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
       return TX.filtros.archivado;
     });
   };
-  /** «Generar escenario» desde texto: reemplaza las variables, no toca ningún escenario guardado (queda en edición, sin guardar) y el motor calcula con la espera de siempre. */
+  /** «Aceptar y generar escenario» desde texto: reemplaza las variables, no toca ningún escenario guardado (queda en edición, sin guardar) y el motor calcula con la espera de siempre. */
   const generarDesdeTexto = (r: ResultadoTexto) => {
     editado();
     setSeleccionId("");

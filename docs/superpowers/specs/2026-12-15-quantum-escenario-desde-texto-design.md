@@ -12,7 +12,7 @@ El usuario escribe un escenario en sus palabras («una reducción de 30 % en la 
 | Porqué | Toda sugerencia trae la frase de origen y una explicación de una frase. Un supuesto trae además una lectura alternativa cuando otra persona podría suponer lo contrario |
 | Criterio del usuario | Si el texto fija una dirección o un valor, la IA lo respeta y solo completa lo que falta |
 | Nulo | Lo que no tiene relación con las variables vuelve en «Sin variable», con su motivo. Nunca se fuerza una variable |
-| Nada automático | Las sugerencias se aplican solo cuando el usuario presiona «Generar escenario» |
+| Nada automático | Las sugerencias se aplican solo cuando el usuario presiona «Aceptar y generar escenario». Con ese clic se cargan y se calculan, sin más pasos |
 | Conversación | Se puede seguir escribiendo («sube menos el arancel»). La IA recibe la propuesta vigente, con las ediciones del usuario, y devuelve la propuesta completa nueva |
 | Aritmética | La hace el servidor. La IA dice «−30, relativo» y el servidor lo convierte en puntos con la base del alcance (49,7 % × −30 % = −14,9 puntos) |
 | Fuera de rango | Se avisa y no se recorta: la sugerencia queda sin marcar hasta que el usuario la corrija |
@@ -47,9 +47,9 @@ No recibe datos de estudiantes, montos en pesos, costos ni márgenes. La pantall
 
 ## Pantalla
 
-1. Sobre el panel, un bloque plegable «Describir un escenario» con el cuadro de texto, dos ejemplos y «Sugerir variables».
+1. Sobre el panel, en «Escenarios» y en «Campus», un bloque «Describir un escenario», abierto al entrar, con el cuadro de texto, dos ejemplos y «Sugerir variables».
 2. La respuesta aparece en tres grupos: **Dicho por usted**, **Supuestos de la IA** y **Sin variable**. Cada sugerencia tiene casilla, variable, valor editable, alcance, años y porqué.
-3. «Generar escenario» carga las sugerencias marcadas en el panel de variables y calcula. Si ya había variables puestas, el botón avisa que las reemplaza.
+3. «Aceptar y generar escenario» carga las sugerencias marcadas en el panel de variables y calcula. La pestaña no cambia: en «Campus» se mueven las columnas. Si ya había variables puestas, el botón avisa que las reemplaza.
 4. Un escenario generado muestra «Creado desde texto», con sus supuestos. Queda igual al guardarlo y exportarlo.
 
 ## Etapa 2: Pages
