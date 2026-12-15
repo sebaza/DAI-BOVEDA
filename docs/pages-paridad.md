@@ -18,6 +18,7 @@ Las personas que dirigen la UCN usan la Bóveda desde GitHub Pages, con la clave
 |---|---|---|
 | Muestra datos ya calculados, con un conjunto finito de consultas | **A. Respuestas publicadas**: el exportador llama a las rutas `GET` del backend y guarda cada respuesta; `wh-api` la devuelve tal cual | DAI Neural |
 | Calcula con lo que elige el usuario (palancas, filtros libres, combinaciones infinitas) | **B. Motor en el navegador**: se publica un paquete JSON con los insumos y el mismo código Python corre en el navegador (Pyodide, Web Worker) | DAI Quantum (D137) |
+| Necesita una clave secreta (por ejemplo, una IA) | **C. Intermediario en `wh-api`**: el navegador arma y valida; `wh-api` agrega la clave y las instrucciones publicadas, limita el uso y llama al servicio | Escenario desde texto (D144) |
 | Escribe datos (guardar, comentar, auditar) | No hay servidor de escritura en Pages: se guarda en el navegador (`localStorage`) con exportar e importar en JSON | Escenarios guardados de Quantum |
 
 No calcule en `wh-api`: es Node, no tiene numpy y cada cálculo cargaría el servidor de la UCN.
@@ -81,7 +82,7 @@ Publicar datos antes que `wh-api` no causa problemas; el frontend antes que `wh-
 |---|---|
 | `pages.yml` solo se activa con cambios en `frontend/**`, pero el motor de Quantum se copia desde `backend/app/services/simulador/quantum/` en cada build | Si cambia el motor, vuelva a desplegar Pages (o agregue esa carpeta a `paths`). Si sube `VERSION_MOTOR` y se publica el paquete sin reconstruir Pages, el navegador rechaza el paquete |
 | `wh-api` no comprime las respuestas | El paquete de Quantum pesa 2,4 MB sin gzip (≈0,5 MB comprimido); confirme la compresión en el servidor de la UCN |
-| El token del PIN solo permite `GET`/`HEAD` en `wh-api` | Toda escritura en Pages va al navegador |
+| El token del PIN solo permite `GET`/`HEAD` en `wh-api`, salvo `POST /simulador/quantum/asistente/consulta` | Toda escritura en Pages va al navegador. Una excepción nueva se abre por ruta exacta, con tope de largo y límite de uso |
 | Cada publicación del Simulador reemplaza todas sus rutas en una transacción | Publique desde una base local al día: también republica Vacantes |
 | La red del warehouse es interna (`172.16.…`) | Publique desde la red de la UCN o con VPN |
 
