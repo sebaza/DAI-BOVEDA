@@ -209,7 +209,7 @@ La pestaña «Escenarios» funciona en Pages con las palancas en vivo, sin servi
 
 **Escenarios guardados.** Viven en `localStorage` del navegador (clave `boveda-dai-quantum-escenarios-v1`), con autor «Este navegador»; cada persona edita y archiva los suyos. Para compartirlos están «Exportar escenarios» e «Importar escenarios» (archivo JSON). Un escenario guardado con otra versión de datos se calcula con la vigente y la pantalla lo avisa.
 
-**Vista «Campus» (D143).** Los modelos 3D son archivos propios del sitio (`/campus/antofagasta.glb`, 4,3 MB, y `/campus/coquimbo.glb`, 1,5 MB) y three.js va en el build: no usan la CDN ni cambian la CSP. Se descargan solo cuando la sección se acerca a la pantalla, y solo las sedes que se muestran (al abrir, las dos). Las cifras las calcula el motor del navegador: no hay datos nuevos que publicar ni rutas nuevas en wh-api. Verificación: en DAI Simulador, pestaña «Campus», el mapa muestra las columnas de las dos sedes y cambian al mover una variable. Si el paquete lleva costos (D145), la medida dice «Ingreso y costo» y aparece «Ver investigación aparte»; si no, dice «Ingreso por arancel».
+**Vista «Campus» (D143).** Los modelos 3D son archivos propios del sitio (`/campus/antofagasta.glb`, 4,3 MB, y `/campus/coquimbo.glb`, 1,5 MB) y three.js va en el build: no usan la CDN ni cambian la CSP. Se descargan solo cuando la sección se acerca a la pantalla, y solo las sedes que se muestran (al abrir, las dos). Las cifras las calcula el motor del navegador: no hay datos nuevos que publicar ni rutas nuevas en wh-api. Verificación: en DAI Simulador, pestaña «Campus», el mapa muestra las columnas de las dos sedes y cambian al mover una variable. Si el paquete lleva costos (D145), la medida dice «Ingreso y costo» y aparece «Ver investigación aparte»; si no, dice «Ingreso por arancel». Por facultad o por unidad (D146): se agrupa en el navegador con las mismas carreras, sin datos ni rutas nuevas.
 
 **CSP.** Se agregaron `'wasm-unsafe-eval'` en `script-src` (WebAssembly de Pyodide), `https://cdn.jsdelivr.net` en `connect-src` (`.wasm`, índice y ruedas de numpy/pydantic) y `worker-src 'self'` (el worker es un archivo propio del build). Detalle en `cspPages()` de `frontend/src/app/layout.tsx`.
 
@@ -221,6 +221,8 @@ La pestaña «Escenarios» funciona en Pages con las palancas en vivo, sin servi
 - **Quién lo ve:** toda persona con el PIN. También puede descargar el paquete con las cifras por carrera.
 - **Comprobar antes de escribir:** la salida dice `Costs per program: INCLUDED`. Si la base local no tiene costos, no se publica nada.
 - **Quitarlos:** publicar de nuevo sin `--con-costos`. No hace falta cambiar `wh-api` ni el frontend.
+
+**Carreras nuevas (D147, motor 1.9.0).** El paquete cambia de versión: hay que volver a publicarlo, con `--con-costos` si los costos ya están en Pages, y subir el frontend. Mientras solo esté una de las dos partes, Pages muestra «El paquete de datos no corresponde a esta versión del motor.», así que conviene hacerlas seguidas. Se publica desde una carpeta que ya tenga el motor 1.9.0.
 
 **Escenario desde texto (D144).** El cuadro «Describir un escenario» funciona en Pages con `wh-api` como intermediario: la clave de la IA vive solo en ese servidor.
 
