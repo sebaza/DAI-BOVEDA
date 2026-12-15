@@ -192,10 +192,10 @@ def quantum_validacion(conn: Connection = Depends(get_neural_conn)):
 
 
 @router.get(f"{Q}/paquete")
-def quantum_paquete(request: Request, conn: Connection = Depends(get_neural_conn)):
+def quantum_paquete(request: Request, con_costos: bool = False, conn: Connection = Depends(get_neural_conn)):
     """Insumos de la versión de datos vigente en JSON (``serializacion``): el mismo motor corre en el navegador con este paquete. El ``ETag``
-    permite revalidar sin descargar de nuevo (304)."""
-    cuerpo, etag = servicio.paquete_json(conn)
+    permite revalidar sin descargar de nuevo (304). ``con_costos`` suma el costo directo por carrera (D145): lo pide el publicador."""
+    cuerpo, etag = servicio.paquete_json(conn, con_costos=con_costos)
     cabeceras = {"Cache-Control": "private, no-cache", "ETag": etag}
     if etag in [v.strip() for v in request.headers.get("if-none-match", "").split(",")]:
         return Response(status_code=304, headers=cabeceras)
@@ -209,10 +209,10 @@ def quantum_asistente_disponible():
 
 
 @router.get(f"{Q}/asistente/contexto")
-def quantum_asistente_contexto(conn: Connection = Depends(get_neural_conn)):
-    """Documento del asistente de texto para GitHub Pages (D144): instrucciones, esquema y encabezado de la versión de datos vigente, siempre sin las
-    variables de costo. No necesita la clave de IA ni deja auditoría. Se publica junto con el paquete (misma ``version_datos``)."""
-    return servicio.contexto_asistente(conn)
+def quantum_asistente_contexto(con_costos: bool = False, conn: Connection = Depends(get_neural_conn)):
+    """Documento del asistente de texto para GitHub Pages (D144): instrucciones, esquema y encabezado de la versión de datos vigente; las
+    variables de costo van solo con ``con_costos``, igual que en el paquete. No necesita la clave de IA ni deja auditoría. Se publica junto con el paquete (misma ``version_datos``)."""
+    return servicio.contexto_asistente(conn, con_costos=con_costos)
 
 
 @router.post(f"{Q}/asistente", response_model=sugerencias.Propuesta)

@@ -162,12 +162,12 @@ cd backend
 # 1) Prueba en seco: recolecta y revisa, no escribe nada
 .venv/Scripts/python.exe ../scripts/publicar_warehouse_simulador.py \
   --origen "postgresql+psycopg://<usuario>:<clave>@localhost:<puerto>/<base_neural>?options=-csearch_path%3Dneural_mart,neural_core,neural_meta" \
-  --dry-run
+  --con-costos --dry-run
 
 # 2) Publicación real
 .venv/Scripts/python.exe ../scripts/publicar_warehouse_simulador.py \
   --origen "postgresql+psycopg://<usuario>:<clave>@localhost:<puerto>/<base_neural>?options=-csearch_path%3Dneural_mart,neural_core,neural_meta" \
-  --destino "postgresql+psycopg://<usuario>:<clave>@<host_warehouse>:<puerto>/<base_warehouse>"
+  --con-costos --destino "postgresql+psycopg://<usuario>:<clave>@<host_warehouse>:<puerto>/<base_warehouse>"
 ```
 
 - `--origen`: URL de la base local que tiene el mart `simulador_vacantes` (la misma de Neural). También
@@ -209,13 +209,18 @@ La pestaña «Escenarios» funciona en Pages con las palancas en vivo, sin servi
 
 **Escenarios guardados.** Viven en `localStorage` del navegador (clave `boveda-dai-quantum-escenarios-v1`), con autor «Este navegador»; cada persona edita y archiva los suyos. Para compartirlos están «Exportar escenarios» e «Importar escenarios» (archivo JSON). Un escenario guardado con otra versión de datos se calcula con la vigente y la pantalla lo avisa.
 
-**Vista «Campus» (D143).** Los modelos 3D son archivos propios del sitio (`/campus/antofagasta.glb`, 4,3 MB, y `/campus/coquimbo.glb`, 1,5 MB) y three.js va en el build: no usan la CDN ni cambian la CSP. Se descargan solo cuando la sección se acerca a la pantalla, y solo las sedes que se muestran (al abrir, las dos). Las cifras las calcula el motor del navegador: no hay datos nuevos que publicar ni rutas nuevas en wh-api. Verificación: en DAI Simulador, pestaña «Campus», el mapa muestra las columnas de las dos sedes y cambian al mover una variable. El costo y el margen por unidad se ven solo en local: el paquete publicado omite los costos a propósito, hasta que la DAI autorice mostrarlos detrás del PIN. En Pages la medida debe decir «Ingreso por arancel», no «Ingreso y costo».
+**Vista «Campus» (D143).** Los modelos 3D son archivos propios del sitio (`/campus/antofagasta.glb`, 4,3 MB, y `/campus/coquimbo.glb`, 1,5 MB) y three.js va en el build: no usan la CDN ni cambian la CSP. Se descargan solo cuando la sección se acerca a la pantalla, y solo las sedes que se muestran (al abrir, las dos). Las cifras las calcula el motor del navegador: no hay datos nuevos que publicar ni rutas nuevas en wh-api. Verificación: en DAI Simulador, pestaña «Campus», el mapa muestra las columnas de las dos sedes y cambian al mover una variable. Si el paquete lleva costos (D145), la medida dice «Ingreso y costo» y aparece «Ver investigación aparte»; si no, dice «Ingreso por arancel».
 
 **CSP.** Se agregaron `'wasm-unsafe-eval'` en `script-src` (WebAssembly de Pyodide), `https://cdn.jsdelivr.net` en `connect-src` (`.wasm`, índice y ruedas de numpy/pydantic) y `worker-src 'self'` (el worker es un archivo propio del build). Detalle en `cspPages()` de `frontend/src/app/layout.tsx`.
 
 **Orden de despliegue.** (1) Publicar los datos con `scripts/publicar_warehouse_simulador.py` (guarda también el paquete de Quantum); (2) desplegar wh-api con la ruta `/simulador/quantum/paquete`; (3) subir el frontend. Con el frontend antes que wh-api, «Escenarios» muestra «Los datos de DAI Quantum aún no están publicados para este módulo.» (404) o «Tu cuenta no tiene acceso a DAI Simulador.» (403).
 
-**Margen de docencia (D142, motor 1.8.0).** El margen y las variables de planta académica y honorarios por hora se ven solo en local: el paquete por defecto nunca lleva costos (`insumos_a_json` los omite salvo `con_costos=True`), y el mismo frontend oculta tarjeta, selector «Ver investigación aparte», segmentos, columnas y variables cuando la respuesta no trae `finanzas.margen`. Al publicar la versión 1.8.0 el orden es: (1) publicar el paquete nuevo, sin costos, y (2) subir el frontend; con el frontend primero, Pages rechazaría el paquete antiguo («El paquete de datos no corresponde a esta versión del motor.»). Publicar costos en Pages requiere la autorización de la DAI, porque el acceso es un PIN compartido.
+**Costo, margen e investigación (D142 y D145).** La DAI autorizó el 15-12-2026 mostrarlos en Pages. El publicador los incluye **solo con `--con-costos`**; sin esa opción el paquete no los lleva y el sitio los oculta.
+
+- **Qué se publica:** costo directo por carrera (planta, honorarios por hora, otros y la parte de investigación) y los totales sin asignar. Son agregados: ninguna persona ni sueldo.
+- **Quién lo ve:** toda persona con el PIN. También puede descargar el paquete con las cifras por carrera.
+- **Comprobar antes de escribir:** la salida dice `Costs per program: INCLUDED`. Si la base local no tiene costos, no se publica nada.
+- **Quitarlos:** publicar de nuevo sin `--con-costos`. No hace falta cambiar `wh-api` ni el frontend.
 
 **Escenario desde texto (D144).** El cuadro «Describir un escenario» funciona en Pages con `wh-api` como intermediario: la clave de la IA vive solo en ese servidor.
 
@@ -226,7 +231,7 @@ La pestaña «Escenarios» funciona en Pages con las palancas en vivo, sin servi
 | 3 | `wh-api` | `POST /simulador/quantum/asistente/consulta` agrega las instrucciones publicadas y la clave, aplica los límites y llama a la IA |
 | 4 | Navegador (Pyodide) | `sugerencias.py` convierte y valida la respuesta, con el mismo código que en local |
 
-- **Datos:** el exportador guarda además `/simulador/quantum/asistente/contexto` (instrucciones, catálogo, esquema e historia en porcentajes). Nunca lleva costos, montos ni sus variables. Si su versión de datos no es la del paquete, no se publica nada.
+- **Datos:** el exportador guarda además `/simulador/quantum/asistente/contexto` (instrucciones, catálogo, esquema e historia en porcentajes). Nunca lleva montos; ofrece las variables de planta y honorarios solo si el paquete lleva costos. Si su versión de datos no es la del paquete, no se publica nada.
 - **Variables de `wh-api`:** `OPENAI_API_KEY` (la que ya tiene), `QUANTUM_ASISTENTE_MODELO` (`gpt-6.2-sol`), `QUANTUM_ASISTENTE_MAX_HORA` (20) y `QUANTUM_ASISTENTE_MAX_DIA` (60; con 0 se apaga). En local el asistente usa Claude; en Pages, OpenAI. Las instrucciones y la validación son las mismas, pero los supuestos pueden variar.
 - **Límite de gasto:** los topes son para todo el sitio, porque el PIN es compartido, y se cuentan en memoria: vuelven a cero al reiniciar `wh-api`. Fije también un límite de gasto mensual en el proyecto de OpenAI; vale para todo lo que use esa clave.
 - **Privacidad:** el texto va al proveedor de IA; `wh-api` no lo guarda ni lo registra.

@@ -1,6 +1,6 @@
 # DAI Quantum: margen de docencia aproximado (propuesta D142)
 
-**Estado:** Aprobada (15-12-2026), con el margen solo en local. Etapa 1 cargada (Redes, 15-12-2026); etapa 2 construida (motor 1.8.0, backend, 15-12-2026); etapa 3 (interfaz) construida (15-12-2026), pendiente de la revisión del usuario. Es el camino A del módulo de costos. El costo docente por horas y secciones (etapa 2 de `docs/quantum/plan-docentes-finanzas.md`) queda para después.
+**Estado:** Aprobada (15-12-2026). El margen nació solo en local; ese mismo día la DAI autorizó publicarlo en Pages (D145). Etapa 1 cargada (Redes, 15-12-2026); etapa 2 construida (motor 1.8.0, backend, 15-12-2026); etapa 3 (interfaz) construida (15-12-2026), pendiente de la revisión del usuario. Es el camino A del módulo de costos. El costo docente por horas y secciones (etapa 2 de `docs/quantum/plan-docentes-finanzas.md`) queda para después.
 
 El simulador ya proyecta el ingreso por arancel. Esta propuesta le resta el costo directo de las unidades académicas y muestra cuánto cambia el margen en cada escenario.
 
@@ -17,7 +17,7 @@ El simulador ya proyecta el ingreso por arancel. Esta propuesta le resta el cost
 | Qué cambia con la matrícula | Solo los honorarios por hora. La planta y los demás gastos quedan fijos |
 | Variables nuevas | «Planta académica» y «Honorarios por hora», en %, dentro de Finanzas |
 | Costos comunes | Rectoría y vicerrectorías no se reparten; se informan aparte, solo en la vista UCN |
-| Pages | Por defecto **no se publica**: el margen se ve solo en local hasta que la DAI lo autorice |
+| Pages | Por defecto **no se publica**; con la autorización de la DAI (D145) se incluye con `--con-costos` |
 
 ## Por qué no basta con restar el costo de cada facultad
 
@@ -96,7 +96,7 @@ Se calcula en cada realización del Monte Carlo, así el margen tiene su rango i
 | Frontend | Tarjeta, columnas, dos variables; si no hay costos, nada de esto aparece |
 | Versión | El motor sube de versión. Si D141 aún no se publica, conviene subir una sola vez y publicar un solo paquete |
 
-**Paridad con Pages:** la regla del repositorio pide que todo funcione en local y en Pages. Aquí la excepción es de datos, no de código: el mismo frontend muestra el margen si el paquete trae costos. Se recomienda no publicarlos por ahora, porque Pages usa un PIN compartido de 4 dígitos.
+**Paridad con Pages:** la regla del repositorio pide que todo funcione en local y en Pages. Aquí la excepción es de datos, no de código: el mismo frontend muestra el margen si el paquete trae costos. Se recomendó no publicarlos, porque Pages usa un PIN compartido; la DAI decidió hacerlo (D145).
 
 **Lo que corre el usuario:** la migración y la carga en la base local, porque requieren credenciales.
 
@@ -134,7 +134,7 @@ Son unas 3 sesiones, más la carga de datos que corre el usuario entre la 1 y la
 
 **La investigación identificada es un mínimo.** La fuente deja gran parte de las rentas sin distribuir, y esa parte cambia de un año a otro.
 
-**No hace falta un endpoint nuevo.** En local, el margen viaja en la respuesta de `ejecutar`. En Pages calcula el navegador con el paquete que ya entrega `/simulador/quantum/paquete`, que no lleva costos. Si la DAI autoriza publicarlos, conviene una ruta y una habilidad propias en `wh-api`, no el paquete que hoy abre el PIN compartido.
+**No hace falta un endpoint nuevo.** En local, el margen viaja en la respuesta de `ejecutar`. En Pages calcula el navegador con el paquete que ya entrega `/simulador/quantum/paquete`, que lleva costos solo si se publica con `--con-costos`. Para limitar quién los ve más adelante, haría falta una ruta y una habilidad propias en `wh-api`.
 
 ## Preguntas para la DAI
 

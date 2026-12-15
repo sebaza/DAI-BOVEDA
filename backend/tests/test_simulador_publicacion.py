@@ -147,8 +147,8 @@ def test_recolectar_usa_las_rutas_vacantes_paquete_y_contexto_del_asistente_sin_
 
     doc = {"meta": {"generado_en": "2026-01-01"}, "programas": []}
     monkeypatch.setattr(repo, "simulador_vacantes", lambda conn: doc)
-    monkeypatch.setattr(servicio, "paquete_json", lambda conn: (b'{"formato":1,"paquete":{"$o":"Paquete"}}', '"x"'))
-    monkeypatch.setattr(servicio, "contexto_asistente", lambda conn: {"formato": 1, "version_datos": "v1"})
+    monkeypatch.setattr(servicio, "paquete_json", lambda conn, *, con_costos=False: (b'{"formato":1,"paquete":{"$o":"Paquete"}}', '"x"'))
+    monkeypatch.setattr(servicio, "contexto_asistente", lambda conn, *, con_costos=False: {"formato": 1, "version_datos": "v1"})
     monkeypatch.setattr(neural_db, "crear_engine", lambda url: create_engine("sqlite://"))
     salida = []
     cuerpos = mod.recolectar("postgresql+psycopg://u:p@localhost/x", salida=salida.append)
@@ -156,6 +156,40 @@ def test_recolectar_usa_las_rutas_vacantes_paquete_y_contexto_del_asistente_sin_
     assert json.loads(cuerpos[2][2]) == {"formato": 1, "version_datos": "v1"}
     assert json.loads(cuerpos[0][2])["disponible"] is True
     assert cuerpos[1][2] == b'{"formato":1,"paquete":{"$o":"Paquete"}}'
+    assert "Costs per program: not included" in salida
+    assert app.dependency_overrides == {}
+
+
+def test_recolectar_con_costos_los_pide_en_las_dos_rutas_y_aborta_si_no_hay(monkeypatch):
+    """`--con-costos` reaches the package and the assistant document, keeps their stored keys, and never publishes silently without costs."""
+    import publicar_warehouse_simulador as mod
+    from app.main import app
+    from app.services.neural import db as neural_db
+    from app.services.simulador import repository as repo
+    from app.services.simulador.quantum import servicio
+
+    pedidos, hay = [], {"costos": True}
+
+    def paquete(conn, *, con_costos=False):
+        pedidos.append(("paquete", con_costos))
+        return json.dumps({"formato": 1, **({"costos": {"x": 1}} if con_costos and hay["costos"] else {})}).encode(), '"x"'
+
+    def contexto(conn, *, con_costos=False):
+        pedidos.append(("contexto", con_costos))
+        return {"formato": 1, "version_datos": "v1"}
+
+    monkeypatch.setattr(repo, "simulador_vacantes", lambda conn: {"meta": {"generado_en": "2026-01-01"}, "programas": []})
+    monkeypatch.setattr(servicio, "paquete_json", paquete)
+    monkeypatch.setattr(servicio, "contexto_asistente", contexto)
+    monkeypatch.setattr(neural_db, "crear_engine", lambda url: create_engine("sqlite://"))
+    salida = []
+    cuerpos = mod.recolectar("postgresql+psycopg://u:p@localhost/x", salida=salida.append, con_costos=True)
+    assert pedidos == [("paquete", True), ("contexto", True)]
+    assert [(r, q) for r, q, _ in cuerpos] == [(RUTA, ""), (RUTA_QUANTUM, ""), (RUTA_ASISTENTE, "")]
+    assert any(s.startswith("Costs per program: INCLUDED") for s in salida)
+    hay["costos"] = False
+    with pytest.raises(mod.PublicacionError, match="no cost document"):
+        mod.recolectar("postgresql+psycopg://u:p@localhost/x", salida=salida.append, con_costos=True)
     assert app.dependency_overrides == {}
 
 

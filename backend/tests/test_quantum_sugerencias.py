@@ -357,6 +357,20 @@ def test_published_document_never_offers_the_cost_levers_and_has_no_peso_amounts
     assert ins.costos is not None  # and so are the inputs
 
 
+def test_published_document_with_costs_offers_the_cost_levers_without_any_amount_and_matches_the_browser():
+    """D145: published with a package that carries the costs, the assistant on Pages offers the same levers as the local one, still percent only."""
+    ins = insumos_con_costos()
+    doc = sugerencias.documento_contexto(ins, None, con_costos=True)
+    tipos = doc["esquema"]["properties"]["sugerencias"]["items"]["properties"]["tipo"]["enum"]
+    assert {"planta_academica", "honorarios_hora"} <= set(tipos)
+    texto = json.dumps(doc, ensure_ascii=False)
+    for prohibido in ("3000000", "900000", "2300000", "NO-DEBE-SALIR", "persona_key", "secreto"):
+        assert prohibido not in texto, prohibido
+    navegador = serializacion.insumos_de_json(json.loads(json.dumps(serializacion.insumos_a_json(ins, con_costos=True), allow_nan=False)))
+    assert navegador.costos is not None
+    assert (doc["instrucciones"], sugerencias.bloques(navegador, solicitud())[1]) == sugerencias.bloques(ins, solicitud())
+
+
 def test_published_document_has_the_contract_shape_and_a_schema_that_is_a_subset_of_the_shared_one():
     ins = hacer_insumos()
     historia = {"anios": [{"anio": 2023, "arancel_var_pct": 4.0, "cobertura_pct": 40.0, "cobertura_var_pp": 1.5}]}

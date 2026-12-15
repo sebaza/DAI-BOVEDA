@@ -525,7 +525,7 @@ export const QUANTUM_TEXTOS = {
     tablaNoPercibidoTituloPorcentaje: "Lo que se deja de percibir (base → escenario, % del arancel facturado de la base)",
     columnas: { semestre: "Semestre", total: "Total", rango: "Rango 5–95 % (escenario)" },
   },
-  // D142: margen de docencia (ingreso por arancel menos costo directo). Solo aparece con datos de costos, es decir, en local.
+  // D142: margen de docencia (ingreso por arancel menos costo directo). Solo aparece con datos de costos (en Pages, si el paquete se publicó con ellos: D145).
   margen: {
     tarjeta: "Margen de docencia {anio}",
     tarjetaSin: "Margen sin investigación {anio}",

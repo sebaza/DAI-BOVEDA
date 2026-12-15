@@ -9,8 +9,14 @@ and how big. Only aggregate responses leave the machine: the identity-key gate (
 aborts the whole publication, naming only the offending JSON paths, if a body carries an identity key. DAI Quantum is published only as
 the JSON package of its engine inputs (`/simulador/quantum/paquete`, D137): the browser runs the same Python engine on it (Pyodide). Its
 scenarios, audit and server-side execution are not published. The text assistant (D144) adds one document, `/simulador/quantum/asistente/contexto`
-(instructions, answer schema and message header, always without the cost levers; no AI key is involved here): `wh-api` serves it and holds the
+(instructions, answer schema and message header; no AI key is involved here): `wh-api` serves it and holds the
 key. It is published in the same transaction as the package and both MUST carry the same `version_datos`: if they differ, nothing is published.
+
+COSTS (D145)
+------------
+The direct teaching cost per program (salaried staff, hourly staff, other, and its research part; aggregates, no person) is published only with
+`--con-costos`: whoever holds the shared PIN of the site can then read it. With the flag, the publication aborts if the local database has no cost
+document; without it the site hides cost, margin and research. The output always says which of the two it is.
 
 The access gate is overridden with a fixed user without personal data (`exportador@local`).
 
@@ -26,8 +32,8 @@ are NEVER printed.
 Exit code: 0 ok; 1 failure; 2 usage/configuration. `--dry-run` collects and checks, then stops (no `--destino` needed).
 
 Usage:
-    backend\\.venv\\Scripts\\python.exe -I scripts/publicar_warehouse_simulador.py --dry-run
-    backend\\.venv\\Scripts\\python.exe -I scripts/publicar_warehouse_simulador.py --destino <url>
+    backend\\.venv\\Scripts\\python.exe -I scripts/publicar_warehouse_simulador.py --con-costos --dry-run
+    backend\\.venv\\Scripts\\python.exe -I scripts/publicar_warehouse_simulador.py --con-costos --destino <url>
 """
 from __future__ import annotations
 
@@ -67,8 +73,9 @@ TABLAS = ("simulador_respuesta", "simulador_publicacion")
 # ---------------------------------------------------------------------------
 # Collection
 # ---------------------------------------------------------------------------
-def recolectar(origen: str, salida=print) -> list[tuple[str, str, bytes]]:
+def recolectar(origen: str, salida=print, *, con_costos: bool = False) -> list[tuple[str, str, bytes]]:
     """GET of every published route, in process, against `origen` (READ ONLY). Returns (ruta, consulta, body bytes).
+    With `con_costos` the package and the assistant document carry the costs; they are stored under the same routes.
 
     Any non-200 aborts naming the URL and the status."""
     from fastapi.testclient import TestClient
@@ -91,11 +98,15 @@ def recolectar(origen: str, salida=print) -> list[tuple[str, str, bytes]]:
         cliente = TestClient(app)   # no lifespan: the routes need no startup work
         respuestas: list[tuple[str, str, bytes]] = []
         for ruta in RUTAS:
-            r = cliente.get(ruta)
+            r = cliente.get(ruta, params={"con_costos": "true"} if con_costos and ruta in (RUTA_PAQUETE, RUTA_ASISTENTE) else None)
             if r.status_code != 200:
                 raise PublicacionError(f"{ruta} answered {r.status_code}: nothing was published.")
             respuestas.append((ruta, "", r.content))
         salida(f"Routes collected: {len(respuestas)}")
+        hay_costos = any(ruta == RUTA_PAQUETE and json.loads(cuerpo).get("costos") is not None for ruta, _, cuerpo in respuestas)
+        if con_costos and not hay_costos:
+            raise PublicacionError("--con-costos was given but the local database has no cost document: nothing was published.")
+        salida("Costs per program: " + ("INCLUDED (visible to whoever has the PIN)" if hay_costos else "not included"))
         return respuestas
     finally:
         app.dependency_overrides.pop(router_simulador._usuario, None)
@@ -215,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--destino", default=None, help=f"warehouse URL (or {VAR_DESTINO}); never printed")
     ap.add_argument("--esquema", default="percepcion", help="destination schema (default percepcion)")
     ap.add_argument("--dry-run", action="store_true", help="collect and check; write nothing")
+    ap.add_argument("--con-costos", action="store_true", help="also publish the direct cost per program (D145); without it the site hides cost and margin")
     args = ap.parse_args(argv)
 
     for flujo in (sys.stdout, sys.stderr):
@@ -252,7 +264,7 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 eng_o.dispose()
                 eng_d.dispose()
-        respuestas = recolectar(origen)
+        respuestas = recolectar(origen, con_costos=args.con_costos)
         return publicar(destino or None, args.esquema, respuestas, args.dry_run)
     except PublicacionError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

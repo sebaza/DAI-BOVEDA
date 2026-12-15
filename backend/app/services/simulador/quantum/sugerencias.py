@@ -335,17 +335,17 @@ def bloques(insumos: Insumos, solicitud: SolicitudAsistente, historia_fin: Optio
     return _texto_estable(ctx["estable"]), ENCABEZADO_MENSAJE + "\n" + _json(_mensaje(ctx["variable"], solicitud))
 
 
-def documento_contexto(insumos: Insumos, historia_fin: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
+def documento_contexto(insumos: Insumos, historia_fin: Optional[Mapping[str, Any]] = None, *, con_costos: bool = False) -> Dict[str, Any]:
     """The document published for the browser flow of the text assistant (D144 on GitHub Pages): everything the server that holds the AI key needs
-    to build the call, and nothing else. It is ALWAYS computed without the cost document (the published package never has it, and the cost levers
-    must not reach a public site): ``instrucciones`` is the stable block of ``bloques``, ``esquema`` is ``ESQUEMA`` with ``tipo`` limited to the levers
-    offered on the whole UCN without costs (``ESQUEMA`` itself is not touched) and ``historia_finanzas`` is the percent-only history (or ``None``).
-    Deterministic: the same inputs give the same document."""
-    sin_costos = dataclasses.replace(insumos, costos=None)
+    to build the call, and nothing else. ``con_costos`` must be the one of the package it is published with: without it the cost levers are left out,
+    with it they are offered (their unit and range; never a cost amount). ``instrucciones`` is the stable block of ``bloques``, ``esquema`` is ``ESQUEMA``
+    with ``tipo`` limited to the levers offered on the whole UCN (``ESQUEMA`` itself is not touched) and ``historia_finanzas`` is the percent-only
+    history (or ``None``). Deterministic: the same inputs give the same document."""
+    publicados = insumos if con_costos else dataclasses.replace(insumos, costos=None)
     ucn = Alcance(tipo="ucn", valores=[])
-    ctx = contexto(sin_costos, ucn, 1, historia_fin)
+    ctx = contexto(publicados, ucn, 1, historia_fin)
     esquema = json.loads(json.dumps(ESQUEMA))  # a copy: ``ESQUEMA`` is shared
-    esquema["properties"]["sugerencias"]["items"]["properties"]["tipo"]["enum"] = [t for t in _OFRECIDAS if nucleo._ofrecida(t, sin_costos.fin, None, ucn)]
+    esquema["properties"]["sugerencias"]["items"]["properties"]["tipo"]["enum"] = [t for t in _OFRECIDAS if nucleo._ofrecida(t, publicados.fin, publicados.costos, ucn)]
     anios = (historia_fin or {}).get("anios") or []
     return {"formato": FORMATO_DOCUMENTO, "version_datos": insumos.version_datos, "version_motor": VERSION_MOTOR, "instrucciones": _texto_estable(ctx["estable"]),
             "encabezado": ENCABEZADO_MENSAJE, "esquema": esquema, "historia_finanzas": json.loads(json.dumps({"anios": list(anios)})) if anios else None}
