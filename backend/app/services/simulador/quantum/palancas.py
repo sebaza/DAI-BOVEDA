@@ -20,10 +20,10 @@ scenario saved before D138) leaves its extras on the program's mean rates and re
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal, Mapping, Sequence, Tuple
+from typing import Annotated, Any, Dict, List, Literal, Mapping, Sequence, Tuple
 
 import numpy as np
-from pydantic import BaseModel, Field, model_serializer
+from pydantic import BaseModel, Field, StringConstraints, model_serializer
 
 from . import historia as modulo_historia
 from . import mezcla
@@ -115,13 +115,55 @@ class Palanca(BaseModel):
         return doc
 
 
+class SugerenciaOrigen(BaseModel):
+    """One suggestion the text assistant (D144) made for a scenario created from text: the lever it proposed, whether the user said it (``dicho``)
+    or the assistant assumed it (``supuesto``), the phrase it came from and why. Only a record: it never reaches the engine."""
+
+    tipo: str = Field(max_length=40)
+    alcance: Alcance
+    valor: float
+    unidad: str = Field(max_length=20)
+    aplicacion: Aplicacion
+    origen: Literal["dicho", "supuesto"]
+    frase: str = Field(max_length=300)
+    porque: str = Field(max_length=400)
+    alternativa: str | None = Field(default=None, max_length=400)
+
+
+class SinVariableOrigen(BaseModel):
+    """A phrase of the text the assistant could not tie to any lever, with the reason."""
+
+    frase: str = Field(max_length=300)
+    motivo: str = Field(max_length=300)
+
+
+class OrigenTexto(BaseModel):
+    """D144: how a scenario was created from text (the texts, the suggestions and what stayed without a lever). It is not part of the fingerprint nor
+    of the computation."""
+
+    textos: List[Annotated[str, StringConstraints(max_length=1000)]] = Field(min_length=1, max_length=10)
+    sugerencias: List[SugerenciaOrigen] = Field(default_factory=list, max_length=50)
+    sin_variable: List[SinVariableOrigen] = Field(default_factory=list, max_length=20)
+    modelo: str | None = Field(default=None, max_length=80)
+
+
 class Escenario(BaseModel):
+    """``origen_texto`` (D144, optional) is left out of the dump when ``None``, so a scenario without it keeps its stored form and its fingerprint."""
+
     nombre: str = Field(min_length=1, max_length=120)
     alcance_vista: Alcance
     horizonte_anios: Literal[1, 3, 5, 10, 15]
     palancas: List[Palanca] = Field(default_factory=list, max_length=MAX_PALANCAS)
     semilla: int = Field(ge=0, le=MAX_SEMILLA)  # stored as a Postgres bigint
     realizaciones: int = 500  # bounded by ``validar`` (1 .. the cap of the view scope), with a field-level message
+    origen_texto: OrigenTexto | None = None
+
+    @model_serializer(mode="wrap")
+    def _sin_origen_vacio(self, siguiente: Any) -> dict:
+        doc = siguiente(self)
+        if doc.get("origen_texto") is None:
+            doc.pop("origen_texto", None)
+        return doc
 
 
 # --------------------------------------------------------------------------------------------------------------------------------------------

@@ -6,7 +6,8 @@ escritura). Como solo sirve cifras agregadas en tramos de 5 personas, NO exige l
   GET  /vacantes     parte 1: qué cambia si una carrera abre o cierra vacantes de admisión (tramos de 5, por año, con su rango)
 
 DAI Quantum (proyección de matrícula por escenarios, prefijo /simulador/quantum): ``base``, ``ejecutar``, ``barrido``, ``escenarios`` (listar, crear, leer, editar,
-duplicar, archivar, ejecutar, exportar) y ``validacion``. Mismo acceso; solo agregados. Cada ejecución se audita y, si la auditoría falla, no se entrega.
+duplicar, archivar, ejecutar, exportar), ``validacion`` y ``asistente`` (D144: ``GET`` dice si hay clave configurada; ``POST`` convierte un texto en
+sugerencias de variables ya validadas, sin guardar nada y sin auditoría). Mismo acceso; solo agregados. Cada ejecución se audita y, si la auditoría falla, no se entrega.
 
 Los datos salen del mart ``simulador_vacantes`` que construye Redes (``python -m evaluation.simulador_vacantes``); el backend no corre modelos.
 """
@@ -26,11 +27,13 @@ from app.schemas import AuthUser
 from app.services.auth import require_module
 from app.services.neural.config import NeuralNoConfigurado
 from app.services.neural.db import get_neural_conn
+from app.services.simulador import asistente_llm
 from app.services.simulador import repository as repo
 from app.services.simulador import schemas
 from app.services.simulador.quantum import escenarios as esc_repo
 from app.services.simulador.quantum import schemas as qs
 from app.services.simulador.quantum import servicio
+from app.services.simulador.quantum import sugerencias
 from app.services.simulador.quantum.datos import VersionNoEncontrada
 from app.services.simulador.quantum.escenarios import (
     AuditoriaFallida, EscenarioGuardado, NoAutorizado, NoEncontrado, RepositorioNoDisponible)
@@ -53,6 +56,10 @@ class _RutaSimulador(APIRoute):
                 raise HTTPException(499, "La ejecución se canceló: el cliente cerró la conexión.") from exc
             except ErrorPalanca as exc:
                 raise HTTPException(422, {"campo": exc.campo, "mensaje": exc.mensaje}) from exc
+            except asistente_llm.AsistenteNoDisponible as exc:
+                if exc.rechazo:
+                    raise HTTPException(422, {"campo": "texto", "mensaje": exc.mensaje}) from exc
+                raise HTTPException(503, exc.mensaje) from exc
             except NoAutorizado as exc:
                 raise HTTPException(403, str(exc)) from exc
             except NoEncontrado as exc:
@@ -193,3 +200,16 @@ def quantum_paquete(request: Request, conn: Connection = Depends(get_neural_conn
     if etag in [v.strip() for v in request.headers.get("if-none-match", "").split(",")]:
         return Response(status_code=304, headers=cabeceras)
     return Response(cuerpo, media_type="application/json", headers=cabeceras)
+
+
+@router.get(f"{Q}/asistente")
+def quantum_asistente_disponible():
+    """``{"disponible": bool}``: hay una clave del servicio de IA configurada (nunca se muestra). Sin clave el cuadro de texto no aparece."""
+    return {"disponible": servicio.asistente_disponible()}
+
+
+@router.post(f"{Q}/asistente", response_model=sugerencias.Propuesta)
+def quantum_asistente(solicitud: sugerencias.SolicitudAsistente, conn: Connection = Depends(get_neural_conn)):
+    """Convierte un escenario escrito en palabras en sugerencias de variables (dicho / supuesto / sin variable), con la aritmética hecha por el
+    servidor y cada una validada. No guarda nada: el escenario solo cambia cuando el usuario lo genera. Sin clave, 503; si la IA rechaza el texto, 422."""
+    return servicio.sugerir_desde_texto(solicitud, conn)

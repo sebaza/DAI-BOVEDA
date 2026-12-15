@@ -23,6 +23,11 @@ logger = logging.getLogger("boveda.costos")
 # Prices per MILLION tokens (USD). Estimates to size relative spend, not an invoice.
 # Extend/override with LLM_PRECIOS_JSON.
 PRECIOS_LLM_DEFAULT: dict[str, dict[str, float]] = {
+    # Quantum text assistant (D144): its default model and the tiers its env var can point at. Exact names win over the prefix match of the older
+    # rows (``claude-opus-5-5`` also starts with ``claude-opus-5``).
+    "claude-opus-5-5": {"input_usd_por_millon": 4.0, "output_usd_por_millon": 20.0},
+    "claude-sonnet-5-5": {"input_usd_por_millon": 2.0, "output_usd_por_millon": 10.0},
+    "claude-haiku-5-5": {"input_usd_por_millon": 0.1, "output_usd_por_millon": 0.5},
     "claude-opus-4-8": {"input_usd_por_millon": 5.0, "output_usd_por_millon": 25.0},
     # Still a valid value of PERCEPCION_RESUMEN_MODELO (the weekly summary can move
     # model by env var without touching code).

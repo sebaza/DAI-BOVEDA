@@ -48,7 +48,9 @@ def huella(esc: Escenario, version_datos: str, d131: str = "", version_finanzas:
     """sha256 of the canonical JSON of scenario + data version + engine version + content hash of the D131 steps used (``d131``) + the finance
     version used (``version_finanzas``) and the cost version used (``version_costos``); each is left out of the document when there is none, so runs
     without that data keep their fingerprint."""
-    doc = {"escenario": esc.model_dump(mode="json"), "version_datos": version_datos, "version_motor": VERSION_MOTOR, "d131": d131}
+    escenario = esc.model_dump(mode="json")
+    escenario.pop("origen_texto", None)  # D144: how the scenario was written is not part of what it computes
+    doc = {"escenario": escenario, "version_datos": version_datos, "version_motor": VERSION_MOTOR, "d131": d131}
     if version_finanzas:
         doc["version_finanzas"] = version_finanzas
     if version_costos:
