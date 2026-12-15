@@ -6,7 +6,7 @@ import type { CatalogoPrograma, FilaBarrido, ResultadoBarrido, SolicitudBarrido 
 import { alcanceDe, estadosIniciales, aniosProyectados } from "../quantumPalancas";
 import { agregarAjuste, agregarAjusteConValor } from "../quantumAjustes";
 import {
-  VARIABLES_COMPARABLES, celdaBarrido, correrBarrido, destinoDeFila, ordenarFilas, razonNoAgregar, hayIngresos, textoProgreso, type ParamsBarrido,
+  VARIABLES_COMPARABLES, celdaBarrido, correrBarrido, destinoDeFila, ordenarFilas, razonNoAgregar, hayIngresos, hayMargen, textoProgreso, type ParamsBarrido,
 } from "../quantumBarrido";
 
 const fila = (grupo: string, extra: Partial<FilaBarrido> = {}): FilaBarrido => ({
@@ -136,5 +136,25 @@ describe("celdaBarrido", () => {
     assert.equal(celdaBarrido(f, "por100_ingreso"), "+94,1");
     assert.equal(celdaBarrido(f, "delta_matricula"), "+61");
     assert.equal(celdaBarrido(fila("H", { delta_ingreso: null }), "delta_ingreso"), "—");
+  });
+});
+
+describe("columna Margen (D142)", () => {
+  it("shows the margin column only when some row has delta_margen, and not for an older engine without the field", () => {
+    assert.equal(hayMargen([fila("A"), fila("B")]), false);
+    assert.equal(hayMargen([fila("A", { delta_margen: null }), fila("B", { delta_margen: undefined })]), false);
+    assert.equal(hayMargen([fila("A"), fila("B", { delta_margen: 0 })]), true);
+    assert.equal(hayMargen([fila("A", { delta_margen: -4e6 })]), true);
+  });
+  it("formats the cells like the income one (pesos from the engine, shown in M$), with a dash when a row has none", () => {
+    assert.equal(celdaBarrido(fila("A", { delta_margen: 273_700_000 }), "delta_margen"), "+273,7");
+    assert.equal(celdaBarrido(fila("A", { delta_margen: -12_000_000 }), "delta_margen"), "−12");
+    assert.equal(celdaBarrido(fila("A", { delta_margen: null }), "delta_margen"), "—");
+    assert.equal(celdaBarrido(fila("A"), "delta_margen"), "—");
+  });
+  it("sorts by the margin column with the rows without it at the end, in both directions", () => {
+    const filas = [fila("a", { delta_margen: 5 }), fila("b", { delta_margen: null }), fila("c", { delta_margen: 9 }), fila("d", { delta_margen: 1, motivo: "sin_ingresos_base" })];
+    assert.deepEqual(ordenarFilas(filas, "delta_margen", "desc").map((f) => f.grupo), ["c", "a", "b", "d"]);
+    assert.deepEqual(ordenarFilas(filas, "delta_margen", "asc").map((f) => f.grupo), ["a", "c", "b", "d"]);
   });
 });

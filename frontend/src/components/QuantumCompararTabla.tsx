@@ -4,7 +4,7 @@
 import { useMemo, useState } from "react";
 
 import { formatoCifra, type AgruparPor, type FilaBarrido, type ResultadoBarrido } from "../lib/quantum";
-import { celdaBarrido, hayIngresos, hayTitulados, ordenInicial, ordenarFilas, type ColumnaBarrido } from "../lib/quantumBarrido";
+import { celdaBarrido, hayIngresos, hayMargen, hayTitulados, ordenInicial, ordenarFilas, type ColumnaBarrido } from "../lib/quantumBarrido";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { BOTON } from "./NeuralUI";
 
@@ -28,6 +28,7 @@ export function QuantumCompararTabla({ resultado, variable, agrupar, razonNoAgre
   const filas = useMemo(() => ordenarFilas(resultado.filas, orden.columna, orden.direccion), [resultado.filas, orden]);
   const conIngreso = hayIngresos(resultado.filas);
   const conTitulados = hayTitulados(resultado.filas);
+  const conMargen = hayMargen(resultado.filas);
   const anio = String(resultado.anio_final);
   const columnas: { id: ColumnaBarrido; texto: string; numerica: boolean }[] = [
     { id: "nombre", texto: T.grupo, numerica: false },
@@ -37,6 +38,7 @@ export function QuantumCompararTabla({ resultado, variable, agrupar, razonNoAgre
     { id: "delta_egresos", texto: T.egresos, numerica: true },
     ...(conTitulados ? [{ id: "delta_titulados" as const, texto: T.titulados, numerica: true }] : []),
     ...(conIngreso ? [{ id: "delta_ingreso" as const, texto: T.ingreso.replace("{anio}", anio), numerica: true }] : []),
+    ...(conMargen ? [{ id: "delta_margen" as const, texto: QUANTUM_TEXTOS.margen.columnaComparar.replace("{anio}", anio), numerica: true }] : []),
     { id: "por100_matricula", texto: T.porMatricula.replace("{anio}", anio), numerica: true },
     { id: "por100_egresos", texto: T.porEgresos, numerica: true },
     ...(conIngreso ? [{ id: "por100_ingreso" as const, texto: T.porIngreso, numerica: true }] : []),

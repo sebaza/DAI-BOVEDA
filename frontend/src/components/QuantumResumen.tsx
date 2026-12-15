@@ -1,20 +1,25 @@
 "use client";
 
 // Resumen del escenario, siempre arriba de los resultados: matrícula del último año, egresos acumulados y —con datos de ingresos— ingreso por arancel y monto no
-// percibido del último año, cada uno de la base al escenario. Presentacional. El estado «Calculando…» tiene su línea reservada para que nada se mueva.
+// percibido del último año (y, con datos de costos, el margen de docencia), cada uno de la base al escenario. Presentacional. El estado «Calculando…» tiene su línea reservada para que nada se mueva.
 import { useEffect, useMemo, useRef } from "react";
 
 import type { ResultadoEjecucion } from "../lib/quantum";
 import { cambioDeResultado } from "../lib/movimiento";
-import { tarjetasKpi } from "../lib/quantumTablero";
+import { investigacionConocida, sinInvestigacionActiva } from "../lib/quantumMargen";
+import { columnasResumen, tarjetasKpi } from "../lib/quantumTablero";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { useMovimiento } from "../lib/useMovimiento";
 import { Metrica } from "./NeuralUI";
 
 const TX = QUANTUM_TEXTOS.tablero.resumen;
+const TXM = QUANTUM_TEXTOS.margen;
 
-export function QuantumResumen({ r, cargando, titulados = false }: { r: ResultadoEjecucion; cargando: boolean; titulados?: boolean }) {
-  const tarjetas = useMemo(() => tarjetasKpi(r, { titulados }), [r, titulados]);
+/** `aparte` y `onAparte`: «Ver investigación aparte» (D142). El estado vive en el contenedor y la casilla solo se ofrece cuando el margen informa la investigación. */
+export function QuantumResumen({ r, cargando, titulados = false, aparte = false, onAparte }: { r: ResultadoEjecucion; cargando: boolean; titulados?: boolean; aparte?: boolean; onAparte?: (v: boolean) => void }) {
+  const margen = r.finanzas?.margen ?? null;
+  const sinInvestigacion = sinInvestigacionActiva(aparte, margen);
+  const tarjetas = useMemo(() => tarjetasKpi(r, { titulados, sinInvestigacion }), [r, titulados, sinInvestigacion]);
   // Destello del fondo solo cuando llega un resultado nuevo (no en cada cambio de `cargando`); el texto no se anima.
   const m = useMovimiento<HTMLDivElement>();
   const anterior = useRef(r);
@@ -31,9 +36,15 @@ export function QuantumResumen({ r, cargando, titulados = false }: { r: Resultad
           {QUANTUM_TEXTOS.pagina.calculando}
         </span>
       ) : null}
-      <div ref={m.raiz} className={`grid grid-cols-2 gap-2 ${tarjetas.length > 4 ? "xl:grid-cols-5" : "xl:grid-cols-4"} ${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`}>
-        {tarjetas.map((t) => <Metrica key={t.id} etiqueta={t.etiqueta} valor={`${t.base} ${QUANTUM_TEXTOS.radiografia.flecha} ${t.escenario}`} detalle={t.diferencia} />)}
+      <div ref={m.raiz} className={`grid grid-cols-2 gap-2 max-xl:[&>:last-child:nth-child(odd)]:col-span-2 ${columnasResumen(tarjetas.length)} ${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`}>
+        {tarjetas.map((t) => <Metrica key={t.id} etiqueta={t.etiqueta} valor={`${t.base} ${QUANTUM_TEXTOS.radiografia.flecha} ${t.escenario}`} detalle={t.nota ? `${t.diferencia} · ${t.nota}` : t.diferencia} />)}
       </div>
+      {onAparte && investigacionConocida(margen) ? (
+        <label className="mt-1 flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm text-[var(--portal-fg)]" title={TXM.verAparteAyuda}>
+          <input type="checkbox" className="h-4 w-4 accent-[var(--ucn-azul-claro)]" checked={aparte} onChange={(e) => onAparte(e.target.checked)} aria-describedby="quantum-aparte-ayuda" />{TXM.verAparte}
+          <span id="quantum-aparte-ayuda" className="sr-only">{TXM.verAparteAyuda}</span>
+        </label>
+      ) : null}
     </section>
   );
 }

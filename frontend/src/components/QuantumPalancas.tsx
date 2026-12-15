@@ -6,7 +6,7 @@ import type { Alcance, CatalogoPrograma, PalancaDescriptor, TipoPalanca } from "
 import {
   avisoSuperposicion, bloqueoIngreso, claveDestino, etiquetaDestino, sumaFueraDeRango, textoBloqueo, type ContextoAjustes, type ParcheAjuste,
 } from "../lib/quantumAjustes";
-import { destinoEfectivo, esGrupal, pasosDelAlcance, type EstadoPalanca } from "../lib/quantumPalancas";
+import { destinoEfectivo, esGrupal, pasosDelAlcance, variableOfrecida, type EstadoPalanca } from "../lib/quantumPalancas";
 import { GRUPOS_PALANCAS } from "../lib/quantumTablero";
 import { acortar } from "../lib/quantumAjustesVista";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
@@ -39,6 +39,8 @@ export interface PropsPalancas {
   descriptoresDestino: DescriptoresPorDestino;
   /** El alcance reúne más de una carrera: cada variable se aplica a cada una con el valor completo. */
   grupal: boolean;
+  /** D142: hay datos de costos; en una vista de carreras, planta y honorarios no se ofrecen y se explica por qué. */
+  costosDisponible?: boolean;
   /** Cómo se llama el alcance en la lectura de la tasa («UCN», la facultad o la carrera). */
   nombreAlcance?: string;
   catalogo: readonly CatalogoPrograma[];
@@ -57,20 +59,25 @@ export function QuantumPalancas(p: PropsPalancas) {
           const filas = g.tipos.flatMap((tipo) => {
             const d = p.descriptores.find((x) => x.tipo === tipo);
             const e = p.estados.find((x) => x.tipo === tipo);
-            return d && e ? [{ tipo, d, e }] : [];
+            if (!d || !e) return [];
+            // Una variable que esta vista no ofrece (planta y honorarios en una vista de carreras) solo se muestra si ya tiene ajustes puestos, para poder verlos y quitarlos.
+            const ofrecida = variableOfrecida(tipo, p.vista, p.descriptoresAlcance);
+            return ofrecida || (e.extras ?? []).length > 0 ? [{ tipo, d, e, ofrecida }] : [];
           });
-          if (filas.length === 0) return null;
+          const avisoCostos = g.id === "finanzas" && !!p.costosDisponible && p.vista.tipo === "carreras";
+          if (filas.length === 0 && !avisoCostos) return null;
           return (
             <div key={g.id} role="group" aria-labelledby={`quantum-palancas-g-${g.id}`}>
               <h4 id={`quantum-palancas-g-${g.id}`} className="mb-2 text-sm font-semibold text-[var(--portal-fg)]">{QUANTUM_TEXTOS.tablero.riel.grupos[g.id]}</h4>
               <ul className="space-y-2">
-                {filas.map(({ tipo, d, e }) => (
-                  <FilaPalanca key={tipo} d={d} e={e} estados={p.estados} ctx={ctx} dAlcance={p.descriptoresAlcance?.find((x) => x.tipo === tipo) ?? null} descriptoresDestino={p.descriptoresDestino}
+                {filas.map(({ tipo, d, e, ofrecida }) => (
+                  <FilaPalanca key={tipo} d={d} e={e} sinPrincipal={!ofrecida} estados={p.estados} ctx={ctx} dAlcance={p.descriptoresAlcance?.find((x) => x.tipo === tipo) ?? null} descriptoresDestino={p.descriptoresDestino}
                     grupal={p.grupal} anios={p.anios} nombreAlcance={p.nombreAlcance ?? TX.alcanceNombre.ucn} pasos={p.pasosVacantes} error={p.errores.porTipo[tipo] ?? null}
                     deshabilitado={p.deshabilitado} onCambio={(id, parche) => p.onCambio(tipo, id, parche)}
                     onQuitar={(id) => p.onQuitar(tipo, id)} />
                 ))}
               </ul>
+              {avisoCostos ? <p className="mt-2 text-sm text-[var(--portal-muted)]">{TX.costos.soloAlcanceAmplio}</p> : null}
             </div>
           );
         })}
@@ -83,11 +90,13 @@ export function QuantumPalancas(p: PropsPalancas) {
 interface PropsFila {
   d: PalancaDescriptor; e: EstadoPalanca; estados: readonly EstadoPalanca[]; ctx: ContextoAjustes; dAlcance: PalancaDescriptor | null; descriptoresDestino: DescriptoresPorDestino;
   grupal: boolean; anios: readonly number[]; nombreAlcance: string; pasos: readonly number[] | null; error: string | null; deshabilitado: boolean;
+  /** La vista no ofrece la variable: no hay ajuste principal, solo los adicionales que ya existan. */
+  sinPrincipal: boolean;
   onCambio: (id: string, parche: ParcheAjuste) => void; onQuitar: (id: string) => void;
 }
 
 /** La variable: su ajuste principal y los adicionales por destino (de un escenario guardado o de «Comparar dónde rinde»), de solo lectura en el destino. */
-function FilaPalanca({ d, e, estados, ctx, dAlcance, descriptoresDestino, grupal, anios, nombreAlcance, pasos, error, deshabilitado, onCambio, onQuitar }: PropsFila) {
+function FilaPalanca({ d, e, sinPrincipal, estados, ctx, dAlcance, descriptoresDestino, grupal, anios, nombreAlcance, pasos, error, deshabilitado, onCambio, onQuitar }: PropsFila) {
   const tipo = e.tipo;
   const nombre = TX.nombres[tipo];
   const extras = e.extras ?? [];
@@ -96,8 +105,10 @@ function FilaPalanca({ d, e, estados, ctx, dAlcance, descriptoresDestino, grupal
   const bloqueoDe = (id: string) => textoBloqueo(bloqueoIngreso(estados, tipo, id, ctx), tipo, ctx.catalogo);
   return (
     <li className={`rounded-md border px-2.5 py-2 ${error ? "border-[var(--alerta-media)]" : "border-[var(--boveda-linea)]"}`}>
-      <AjusteControles idAjuste={`ajuste-${tipo}-principal`} tipo={tipo} d={d} e={e} dAlcance={dAlcance} grupal={grupal} anios={anios} nombreAlcance={nombreAlcance} nombre={nombre} encabezado={nombre} pasos={pasos} error={error}
-        deshabilitado={deshabilitado} bloqueo={bloqueoDe("principal")} onCambio={(parche) => onCambio("principal", parche)} />
+      {sinPrincipal ? <><p className="text-sm font-semibold text-[var(--portal-fg)]">{nombre}</p>{error ? <p role="alert" className="text-sm font-medium text-ucn-tierra-clara">{error}</p> : null}</> : (
+        <AjusteControles idAjuste={`ajuste-${tipo}-principal`} tipo={tipo} d={d} e={e} dAlcance={dAlcance} grupal={grupal} anios={anios} nombreAlcance={nombreAlcance} nombre={nombre} encabezado={nombre} pasos={pasos} error={error}
+          deshabilitado={deshabilitado} bloqueo={bloqueoDe("principal")} onCambio={(parche) => onCambio("principal", parche)} />
+      )}
       {extras.length > 0 ? (
         <ul className="mt-2 space-y-2" aria-label={`${nombre}: ${TXA.activosTitulo}`}>
           {extras.map((x) => {

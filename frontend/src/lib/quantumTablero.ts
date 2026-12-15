@@ -2,17 +2,30 @@
 // palancas. Sin React ni DOM.
 import type { CatalogoPrograma, FilaIngresoUnidad, ResultadoEjecucion, TipoPalanca } from "./quantum";
 import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones, formatoPorcentaje } from "./quantum";
+import { lecturaMargen, sinInvestigacionActiva, textoDiferenciaMillones } from "./quantumMargen";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.tablero;
 const suma = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 
 // ---- Resumen (siempre arriba de los resultados) ----
-export interface TarjetaKpi { id: "matricula" | "egresos" | "titulados" | "ingreso" | "noPercibido"; etiqueta: string; base: string; escenario: string; diferencia: string }
+export interface TarjetaKpi {
+  id: "matricula" | "egresos" | "titulados" | "ingreso" | "margen" | "noPercibido"; etiqueta: string; base: string; escenario: string; diferencia: string;
+  /** Una frase aparte bajo la diferencia (la investigación del escenario, en el margen sin investigación). */
+  nota?: string;
+}
+
+/** Columnas de la fila de tarjetas desde 1280 px: 6 tarjetas (con titulación y margen) en 3 columnas, para que la última fila no quede con huecos. */
+export const columnasResumen = (n: number): "xl:grid-cols-3" | "xl:grid-cols-4" | "xl:grid-cols-5" => (n >= 6 ? "xl:grid-cols-3" : n > 4 ? "xl:grid-cols-5" : "xl:grid-cols-4");
 
 const cifra = (base: number, escenario: number) => ({ base: formatoCifra(base), escenario: formatoCifra(escenario), diferencia: formatoDiferencia(escenario - base, base === 0 ? null : ((escenario - base) / base) * 100) });
+/** Montos de una tarjeta en M$: desde 10.000 van sin decimal, que ahí no informa y parte la cifra en dos líneas. */
+const montosTarjeta = (base: number, escenario: number): { base: string; escenario: string } => {
+  const f = Math.max(Math.abs(base), Math.abs(escenario)) >= 10_000 ? Math.round : (x: number) => x;
+  return { base: formatoCifra(f(base)), escenario: formatoCifra(f(escenario)) };
+};
 const millones = (basePesos: number, escenarioPesos: number) => ({
-  base: formatoCifra(basePesos / 1e6), escenario: formatoCifra(escenarioPesos / 1e6), diferencia: formatoDiferenciaMillones(basePesos / 1e6, escenarioPesos / 1e6),
+  ...montosTarjeta(basePesos / 1e6, escenarioPesos / 1e6), diferencia: formatoDiferenciaMillones(basePesos / 1e6, escenarioPesos / 1e6),
 });
 
 /**
@@ -20,7 +33,7 @@ const millones = (basePesos: number, escenarioPesos: number) => ({
  * no percibido del último año, cada uno de la base al escenario con su diferencia. Todo sale de la respuesta; nada se recalcula.
  */
 /** `titulados`: add the accumulated-titles tile (D141, while the Titulación variable is active), only when titles are measurable. */
-export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas">, opciones: { titulados?: boolean } = {}): TarjetaKpi[] {
+export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas">, opciones: { titulados?: boolean; sinInvestigacion?: boolean } = {}): TarjetaKpi[] {
   const R = TX.resumen;
   const u = r.anios.length - 1;
   const anio = r.anios[u];
@@ -36,12 +49,25 @@ export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "esce
   }
   const f = r.finanzas;
   if (f) {
+    tarjetas.push({ id: "ingreso", etiqueta: R.ingreso.replace("{anio}", String(anio)), ...millones(f.ingreso_base[u].esperado, f.ingreso_escenario[u].esperado) });
+    if (f.margen) tarjetas.push(tarjetaMargen(f.margen, u, anio, sinInvestigacionActiva(!!opciones.sinInvestigacion, f.margen)));
     tarjetas.push(
-      { id: "ingreso", etiqueta: R.ingreso.replace("{anio}", String(anio)), ...millones(f.ingreso_base[u].esperado, f.ingreso_escenario[u].esperado) },
       { id: "noPercibido", etiqueta: R.noPercibido.replace("{anio}", String(anio)), ...millones(f.no_percibido_base[u], f.no_percibido_escenario[u]) },
     );
   }
   return tarjetas;
+}
+
+/** Margen de docencia del último año (D142). El porcentaje solo se muestra con una base positiva: sobre una base negativa o cero engaña. */
+function tarjetaMargen(m: NonNullable<ResultadoEjecucion["finanzas"]>["margen"] & object, u: number, anio: number, aparte: boolean): TarjetaKpi {
+  const TXM = QUANTUM_TEXTOS.margen;
+  const l = lecturaMargen(m, u, aparte);
+  const [base, escenario] = [l.base / 1e6, l.escenario / 1e6];
+  const diferencia = textoDiferenciaMillones(l.base, l.escenario);
+  return {
+    id: "margen", etiqueta: (aparte ? TXM.tarjetaSin : TXM.tarjeta).replace("{anio}", String(anio)), ...montosTarjeta(base, escenario), diferencia,
+    ...(l.investigacionEscenario === null ? {} : { nota: TXM.investigacionEn.replace("{x}", formatoCifra(l.investigacionEscenario / 1e6)) }),
+  };
 }
 
 // ---- Avisos repetidos por carrera ----
@@ -97,16 +123,19 @@ export function separarNotas(avisos: readonly string[]): { notas: string[]; visi
 const plano = (t: string): string => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 export const LIMITE_UNIDADES = 10;
 
+/** Diferencia absoluta con la base; por debajo de `tolerancia` cuenta como 0 (ruido de coma flotante en costo y margen), así sin variables activas se conserva el orden recibido. */
+const diferenciaAbs = (u: FilaIngresoUnidad, tolerancia: number): number => { const d = Math.abs(u.escenario - u.base); return d < tolerancia ? 0 : d; };
+
 /**
  * Las filas que se muestran: las que coinciden con el texto (nombre, código o facultad, sin importar mayúsculas ni tildes), ordenadas por la diferencia absoluta
  * con la base (a igual diferencia, en el orden recibido) y, salvo que se pidan todas, solo las primeras `limite`. `total`: las que coinciden.
  */
-export function filtrarUnidades(unidades: readonly FilaIngresoUnidad[], texto: string, verTodas: boolean, limite: number = LIMITE_UNIDADES): { filas: FilaIngresoUnidad[]; total: number; hayMas: boolean } {
+export function filtrarUnidades<T extends FilaIngresoUnidad>(unidades: readonly T[], texto: string, verTodas: boolean, limite: number = LIMITE_UNIDADES, tolerancia = 0): { filas: T[]; total: number; hayMas: boolean } {
   const q = plano(texto.trim());
   const coinciden = unidades
     .map((u, i) => ({ u, i }))
     .filter(({ u }) => q === "" || [u.nombre, u.codigo, u.facultad].some((c) => plano(c).includes(q)))
-    .sort((a, b) => Math.abs(b.u.escenario - b.u.base) - Math.abs(a.u.escenario - a.u.base) || a.i - b.i)
+    .sort((a, b) => diferenciaAbs(b.u, tolerancia) - diferenciaAbs(a.u, tolerancia) || a.i - b.i)
     .map(({ u }) => u);
   return { filas: verTodas ? coinciden : coinciden.slice(0, limite), total: coinciden.length, hayMas: coinciden.length > limite };
 }
@@ -121,5 +150,5 @@ export function textoRielActivas(n: number): string {
 export const GRUPOS_PALANCAS: readonly { id: "matricula" | "tasas" | "finanzas"; tipos: readonly TipoPalanca[] }[] = [
   { id: "matricula", tipos: ["matricula_nueva", "vacantes"] },
   { id: "tasas", tipos: ["retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"] },
-  { id: "finanzas", tipos: ["arancel", "cobertura_gratuidad", "becas_propias"] },
+  { id: "finanzas", tipos: ["arancel", "cobertura_gratuidad", "becas_propias", "planta_academica", "honorarios_hora"] },
 ];
