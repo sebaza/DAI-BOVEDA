@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import { esCancelacion } from "../lib/neural";
-import type { Alcance as AlcanceEscenario, BaseQuantum, EscenarioGuardado, FormatoExportacion, TipoAlcance, TipoPalanca } from "../lib/quantum";
+import type { Alcance as AlcanceEscenario, BaseQuantum, EscenarioGuardado, FormatoExportacion, OrigenTexto, TipoAlcance, TipoPalanca } from "../lib/quantum";
 import { descargarExportacion, ErrorValidacion, exportarEscenariosLocales, importarEscenariosLocales, quantumApi, USA_MOTOR_NAVEGADOR } from "../lib/quantumApi";
 import { agregarAjuste, agregarAjusteConValor, alcanceCompleto, cambiarAjuste, claveVista, parametrosBaseVista, quitarAjuste, reubicarAjustes, type ParcheAjuste } from "../lib/quantumAjustes";
 import {
@@ -29,6 +29,8 @@ import { QuantumComparar } from "./QuantumComparar";
 import { QuantumFichas } from "./QuantumFichas";
 import { QuantumDetalle } from "./QuantumDetalle";
 import { QuantumEscenarios } from "./QuantumEscenarios";
+import { QuantumOrigenTexto } from "./QuantumOrigenTexto";
+import { QuantumTexto, type ResultadoTexto } from "./QuantumTexto";
 import { QuantumIngresosGrafico } from "./QuantumIngresos";
 import { QuantumMetodologia } from "./QuantumMetodologia";
 import { QuantumPalancas } from "./QuantumPalancas";
@@ -88,6 +90,8 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
   const revisarNombre = useRef(false);
   const [estados, setEstados] = useState<EstadoPalanca[]>(() => estadosIniciales(inicial.palancas, true));
   const [editable, setEditable] = useState(true);
+  // D144: cómo se creó el escenario en edición cuando vino de un texto (se guarda con él; no entra en las cifras).
+  const [origenTexto, setOrigenTexto] = useState<OrigenTexto | null>(null);
   const [guardados, setGuardados] = useState<EscenarioGuardado[]>([]);
   const [seleccionId, setSeleccionId] = useState("");
   const [base, setBase] = useState<{ clave: string; datos: BaseQuantum } | null>({ clave: "ucn|", datos: inicial });
@@ -126,8 +130,8 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
   const semilla = guardado?.escenario.semilla;
   const realizaciones = guardado?.escenario.realizaciones;
   const escenario = useMemo(
-    () => construirEscenario({ nombre, alcance: alcanceVista, horizonte, estados, aniosProyectados: anios, semilla, realizaciones, catalogo: inicial.catalogo }),
-    [nombre, alcanceVista, horizonte, estados, anios, semilla, realizaciones, inicial.catalogo],
+    () => construirEscenario({ nombre, alcance: alcanceVista, horizonte, estados, aniosProyectados: anios, semilla, realizaciones, catalogo: inicial.catalogo, origenTexto }),
+    [nombre, alcanceVista, horizonte, estados, anios, semilla, realizaciones, inicial.catalogo, origenTexto],
   );
   // Un escenario que el formulario no puede representar siempre se calcula tal como se guardó, y no se puede sobrescribir desde el formulario.
   const usaGuardado = guardado !== null && (!editable || huellaCalculo(escenario) === huellaCalculo(guardado.escenario));
@@ -200,12 +204,13 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
     revisarNombre.current = true;
     setEstados(e);
     setEditable(exacto);
+    setOrigenTexto(g.escenario.origen_texto ?? null);
     setSeleccionId(g.id);
   };
   const seleccionar = (id: string) => {
     const g = guardados.find((x) => x.id === id);
     if (g) cargarGuardado(g);
-    else { editado(); setSeleccionId(""); setEditable(true); }
+    else { editado(); if (seleccionId !== "") setOrigenTexto(null); setSeleccionId(""); setEditable(true); }
   };
   const ctxAjustes = useMemo(() => ({ catalogo: inicial.catalogo, vista: alcanceVista, anios }), [inicial.catalogo, alcanceVista, anios]);
   const sugerido = useMemo(() => nombreSugerido(estados, ctxAjustes, TX.filtros.nombreInicial), [estados, ctxAjustes]);
@@ -321,9 +326,21 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
       await refrescarLista();
       editado();
       setSeleccionId("");
+      setOrigenTexto(null);
       setEditable(true);
       return TX.filtros.archivado;
     });
+  };
+  /** «Generar escenario» desde texto: reemplaza las variables, no toca ningún escenario guardado (queda en edición, sin guardar) y el motor calcula con la espera de siempre. */
+  const generarDesdeTexto = (r: ResultadoTexto) => {
+    editado();
+    setSeleccionId("");
+    setEditable(true);
+    setEstados(r.estados);
+    setNombre(nombreUnico(r.nombre, guardados.map((g) => g.nombre)));
+    setNombreEditado(true);
+    setOrigenTexto(r.origen);
+    avisar(TX.texto.generado.replace("{n}", String(r.cantidad)));
   };
   const exportarTodos = () => accion(async () => { await exportarEscenariosLocales(); return TX.filtros.descargado; });
   const importarTodos = (archivo: File) => accion(async () => {
@@ -350,6 +367,9 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
         nombre={nombre} onNombre={(n) => { editado(); setNombre(n); setNombreEditado(true); }} guardados={guardados} seleccionId={seleccionId} onSeleccion={seleccionar} sucio={sucio} ocupado={ocupado}
         onGuardar={guardar} onGuardarNuevo={guardarNuevo} puedeGuardarNuevo={editable && (guardado !== null || palancasActivas > 0)} onDuplicar={duplicar} onExportar={exportar}
         compartir={USA_MOTOR_NAVEGADOR ? { onExportarTodos: exportarTodos, onImportar: importarTodos } : undefined} puedeArchivar={guardado !== null && puedeModificar(guardado, usuario)} onArchivar={archivar}
+      />
+      <QuantumTexto
+        catalogo={inicial.catalogo} descriptores={inicial.palancas} alcance={alcanceVista} horizonte={horizonte} variablesPuestas={palancasActivas} editable={editable} onGenerar={generarDesdeTexto}
       />
       {ranuraAvisos && avisosGenerales && (avisosGenerales.grupos.length > 0 || (notasMetodo?.notas.length ?? 0) > 0)
         ? createPortal(
@@ -384,6 +404,7 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
         <div className="min-w-0">
           <div className="mb-2 space-y-1">
             <QuantumFichas grupos={gruposFichas} onAbrir={abrirFicha} onQuitar={quitarFicha} deshabilitado={!editable} />
+            {origenTexto ? <QuantumOrigenTexto origen={origenTexto} catalogo={inicial.catalogo} /> : null}
             <p role="status" aria-live="polite" className={aviso ? "text-sm text-[var(--portal-fg)]" : "sr-only"}>{aviso?.texto ?? ""}</p>
           </div>
           {!vistaCompleta ? <Aviso>{TX.filtros.elegir}</Aviso> : null}

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { NeuralError } from "../neural";
-import { descargarExportacion, enviarJson, ErrorValidacion, nombreExportacion, type EntornoDescarga } from "../quantumApi";
+import { asistenteDisponible, descargarExportacion, enviarJson, ErrorValidacion, nombreExportacion, sugerirDesdeTexto, type EntornoDescarga } from "../quantumApi";
 
 const global = globalThis as unknown as { window?: unknown; fetch: typeof fetch };
 const fetchOriginal = global.fetch;
@@ -71,5 +71,38 @@ describe("422 con campo", () => {
     const ctrl = new AbortController();
     await enviarJson("/x", "POST", {}, ctrl.signal);
     assert.equal(visto, ctrl.signal);
+  });
+});
+
+describe("asistente de texto (D144)", () => {
+  it("asks GET /simulador/quantum/asistente and returns its `disponible`", async () => {
+    conSesion("tok");
+    const urls: string[] = [];
+    global.fetch = (async (u: unknown) => { urls.push(String(u)); return new Response(JSON.stringify({ disponible: true }), { status: 200 }); }) as typeof fetch;
+    assert.equal(await asistenteDisponible(), true);
+    assert.match(urls[0], /\/simulador\/quantum\/asistente$/);
+    global.fetch = (async () => new Response(JSON.stringify({ disponible: false }), { status: 200 })) as typeof fetch;
+    assert.equal(await asistenteDisponible(), false);
+  });
+  it("counts any failure as not available, silently", async () => {
+    conSesion("tok");
+    global.fetch = (async () => new Response(JSON.stringify({ detail: "x" }), { status: 503 })) as typeof fetch;
+    assert.equal(await asistenteDisponible(), false);
+    global.fetch = (async () => { throw new TypeError("red"); }) as typeof fetch;
+    assert.equal(await asistenteDisponible(), false);
+    global.fetch = (async () => new Response("no json", { status: 200 })) as typeof fetch;
+    assert.equal(await asistenteDisponible(), false);
+  });
+  it("posts the request as JSON and returns the proposal; a 422 keeps its field", async () => {
+    conSesion("tok");
+    let cuerpo = "";
+    let metodo = "";
+    global.fetch = (async (_u: unknown, init?: RequestInit) => { cuerpo = String(init?.body); metodo = String(init?.method); return new Response(JSON.stringify({ nombre: "n", resumen: "", sugerencias: [], sin_variable: [], conflicto: null, modelo: null }), { status: 200 }); }) as typeof fetch;
+    const solicitud = { texto: "hola", alcance_vista: { tipo: "ucn" as const, valores: [] }, horizonte_anios: 10 as const, textos_previos: [], propuesta: null };
+    assert.equal((await sugerirDesdeTexto(solicitud)).nombre, "n");
+    assert.equal(metodo, "POST");
+    assert.equal(JSON.parse(cuerpo).texto, "hola");
+    global.fetch = (async () => new Response(JSON.stringify({ detail: { campo: "texto", mensaje: "Demasiado largo." } }), { status: 422 })) as typeof fetch;
+    await assert.rejects(() => sugerirDesdeTexto(solicitud), (e: unknown) => e instanceof ErrorValidacion && e.campo === "texto");
   });
 });

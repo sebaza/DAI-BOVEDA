@@ -3,7 +3,7 @@
 //  - Navegador (modo Pages, o NEXT_PUBLIC_QUANTUM_MOTOR=navegador para probarlo en local, D137): el mismo motor Python corre en un Web Worker con
 //    Pyodide y los escenarios guardados viven en localStorage; ver quantumNavegador.ts. Se carga bajo demanda (import dinámico).
 import { authHeaders, errorDeRespuesta as errorBase, getJson as getJsonBase } from "./neural";
-import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, ResultadoBarrido, ResultadoEjecucion, SolicitudBarrido, TipoAlcance, Validacion } from "./quantum";
+import type { BaseQuantum, Escenario, EscenarioGuardado, FormatoExportacion, PropuestaTexto, ResultadoBarrido, ResultadoEjecucion, SolicitudAsistente, SolicitudBarrido, TipoAlcance, Validacion } from "./quantum";
 import { entornoNavegador, nombreExportacion, type EntornoDescarga } from "./quantumDescarga";
 import { ErrorValidacion } from "./quantumErrores";
 import type { ResultadoImportacion } from "./quantumEscenariosLocal";
@@ -121,4 +121,20 @@ export async function exportarEscenariosLocales(entorno: EntornoDescarga = entor
 /** Suma los escenarios de un archivo exportado por otro navegador (solo con el motor en el navegador). */
 export async function importarEscenariosLocales(texto: string): Promise<ResultadoImportacion> {
   return (await cargarNavegador()).importarEscenarios(texto);
+}
+
+// ---- Asistente de texto (D144) ----
+/** ¿Hay un servicio de IA configurado? Con el motor en el navegador (Pages) no hay servidor: falso, sin llamar a la red. Cualquier falla también es «no disponible», sin error en la página. */
+export async function asistenteDisponible(signal?: AbortSignal): Promise<boolean> {
+  if (USA_MOTOR_NAVEGADOR) return false;
+  try {
+    return (await getJson<{ disponible?: unknown }>(`${Q}/asistente`, signal)).disponible === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Pide a la IA qué variables mover para un texto (y la propuesta vigente, si se sigue conversando). No guarda nada ni cambia el escenario en edición. */
+export function sugerirDesdeTexto(solicitud: SolicitudAsistente, signal?: AbortSignal): Promise<PropuestaTexto> {
+  return enviarJson<PropuestaTexto>(`${Q}/asistente`, "POST", solicitud, signal);
 }

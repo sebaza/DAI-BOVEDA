@@ -1,5 +1,5 @@
 // Lógica pura de las palancas de DAI Quantum: estado del formulario <-> Escenario del backend, alcance y errores 422. Sin React ni DOM.
-import type { AfectaA, Alcance, Aplicacion, CatalogoPrograma, Escenario, HistoricoPalanca, PalancaDescriptor, ReferenciaHistorica, TipoAlcance, TipoPalanca, UnidadPalanca } from "./quantum";
+import type { AfectaA, Alcance, Aplicacion, CatalogoPrograma, Escenario, HistoricoPalanca, OrigenTexto, PalancaDescriptor, ReferenciaHistorica, TipoAlcance, TipoPalanca, UnidadPalanca } from "./quantum";
 import { PALANCAS_DE_COSTO, REFERENCIAS_HISTORICAS, escenarioBase, formatoCifra, formatoDiferencia, formatoPorcentaje } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
@@ -163,6 +163,8 @@ export interface ParamsEscenario {
   aniosProyectados: readonly number[];
   semilla?: number;
   realizaciones?: number;
+  /** D144: cómo se creó desde texto; solo se incluye si existe. */
+  origenTexto?: OrigenTexto | null;
 }
 
 /** Escenario que se envía: una palanca por cada ajuste activo, sobre su destino (el principal, sobre el alcance de la vista). */
@@ -173,6 +175,7 @@ export function construirEscenario(p: ParamsEscenario): Escenario {
     nombre: p.nombre.trim().slice(0, MAX_NOMBRE) || NOMBRE_SIN_TITULO,
     semilla: p.semilla ?? base.semilla,
     realizaciones: p.realizaciones ?? base.realizaciones,
+    ...(p.origenTexto ? { origen_texto: p.origenTexto } : {}),
     palancas: todosLosAjustes(p.estados)
       .filter(estaActiva)
       .map((e) => {
@@ -186,12 +189,22 @@ export function construirEscenario(p: ParamsEscenario): Escenario {
   };
 }
 
+/** Forma canónica de `origen_texto` (mismo orden de claves, `null` por ausente): lo que viene del servidor no debe parecer modificado. */
+const origenCanonico = (o: OrigenTexto) => ({
+  textos: o.textos,
+  sugerencias: o.sugerencias.map((s) => ({ tipo: s.tipo, alcance: { tipo: s.alcance.tipo, valores: [...s.alcance.valores].sort() }, valor: s.valor, unidad: s.unidad, aplicacion: { modo: s.aplicacion.modo, desde: s.aplicacion.desde ?? null, hasta: s.aplicacion.hasta ?? null }, origen: s.origen, frase: s.frase, porque: s.porque, alternativa: s.alternativa ?? null })),
+  sin_variable: o.sin_variable.map((v) => ({ frase: v.frase, motivo: v.motivo })),
+  modelo: o.modelo ?? null,
+});
+
 const normalizado = (esc: Escenario, conNombre: boolean) => JSON.stringify({
   nombre: conNombre ? esc.nombre : "",
   alcance: { tipo: esc.alcance_vista.tipo, valores: [...esc.alcance_vista.valores].sort() },
   horizonte: esc.horizonte_anios,
   semilla: esc.semilla,
   realizaciones: esc.realizaciones,
+  // D144: el origen desde texto cuenta como cambio por guardar, pero nunca como cambio del cálculo.
+  ...(conNombre && esc.origen_texto ? { origen: origenCanonico(esc.origen_texto) } : {}),
   // El orden de las palancas no cambia el cálculo (los factores se multiplican y las sumas conmutan): una huella estable al recargar un escenario.
   palancas: esc.palancas.map((p) => JSON.stringify({
     tipo: p.tipo, alcance: { tipo: p.alcance.tipo, valores: [...p.alcance.valores].sort() }, valor: p.valor, unidad: p.unidad, referencia: p.referencia ?? null, ...afectaEnviada(p.tipo, p.afecta),
@@ -201,7 +214,7 @@ const normalizado = (esc: Escenario, conNombre: boolean) => JSON.stringify({
 
 /** Huella de lo que cambia las cifras (todo menos el nombre). */
 export const huellaCalculo = (esc: Escenario): string => normalizado(esc, false);
-/** Huella completa (con el nombre): decide si hay cambios por guardar. */
+/** Huella completa (con el nombre y el origen desde texto): decide si hay cambios por guardar. */
 export const huellaCompleta = (esc: Escenario): string => normalizado(esc, true);
 
 /** Formulario de un escenario guardado: la palanca sobre el alcance de la vista es el ajuste principal; las demás (otro destino o repetidas) pasan a ajustes adicionales.

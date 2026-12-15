@@ -100,6 +100,8 @@ class Settings:
 
         # --- LLM providers ---
         self.anthropic_api_key: str = os.getenv("ANTHROPIC_API_KEY", "")
+        # Model of the Quantum text assistant (D144). Empty => asistente_llm.MODELO_POR_DEFECTO.
+        self.quantum_asistente_modelo: str = os.getenv("QUANTUM_ASISTENTE_MODELO", "").strip()
         self.openai_api_key: str = os.getenv("OPENAI_API_KEY", "")
         self.openai_chat_model: str = os.getenv("OPENAI_CHAT_MODEL", "gpt-5.4-mini")
         # Optional JSON overriding/extending the price table (USD per million tokens).

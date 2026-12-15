@@ -249,6 +249,72 @@ def cargar_finanzas(conn, motor: DatosMotor) -> Finanzas | None:
 cargar_finanzas.cache_clear = _CACHE_FINANZAS.limpiar  # type: ignore[attr-defined]
 
 
+def _historia_finanzas(meta: Mapping[str, Any], docs: Sequence[Mapping[str, Any]]) -> Dict[str, Any] | None:
+    """Yearly, percent-only history of the finance document (D144, for the text assistant): the change of the nominal arancel per student between
+    consecutive years (``meta.totales``: arancel over students) and the UCN coverage of gratuidad (students with gratuidad over students, from the
+    program entries) with its change in percentage points. No peso amount leaves this function. ``None`` when the document has fewer than one year."""
+    por_anio: Dict[int, Dict[str, float]] = {}
+    for clave, total in (meta.get("totales") or {}).items():
+        try:
+            anio, n, arancel = int(clave), float(total.get("n") or 0.0), float(total.get("arancel") or 0.0)
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if n > 0 and arancel > 0:
+            por_anio.setdefault(anio, {})["arancel_alumno"] = arancel / n
+    cobertura: Dict[int, List[float]] = {}
+    for d in docs:
+        for a in d.get("anios") or []:
+            try:
+                n, prop = float(a.get("n") or 0.0), float(a.get("prop_gratuidad"))
+            except (TypeError, ValueError):
+                continue
+            if n > 0:
+                acc = cobertura.setdefault(int(a["anio"]), [0.0, 0.0])
+                acc[0] += n * prop
+                acc[1] += n
+    for anio, (con, n) in cobertura.items():
+        por_anio.setdefault(anio, {})["cobertura"] = 100.0 * con / n
+    if not por_anio:
+        return None
+    filas: List[Dict[str, Any]] = []
+    previo: Dict[str, float] = {}
+    for anio in sorted(por_anio):
+        actual = por_anio[anio]
+        arancel = actual.get("arancel_alumno")
+        cob = actual.get("cobertura")
+        filas.append({"anio": anio,
+                      "arancel_var_pct": round(100.0 * (arancel / previo["arancel_alumno"] - 1.0), 2) if arancel is not None and previo.get("arancel_alumno") else None,
+                      "cobertura_pct": None if cob is None else round(cob, 2),
+                      "cobertura_var_pp": round(cob - previo["cobertura"], 2) if cob is not None and previo.get("cobertura") is not None else None})
+        previo = {**previo, **actual}
+    return {"anios": filas}
+
+
+_CACHE_HISTORIA_FINANZAS = CacheVersiones(2)
+
+
+def historia_finanzas(conn) -> Dict[str, Any] | None:
+    """Percent-only yearly history of the latest finance version (see ``_historia_finanzas``), or ``None`` without the table or a version (cached
+    per version)."""
+    version = version_finanzas(conn)
+    if version is None:
+        return None
+
+    def leer() -> Dict[str, Any] | None:
+        filas = conn.execute(text("SELECT cod_programa, facultad, contenido FROM quantum_finanzas WHERE version_datos = :v ORDER BY cod_programa"),
+                             {"v": version}).mappings().all()
+        meta = next((_json(f["contenido"]) for f in filas if f["cod_programa"] == META), None)
+        if not isinstance(meta, dict):
+            return None
+        docs = [_json(f["contenido"]) for f in filas if f["cod_programa"] != META]
+        return _historia_finanzas(meta, [d for d in docs if isinstance(d, dict)])
+
+    return _CACHE_HISTORIA_FINANZAS.obtener(version, leer)
+
+
+historia_finanzas.cache_clear = _CACHE_HISTORIA_FINANZAS.limpiar  # type: ignore[attr-defined]
+
+
 # ------------------------------------------------------------------------------------------------------ cost layer
 _CACHE_COSTOS = CacheVersiones(2)
 

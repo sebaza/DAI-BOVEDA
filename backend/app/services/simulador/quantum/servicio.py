@@ -14,8 +14,9 @@ from uuid import UUID
 import numpy as np
 
 from app.schemas import AuthUser
+from app.services.simulador import asistente_llm
 from app.services.simulador import repository as lectura
-from app.services.simulador.quantum import datos, escenarios, nucleo, serializacion, validacion
+from app.services.simulador.quantum import datos, escenarios, nucleo, serializacion, sugerencias, validacion
 from app.services.simulador.quantum import finanzas as modulo_finanzas
 from app.services.simulador.quantum.datos import CacheVersiones
 from app.services.simulador.quantum.escenarios import EscenarioGuardado, NoEncontrado
@@ -196,3 +197,22 @@ def paquete_json(conn) -> Tuple[bytes, str]:
         guardado = (cuerpo, '"' + hashlib.sha256(cuerpo).hexdigest()[:32] + '"')
         _PAQUETES.poner(clave, ((insumos.paquete, insumos.bt, insumos.fin), guardado))
     return guardado
+
+
+# ------------------------------------------------------------------------------------------------------ text assistant (D144)
+def asistente_disponible() -> bool:
+    """Whether the text assistant has a key configured (the key itself is never shown)."""
+    return asistente_llm.disponible()
+
+
+def sugerir_desde_texto(solicitud: sugerencias.SolicitudAsistente, conn) -> sugerencias.Propuesta:
+    """Proposal of levers for the text of ``solicitud`` on the current data version. Everything that can fail without the model (no key, a view scope
+    that does not exist) fails BEFORE the call is paid; the model's answer is validated here (``sugerencias.resolver_propuesta``), never trusted.
+    Nothing is stored and nothing is audited: no scenario is delivered. ``AsistenteNoDisponible`` / ``ErrorPalanca`` / ``VersionNoEncontrada``."""
+    if not asistente_llm.disponible():
+        raise asistente_llm.AsistenteNoDisponible(asistente_llm.MSG_SIN_CLAVE)
+    insumos, _ = _insumos(conn, None, con_backtest=False)
+    historia_fin = datos.historia_finanzas(conn)
+    estable, variable = sugerencias.bloques(insumos, solicitud, historia_fin)  # validates the view scope
+    cruda, uso = asistente_llm.sugerir(estable, variable)
+    return sugerencias.resolver_propuesta(insumos, solicitud, cruda, historia_fin).model_copy(update={"modelo": uso["modelo"][:80]})

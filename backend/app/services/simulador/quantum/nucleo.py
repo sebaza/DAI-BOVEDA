@@ -717,6 +717,14 @@ def exportar_csv(esc: Escenario, r: ResultadoEjecucion, hoy: Optional[date] = No
                   f"semilla: {r.semilla}", f"realizaciones: {r.realizaciones}", f"huella_d131: {r.huella_d131}",
                   f"fecha_ejecucion: {(hoy or date.today()).isoformat()}"):
         salida.write(f"# {linea}\n")
+    if esc.origen_texto is not None:  # D144: say so in the export, with the texts and the assumptions the assistant made
+        o = esc.origen_texto
+        salida.write("# origen: creado desde texto con supuestos de IA\n")
+        for texto in o.textos:
+            salida.write(f"# texto: {_linea(texto)}\n")
+        for sug in o.sugerencias:
+            if sug.origen == "supuesto":
+                salida.write(f"# supuesto: {_linea(sug.tipo)} {sug.valor:g} {_linea(sug.unidad)}: {_linea(sug.frase)} ({_linea(sug.porque)})\n")
     w = csv.writer(salida, lineterminator="\n")
     w.writerow(["anio", "indicador", "base_esperado", "base_p5", "base_p95", "escenario_esperado", "escenario_p5", "escenario_p95", "diferencia",
                 "rango", "periodos"])
