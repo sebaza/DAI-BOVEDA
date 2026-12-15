@@ -4,13 +4,14 @@
 // El mapa es una forma de mirar: la lista de unidades (teclado), la ficha y la tabla entregan las mismas cifras sin él. Solo agregados por unidad y carrera.
 import { useMemo, useState } from "react";
 
+import { cuantasUnidades, facultadesElegibles, sedesDeFacultad, verCampus, type NivelCampus } from "../lib/campusNiveles";
 import {
   BANDA_NEUTRA, COLOR_BAJA, COLOR_NEUTRO, COLOR_SUBE, SEDES_CAMPUS, carrerasSinCosto, filasCampus, marcasDeSede, tieneCostos, tieneIngresos, tieneInvestigacion, ubicacionDe, valorEn,
   type MedidaCampus, type SedeCampus,
 } from "../lib/campusUnidades";
 import type { ResultadoCampus, UnidadCampus } from "../lib/quantum";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { BOTON, CARD, FILA, Insignia, Metrica, PocosCasos, Segmentado, TablaScroll, TD, TH, Titulo } from "./NeuralUI";
+import { BOTON, CARD, FILA, SELECT, Insignia, Metrica, PocosCasos, Segmentado, TablaScroll, TD, TH, Titulo } from "./NeuralUI";
 import { QuantumCampusDoble } from "./QuantumCampusDoble";
 import { QuantumCampusMapa } from "./QuantumCampusMapa";
 import { DetalleMargen, LeyendaMargen, nombreSede, TablaMargen } from "./QuantumCampusMargen";
@@ -21,14 +22,24 @@ import { opacidadCarga } from "./QuantumResultados";
 const TX = QUANTUM_TEXTOS.campus;
 type VistaSede = "ambas" | SedeCampus;
 
-export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos, alcanceParcial, avisarSinCostos, pideAparte }: {
+export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando, anioPesos, alcanceParcial, avisarSinCostos, pideAparte, soloTitulacion }: {
   campus: ResultadoCampus; anios: readonly number[]; anio: number; onAnio: (a: number) => void; cargando: boolean; anioPesos: number | null; alcanceParcial: boolean;
   /** Solo en la Bóveda local: en Pages los costos se omiten a propósito y no se anuncia. */
   avisarSinCostos: boolean;
   /** «Ver investigación aparte»: una sola casilla para las dos pestañas, en el resumen que va sobre el mapa. */
   pideAparte: boolean;
+  /** La única variable activa es Titulación, que no mueve nada de lo que muestra el mapa: se avisa. */
+  soloTitulacion: boolean;
 }) {
-  const [sede, setSede] = useState<VistaSede>("ambas");
+  const [pideSede, setSede] = useState<VistaSede>("ambas");
+  const [nivel, setNivel] = useState<NivelCampus>("facultades");
+  const [pideFacultad, setFacultad] = useState<string | null>(null);
+  const facultades = useMemo(() => facultadesElegibles(completo), [completo]);
+  const facultad = pideFacultad !== null && facultades.includes(pideFacultad) ? pideFacultad : null;
+  // Una facultad de una sola sede lleva el mapa a esa sede; al quitarla vuelve la vista que había.
+  const suyas = useMemo(() => (facultad === null ? [] : sedesDeFacultad(completo, facultad)), [completo, facultad]);
+  const sede: VistaSede = suyas.length === 1 ? (suyas[0] as SedeCampus) : pideSede;
+  const campus = useMemo(() => verCampus(completo, nivel, facultad), [completo, nivel, facultad]);
   const [pideDinero, setPideDinero] = useState(false);
   const [seleccion, setSeleccion] = useState<string | null>(null);
   const conIngresos = tieneIngresos(campus) && anioPesos !== null;
@@ -47,12 +58,32 @@ export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos
   const titulo = costos ? TX.tituloCostos : TX.titulo;
   const ariaTabla = TX.tabla.aria.replace("{medida}", TX.medidas[medida]).replace("{anio}", String(anio));
   // Al pasar a una sede, la unidad elegida se conserva si es de ella.
-  const cambiarSede = (s: VistaSede) => { setSede(s); if (s !== "ambas") setSeleccion((k) => (k?.startsWith(`${s}|`) ? k : null)); };
+  const cambiarSede = (s: VistaSede) => { setSede(s); if (facultad !== null && suyas.length === 1 && s !== sede) setFacultad(null); if (s !== "ambas") setSeleccion((k) => (k?.startsWith(`${s}|`) ? k : null)); };
+  const cambiarNivel = (n: NivelCampus) => { setNivel(n); setSeleccion(null); };
+  const elegirFacultad = (f: string | null) => { setFacultad(f); setSeleccion(null); };
+  const hayCompartidos = SEDES_CAMPUS.some((s) => (sede === "ambas" || sede === s) && new Set(marcas[s].map((m) => m.ubicacion.ancla)).size < marcas[s].length);
   const aria = (s: SedeCampus) => TX.mapaAria.replace("{sede}", TX.sedes[s]).replace("{anio}", String(anio)).replace("{medida}", TX.medidas[medida].toLowerCase());
-  const leyenda = medida === "margen" ? <LeyendaMargen aparte={aparte} /> : <Leyenda />;
+  const leyenda = (
+    <div className="space-y-1">
+      {medida === "margen" ? <LeyendaMargen aparte={aparte} /> : <Leyenda />}
+      {hayCompartidos ? <p className="flex items-center gap-2 text-sm text-[var(--portal-fg)]"><span aria-hidden="true" className="h-2 w-6 rounded-full bg-[#9dbad6]/60" />{TX.leyenda.bandeja}</p> : null}
+    </div>
+  );
   return (
     <section className={`${CARD} min-w-0 space-y-4`} aria-label={titulo} aria-busy={cargando}>
       <Titulo sub={TX.sub}>{titulo}</Titulo>
+      {soloTitulacion ? <p role="status" className="rounded-md border border-[var(--ucn-azul-borde)] px-3 py-2 text-sm text-[var(--portal-fg)]">{TX.soloTitulacion}</p> : null}
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmentado etiqueta={TX.nivel.etiqueta} valor={nivel} onCambio={cambiarNivel} opciones={[{ id: "facultades", label: TX.nivel.facultades }, { id: "unidades", label: TX.nivel.unidades }]} />
+        <label className="flex items-center gap-2 text-sm text-[var(--portal-muted)]">
+          {TX.facultad}
+          <select className={`${SELECT} max-w-[18rem]`} value={facultad ?? ""} onChange={(ev) => elegirFacultad(ev.target.value || null)}>
+            <option value="">{TX.todas}</option>
+            {facultades.map((f) => <option key={f} value={f}>{f}</option>)}
+          </select>
+        </label>
+        <p className="text-sm text-[var(--portal-muted)]">{TX.nivelNota[nivel]}</p>
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <Segmentado etiqueta={TX.sede} valor={sede} onCambio={cambiarSede} opciones={[{ id: "ambas", label: TX.lasDos }, ...SEDES_CAMPUS.map((s) => ({ id: s, label: TX.sedes[s] }))]} />
         {conIngresos ? <Segmentado etiqueta={TX.medida} valor={medida} onCambio={(m) => setPideDinero(m !== "alumnos")} opciones={[{ id: "alumnos", label: TX.medidas.alumnos }, { id: dinero, label: TX.medidas[dinero] }]} /> : null}
@@ -65,7 +96,7 @@ export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos
       <QuantumLineaTiempo anios={anios} anio={anio} onAnio={onAnio} sinMarco />
       {sede === "ambas" ? (
         <div className={opacidadCarga(cargando)}>
-          <QuantumCampusDoble campus={campus} marcas={marcas} medida={medida} aparte={aparte} i={i} anio={anio} seleccion={seleccion} onSeleccion={setSeleccion} aria={aria} leyenda={leyenda} />
+          <QuantumCampusDoble campus={campus} facultad={facultad} apilado={nivel === "unidades" && facultad === null} marcas={marcas} medida={medida} aparte={aparte} i={i} anio={anio} seleccion={seleccion} onSeleccion={setSeleccion} aria={aria} leyenda={leyenda} />
         </div>
       ) : (
         <div className={`grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_20rem] ${opacidadCarga(cargando)}`}>
@@ -74,13 +105,15 @@ export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos
             {leyenda}
           </div>
           <div className="min-w-0 space-y-3">
-            <Total campus={campus} sedes={sede} nombre={TX.sedes[sede]} medida={medida} aparte={aparte} i={i} anio={anio} />
+            <Total campus={campus} sedes={sede} nombre={facultad ? `${facultad}, ${TX.sedes[sede]}` : TX.sedes[sede]} medida={medida} aparte={aparte} i={i} anio={anio} />
             <ListaUnidades angosta marcas={marcas[sede]} sede={TX.sedes[sede]} medida={medida} seleccion={seleccion} onSeleccion={setSeleccion} />
           </div>
         </div>
       )}
       <div aria-live="polite">
-        {elegida ? <Ficha unidad={elegida.unidad} medida={medida} aparte={aparte} i={i} anio={anio} sinDatos={costos?.carreras_sin_datos ?? []} onCerrar={() => setSeleccion(null)} /> : <p className="text-sm text-[var(--portal-muted)]">{TX.elegir}</p>}
+        {elegida ? <Ficha unidad={elegida.unidad} medida={medida} aparte={aparte} i={i} anio={anio} sinDatos={costos?.carreras_sin_datos ?? []} onCerrar={() => setSeleccion(null)}
+          onUnidades={nivel === "facultades" && cuantasUnidades(elegida.unidad) > 1 ? () => { setNivel("unidades"); elegirFacultad(elegida.unidad.facultad); } : null}
+          onFacultad={elegida.unidad.depende ? () => { const u = elegida.unidad; setNivel("facultades"); setFacultad(null); setSeleccion(`${u.sede}|${u.depende}`); } : null} /> : <p className="text-sm text-[var(--portal-muted)]">{TX.elegir}</p>}
       </div>
       <details className="rounded-md border border-[var(--boveda-linea)] px-3 py-2">
         <summary className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--portal-fg)]">{TX.tabla.titulo}</summary>
@@ -94,7 +127,7 @@ export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos
               <tbody>
                 {filas.map((f) => (
                   <tr key={f.clave} className={FILA}>
-                    <th scope="row" className={`${TD} text-left font-medium`}>{f.unidad.facultad}{f.ubicada ? null : <span className="font-normal text-[var(--portal-muted)]"> ({TX.tabla.sinUbicacion})</span>}</th>
+                    <th scope="row" className={`${TD} text-left font-medium`}>{f.unidad.facultad}{f.unidad.depende ? <span className="block text-xs font-normal text-[var(--portal-muted)]">{f.unidad.depende}</span> : null}{f.ubicada ? null : <span className="font-normal text-[var(--portal-muted)]"> ({TX.tabla.sinUbicacion})</span>}</th>
                     <td className={TD}>{nombreSede(f.unidad.sede)}</td>
                     <td className={`${TD} whitespace-nowrap text-right tabular-nums`}>{f.valor ? cifra(f.valor.base, medida) : "—"}</td>
                     <td className={`${TD} whitespace-nowrap text-right tabular-nums`}>{f.valor ? cifra(f.valor.escenario, medida) : "—"}</td>
@@ -108,6 +141,7 @@ export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos
       </details>
       <div className="space-y-1 text-sm leading-6 text-[var(--portal-muted)]">
         {medida === "margen" && costos ? <p>{TX.margen.nota.replace("{anio}", String(costos.anio_costos))}</p> : null}
+        {medida === "margen" && costos && nivel === "unidades" ? <p>{TX.costoUnidades}</p> : null}
         {medida === "margen" && costos && sinCosto.length > 0 ? <p>{TX.margen.sinDatos.replace("{anio}", String(costos.anio_costos)).replace("{carreras}", () => sinCosto.join(", "))}</p> : null}
         {alcanceParcial ? <p>{TX.alcance}</p> : null}
         <p>{TX.escala} {TX.edificios}</p>
@@ -129,14 +163,22 @@ function Leyenda() {
 }
 
 /** Detalle de la unidad elegida en ese año: cabecera y, según la medida, una cifra (base, escenario, diferencia) o ingreso, costo y margen. */
-function Ficha({ unidad, medida, aparte, i, anio, sinDatos, onCerrar }: { unidad: UnidadCampus; medida: MedidaCampus; aparte: boolean; i: number; anio: number; sinDatos: readonly string[]; onCerrar: () => void }) {
+function Ficha({ unidad, medida, aparte, i, anio, sinDatos, onCerrar, onUnidades, onFacultad }: {
+  unidad: UnidadCampus; medida: MedidaCampus; aparte: boolean; i: number; anio: number; sinDatos: readonly string[]; onCerrar: () => void;
+  /** Bajar a sus unidades o subir a su facultad; `null` si no hay a dónde. */
+  onUnidades: (() => void) | null; onFacultad: (() => void) | null;
+}) {
   return (
     <section aria-label={unidad.facultad} className="space-y-3 rounded-md border border-[var(--ucn-azul-borde)] p-4">
       <div className="flex flex-wrap items-center gap-3">
         <h4 className="text-base font-semibold text-[var(--portal-fg)]">{unidad.facultad}</h4>
-        <span className="text-sm text-[var(--portal-muted)]">{unidad.sede}, {anio}</span>
+        <span className="text-sm text-[var(--portal-muted)]">{unidad.sede}, {anio}{unidad.depende ? ` · ${TX.dependeDe.replace("{facultad}", unidad.depende)}` : ""}</span>
         {ubicacionDe(unidad)?.referencial ? <Insignia tono="aviso" titulo={TX.referencialAyuda}>{TX.referencial}</Insignia> : null}
-        <button type="button" className={`${BOTON} ml-auto min-h-11`} onClick={onCerrar}>{TX.ficha.cerrar}</button>
+        <div className="ml-auto flex flex-wrap gap-2">
+          {onUnidades ? <button type="button" className={`${BOTON} min-h-11`} onClick={onUnidades}>{TX.verUnidades}</button> : null}
+          {onFacultad ? <button type="button" className={`${BOTON} min-h-11`} onClick={onFacultad}>{TX.volverFacultad}</button> : null}
+          <button type="button" className={`${BOTON} min-h-11`} onClick={onCerrar}>{TX.ficha.cerrar}</button>
+        </div>
       </div>
       {medida === "margen" ? <DetalleMargen unidad={unidad} i={i} anio={anio} aparte={aparte} sinDatos={sinDatos} /> : <DetalleSimple unidad={unidad} medida={medida} i={i} anio={anio} />}
     </section>

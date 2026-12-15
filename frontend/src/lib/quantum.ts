@@ -53,8 +53,8 @@ export interface SolicitudAsistente { texto: string; alcance_vista: Alcance; hor
 
 /** Matrícula esperada e ingreso por arancel de una carrera, por año (orden de `anios`); el ingreso es `null` sin datos de ingresos. */
 export interface CarreraCampus { codigo: string; nombre: string; matricula_base: number[]; matricula_escenario: number[]; ingreso_base?: number[] | null; ingreso_escenario?: number[] | null; costo_base?: number[] | null; costo_escenario?: number[] | null; investigacion_base?: number[] | null; investigacion_escenario?: number[] | null }
-/** Unidad académica (sede + facultad): las mismas series, sumadas. Una misma facultad en dos sedes son dos unidades. */
-export interface UnidadCampus { sede: string; facultad: string; matricula_base: number[]; matricula_escenario: number[]; ingreso_base?: number[] | null; ingreso_escenario?: number[] | null; costo_base?: number[] | null; costo_escenario?: number[] | null; investigacion_base?: number[] | null; investigacion_escenario?: number[] | null; carreras: CarreraCampus[] }
+/** Unidad académica (sede + facultad): las mismas series, sumadas. Una misma facultad en dos sedes son dos unidades. `depende`: solo en la vista por unidad (`verCampus`), la facultad a la que pertenece. */
+export interface UnidadCampus { sede: string; facultad: string; depende?: string; matricula_base: number[]; matricula_escenario: number[]; ingreso_base?: number[] | null; ingreso_escenario?: number[] | null; costo_base?: number[] | null; costo_escenario?: number[] | null; investigacion_base?: number[] | null; investigacion_escenario?: number[] | null; carreras: CarreraCampus[] }
 /** Todas las carreras del motor, sea cual sea el alcance de la vista (el mapa muestra siempre la universidad completa). */
 /** Origen de las series de costo docente directo: versión, año base (pesos de ese año) y carreras con alumnos proyectados que usan un promedio por estudiante. */
 export interface InfoCostosCampus { version_costos: string; anio_base: number; anio_costos: number; carreras_sin_datos: string[] }

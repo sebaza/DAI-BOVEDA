@@ -19,10 +19,12 @@ const MODELO: Record<SedeCampus, { url: string; desde: Direccion; angosto: Direc
 };
 type Fase = "esperando" | "cargando" | "lista" | "sinWebgl" | "falla";
 
-export function QuantumCampusMapa({ sede, marcas, seleccion, onSeleccion, aria, compacto = false, distancia = 0, onDistancia }: {
+export function QuantumCampusMapa({ sede, marcas, seleccion, onSeleccion, aria, compacto = false, ancho = false, distancia = 0, onDistancia }: {
   sede: SedeCampus; marcas: readonly MarcaEscena[]; seleccion: string | null; onSeleccion: (clave: string | null) => void; aria: string;
   /** Es la mitad de un recuadro con las dos sedes: sin borde propio, botones cortos y la cámara del cuadro angosto. */
   compacto?: boolean;
+  /** Con `compacto`: va a todo el ancho del recuadro y usa la cámara normal. */
+  ancho?: boolean;
   /** Distancia mínima de la cámara (la mayor de los dos mapas) y aviso de la que pide este. */
   distancia?: number; onDistancia?: (sede: SedeCampus, distancia: number) => void;
 }) {
@@ -57,7 +59,7 @@ export function QuantumCampusMapa({ sede, marcas, seleccion, onSeleccion, aria, 
         try {
           propia = modulo.crearEscena(host.current, {
             url: MODELO[sede].url,
-            desde: compacto ? MODELO[sede].angosto : MODELO[sede].desde,
+            desde: compacto && !ancho ? MODELO[sede].angosto : MODELO[sede].desde,
             alSeleccionar: (c) => actual.current.onSeleccion(c),
             alPasar: () => {},
             alFallar: () => { if (vigente) setFase("falla"); },
@@ -81,7 +83,7 @@ export function QuantumCampusMapa({ sede, marcas, seleccion, onSeleccion, aria, 
       propia?.destruir();
       if (escena.current === propia) escena.current = null;
     };
-  }, [cerca, sede, intento, compacto]);
+  }, [cerca, sede, intento, compacto, ancho]);
 
   useEffect(() => { escena.current?.actualizar(marcas, seleccion); }, [marcas, seleccion]);
   useEffect(() => { escena.current?.alejarHasta(distancia); }, [distancia]);
@@ -90,7 +92,7 @@ export function QuantumCampusMapa({ sede, marcas, seleccion, onSeleccion, aria, 
   const deSede = (accion: string) => TX.vista.deSede.replace("{accion}", accion).replace("{sede}", TX.sedes[sede]);
   return (
     <div ref={marco} className="min-w-0 space-y-2">
-      <div className={`relative overflow-hidden bg-[var(--portal-bg)] ${compacto ? "" : "rounded-md border border-[var(--boveda-linea)]"} ${fallida ? "" : compacto ? "h-[26rem] sm:h-[34rem] lg:h-[40rem]" : "h-[26rem] sm:h-[34rem]"}`}>
+      <div className={`relative overflow-hidden bg-[var(--portal-bg)] ${compacto ? "" : "rounded-md border border-[var(--boveda-linea)]"} ${fallida ? "" : compacto && !ancho ? "h-[26rem] sm:h-[34rem] lg:h-[40rem]" : "h-[26rem] sm:h-[34rem]"}`}>
         <div ref={host} role="img" aria-label={aria} className={fallida ? "hidden" : "absolute inset-0"} />
         {fase === "cargando" || fase === "esperando" ? <p role="status" className="absolute inset-0 grid place-items-center text-sm text-[var(--portal-muted)]">{TX.cargando}</p> : null}
         {fallida ? (

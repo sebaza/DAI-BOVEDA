@@ -467,6 +467,21 @@ Los dos institutos de Ciencias Religiosas no tienen columna (0 y 1 estudiantes a
 
 **Modelos.** `frontend/public/campus/{antofagasta,coquimbo}.glb` vienen del visor «Sedes 3D» de la Torre de Control. `frontend/scripts/campus/preparar-modelos.mjs` quita las capas que no se dibujan, la textura del suelo y las notas internas; solo deja la capa, el id de OpenStreetMap y el nombre de cada edificio. Si la Torre actualiza el modelo, hay que volver a correrlo. El crédito a OpenStreetMap (ODbL), Copernicus DEM, Google Open Buildings y 3D-GloBFP (CC BY 4.0) es obligatorio y está al pie de la sección.
 
+### Facultades y unidades (D146)
+
+El motor entrega facultades con sus carreras. `lib/campusNiveles.ts` reagrupa esas mismas carreras por la unidad que las administra y, si se pide, deja una sola facultad. Cada unidad es la suma de sus carreras, así que los totales de la sede no cambian. Si a una carrera le falta una serie, la unidad queda sin esa cifra, no en cero.
+
+- **Asignación carrera → unidad.** Se dedujo de los totales de matrícula 2026 por unidad del catálogo institucional (`common.programa_d` → `common.unidad_d`). La DAI debe confirmarla; la menos evidente es Ingeniería Civil Electrónica (8953), puesta en Sistemas y Computación. Una carrera que no esté en la tabla queda como «otras carreras» de su facultad, sin columna en el mapa.
+- **Medicina** administra sus carreras directamente: aparece como facultad en los dos niveles. Plan Común va como una unidad de su facultad.
+- **Edificio compartido.** Muchos departamentos no tienen un edificio con su nombre en el modelo y usan el de su facultad, marcado como «ubicación referencial». `lib/campusReparto.ts` pone en fila las columnas del mismo edificio y separa lo justo las filas que chocan. La escena dibuja una plataforma bajo cada fila y una tarjeta con una línea por unidad, en el orden de las columnas.
+- **Etiquetas.** Si una tarjeta no cabe, se oculta hasta que se elige o se señala su columna; la lista siempre trae todas.
+- **Costo por unidad.** Es menos confiable que por facultad, porque varias unidades tienen una sola carrera (límite 3 de la sección 21). La pantalla lo avisa.
+- **Pages.** No hay datos nuevos ni cambia `VERSION_MOTOR`: basta subir el frontend.
+
+### La variable Titulación casi no tiene margen hacia arriba
+
+En las carreras con historia se titula entre 93 % y 100 % de los egresados (Derecho: 22 % y 30 %), porque el egreso (`rules_t3.py`) se registra con un estado de egreso o con la fila del título. Con el motor 1.9.0, a 10 años y en toda la UCN, +20 puntos suman 260 titulados y −20 restan 3.045. La variable funciona según D141: no mueve matrícula, ingresos ni costos, y la pantalla lo dice.
+
 ## 23. Escenario desde texto (D144)
 
 El usuario describe un escenario y una IA propone variables; el motor no cambia. Diseño: `docs/superpowers/specs/2026-12-15-quantum-escenario-desde-texto-design.md`.
@@ -484,3 +499,31 @@ El usuario describe un escenario y una IA propone variables; el motor no cambia.
 - **Configuración:** `ANTHROPIC_API_KEY`, la misma del resumen del Termómetro, y `QUANTUM_ASISTENTE_MODELO`, opcional (por defecto `claude-opus-5-5`). Sin clave, el cuadro de texto no aparece.
 - **En Pages:** `documento_contexto` publica el bloque fijo del mensaje (con las variables de planta y honorarios solo si el paquete lleva costos; nunca montos), `mensaje_usuario` arma en el navegador la parte variable y `resolver_propuesta` valida allí la respuesta. `wh-api` solo agrega la clave y llama a la IA. Detalle en `docs/github-pages.md`.
 - **Límite:** el efecto de un hecho como un cambio de gobierno no sale de los datos de la UCN. Es una hipótesis para explorar, no un pronóstico.
+
+## 24. Carreras sin datos hasta su plazo de egreso (D147)
+
+**Versión del motor:** 1.9.0 (antes 1.8.0). Los datos de Redes no cambian. Hay que volver a publicar el paquete y subir el frontend.
+
+**Problema.** Redes calcula tasas propias hasta el último semestre con 30 personas en riesgo (`j_max`) y el motor repite esa fila desde ahí. En 13 de las 49 carreras con tasas propias, `j_max` es menor que la duración nominal: la fila repetida dice que casi nadie egresa y el stock crece sin freno. Además, `proporcion_enlazada = 0` por falta de títulos registrados se leía como «nadie se titula».
+
+**Corrección** (`datos.py`, `_prestar_tasas` y `_prestar_titulacion`, dentro de `armar_motor`):
+
+- **A quién.** Carreras con tasas propias y `j_max` menor que su duración nominal. Las demás no cambian, bit a bit.
+- **Desde dónde.** Desde la fila `j_max`, incluida, porque esa fila agrupa a pocas personas de semestres posteriores.
+- **De quién.** De las carreras maduras (`j_max` mayor que la duración nominal) de su facultad. Si no hay, de las de igual duración en la UCN. Si tampoco hay, queda como antes.
+- **Cómo.** Los semestres se alinean por su distancia al plazo de egreso. Cada carrera de referencia pesa según sus personas en riesgo en ese semestre. La tasa prestada vale 30 pseudo-personas, igual que la contracción de Redes, así que su rango es ancho. `n_riesgo` sigue mostrando a las personas observadas.
+- **Títulos.** Una carrera sin títulos registrados toma el promedio de proporción y rezago de su facultad o, si no hay, de la UCN.
+
+**Validación con años pasados.** Error (WAPE) del valor esperado antes y después, con el mismo motor y los ingresos reales:
+
+| Origen | Matrícula UCN | Matrícula, carreras corregidas | Egresos UCN | Egresos, carreras corregidas |
+|---|---|---|---|---|
+| 202010 | 6,3 → 2,8 % | 26,6 → 14,0 % | 73,8 → 71,5 % | 80,0 → 75,0 % |
+| 202110 | 6,1 → 6,1 % | 21,6 → 14,9 % | 47,4 → 45,8 % | 78,3 → 74,5 % |
+| 202210 | 4,2 → 3,7 % | 14,6 → 15,5 % | 34,2 → 32,5 % | 73,9 → 63,7 % |
+
+La única medida que empeora es la matrícula de las carreras corregidas en 202210; su sesgo, en cambio, baja de +12,9 a +5,6 %. El motor sigue superando a la persistencia en la puerta de validación.
+
+**Efecto en la base UCN a 10 años:** la matrícula 2036 pasa de 13.431,5 a 12.918,4 (−3,8 %), y los egresos 2036, de 1.508 a 1.625. La proporción de egresados que se titula pasa de 89,4 a 93,7 %.
+
+**Límites.** (1) Una carrera nueva puede comportarse distinto de las de su facultad: es un supuesto, no un dato. (2) El egreso sigue bajo lo observado en los tres orígenes. (3) Carreras con datos justo hasta su plazo, como Tecnologías de Información (8266), conservan su tasa propia aunque tenga poca historia. (4) Los escenarios guardados con el motor 1.8.0 no son comparables con los nuevos; la pantalla ya lo avisa.

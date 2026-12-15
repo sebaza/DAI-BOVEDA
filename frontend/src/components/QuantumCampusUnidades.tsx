@@ -23,6 +23,7 @@ const textoSimple = (v: ValorCampus, m: MedidaSimple): string => {
 /** Las marcas de una sede como las dibuja la escena. */
 export const paraMapa = (marcas: readonly MarcaCampus[], medida: MedidaCampus, aparte: boolean): MarcaEscena[] => marcas.map((m) => ({
   clave: m.clave, nombre: m.ubicacion.corto, texto: medida === "margen" ? textoMargen(m.valor.escenario, aparte ? "aparteMapa" : "junto") : textoSimple(m.valor, medida),
+  textoCorto: medida === "margen" ? `${formatoDiferencia(Math.round(m.valor.escenario / 1e6), null)} M$` : textoSimple(m.valor, medida),
   ancla: m.ubicacion.ancla, edificios: m.ubicacion.edificios, columnas: m.columnas, tinte: m.tinte,
 }));
 
@@ -60,7 +61,7 @@ export function ListaUnidades({ marcas, sede, medida, seleccion, onSeleccion, an
           <button type="button" aria-pressed={m.clave === seleccion} onClick={() => onSeleccion(seleccion === m.clave ? null : m.clave)}
             className={`flex min-h-11 w-full items-center gap-2 rounded border px-3 py-1 text-left text-sm transition hover:bg-white/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)] ${m.clave === seleccion ? "border-[var(--ucn-azul-claro)] bg-[var(--ucn-azul-suave)]" : "border-[var(--boveda-linea)]"}`}>
             {m.margen ? null : <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm" style={{ background: m.tinte }} />}
-            <span className="min-w-0 flex-1 text-[var(--portal-fg)]">{m.ubicacion.corto}{m.margen ? <IngresoYCosto m={m.margen} /> : null}</span>
+            <span className="min-w-0 flex-1 text-[var(--portal-fg)]">{m.unidad.facultad}{m.unidad.depende ? <span className="block text-xs text-[var(--portal-muted)]">{m.unidad.depende}</span> : null}{m.margen ? <IngresoYCosto m={m.margen} /> : null}</span>
             <span className={`${medida === "margen" ? `max-w-[7rem] sm:max-w-[11.5rem] ${angosta ? "xl:max-w-[7rem]" : ""}` : ""} text-right tabular-nums text-[var(--portal-fg)]`}>
               {medida === "margen" ? textoMargen(m.valor.escenario, m.margen?.investigacion ? "aparte" : "junto") : textoSimple(m.valor, medida)}
             </span>

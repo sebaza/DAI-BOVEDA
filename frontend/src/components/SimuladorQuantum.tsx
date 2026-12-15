@@ -354,7 +354,8 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
   const avisos = resultado ? repartirAvisos(resultado) : null;
   const avisosGenerales = avisos ? agruparAvisos(avisos.generales, contextoAvisos(resultado, inicial.catalogo)) : null;
   const notasMetodo = avisosGenerales ? separarNotas(avisosGenerales.sueltos) : null;
-  const palancasActivas = todosLosAjustes(estados).filter(estaActiva).length;
+  const activos = todosLosAjustes(estados).filter(estaActiva);
+  const palancasActivas = activos.length;
   const hayDetalle = resultado !== null && anio !== null && ejec.fase !== "error";
   // Editar un escenario guardado con una versión anterior: la vista previa usa la vigente, pero al guardar conserva la suya (PUT).
   const avisoVersion = avisoVersionGuardado(guardado, inicial.version_datos, usaGuardado, USA_MOTOR_NAVEGADOR);
@@ -415,11 +416,11 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
           ) : falloBaseActual ? <ErrorCarga mensaje={falloBaseActual.mensaje} status={falloBaseActual.status} onReintentar={() => setReintentoBase((n) => n + 1)} />
           : resultado && baseVigente ? (
             <div className="min-w-0 space-y-4">
-              <QuantumResumen r={resultado} cargando={cargando} titulados={todosLosAjustes(estados).some((e) => e.tipo === "titulacion" && estaActiva(e))} aparte={aparte} onAparte={setAparte} />
+              <QuantumResumen r={resultado} cargando={cargando} titulados={activos.some((e) => e.tipo === "titulacion")} aparte={aparte} onAparte={setAparte} />
               {campusVisto ? (
                 <div hidden={!enCampus}>
                   {resultado.campus && anio !== null
-                    ? <QuantumCampus campus={resultado.campus} anios={resultado.anios} anio={anio} onAnio={setAnioLinea} cargando={cargando} anioPesos={resultado.finanzas?.anio_base ?? null} alcanceParcial={alcanceVista.tipo !== "ucn"} avisarSinCostos={!USA_MOTOR_NAVEGADOR} pideAparte={aparte} />
+                    ? <QuantumCampus campus={resultado.campus} anios={resultado.anios} anio={anio} onAnio={setAnioLinea} cargando={cargando} anioPesos={resultado.finanzas?.anio_base ?? null} alcanceParcial={alcanceVista.tipo !== "ucn"} avisarSinCostos={!USA_MOTOR_NAVEGADOR} pideAparte={aparte} soloTitulacion={activos.length > 0 && activos.every((e) => e.tipo === "titulacion")} />
                     : <Aviso tono="tierra">{TX.campus.sinDatos}</Aviso>}
                 </div>
               ) : null}

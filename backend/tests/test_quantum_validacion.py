@@ -255,8 +255,9 @@ def test_stock_shift_destinos_and_padding():
     assert list(m.stock[0]) == [0.0, 10.0, 20.0, 5.0]
     np.testing.assert_allclose(m.destinos[0], [0.0, 0.6, 0.4])  # B 0.3/0.5, fuera + unknown 0.2/0.5
     np.testing.assert_allclose(m.destinos[1], [0.0, 0.0, 1.0])  # no destinations -> out of scope
-    assert m.rezago.shape == (2, 3) and list(m.rezago[1]) == [0.0, 0.0, 0.0]
-    assert list(m.prop_titulo) == [0.5, 0.0]
+    # B has no titles on record: unknown, so it takes the share and the lag of its faculty (D147)
+    assert m.rezago.shape == (2, 3) and list(m.rezago[1]) == [0.2, 0.3, 0.1]
+    assert list(m.prop_titulo) == [0.5, 0.5]
 
 
 class _Resultado:
