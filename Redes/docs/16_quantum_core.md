@@ -375,3 +375,49 @@ Una variable de tasa en un grupo sin ingresos base sí tiene cifras (el grupo co
 - **Fuera de lo observado:** con `afecta` distinto de `ambas` no se calcula la franja observada (la historia guarda las dos salidas juntas).
 - **Barrido:** la plantilla acepta `afecta`.
 
+
+## 21. Margen de docencia (D142, etapa 2)
+
+**Versión del motor:** 1.8.0 (antes 1.7.0). Sin datos de costos el resultado es el de antes (salvo la versión y la huella que depende de ella). Hay que volver a publicar el paquete y reconstruir Pages, pero **el costo no viaja en el paquete por defecto**: `serializacion.insumos_a_json` lo omite salvo `con_costos=True`, y una prueba comprueba que el paquete por defecto no contiene la palabra `costos` ni sus montos. El margen se ve **solo en local**, hasta que la DAI autorice publicarlo.
+
+**Qué hace.** Si `quantum_costos` está cargada (etapa 1, migración 044), `ResultadoFinanzas.margen` trae el costo directo y el margen de docencia: ingreso por arancel menos costo directo de las unidades académicas. Sin costos `margen` es `null` y nada más cambia.
+
+**Fórmula** (`quantum/costos.py`, por carrera `p`, año `a` y realización). Con `base` la matrícula de la ejecución base de la MISMA realización y `matrícula` la de la ejecución que se costea:
+
+```
+planta[p,a]       = (planta[p] + planta_por_est[p] × base[p,a]) × (1 + planta_pct[a,p]/100)
+otros[p,a]        =  otros[p]  + otros_por_est[p]  × base[p,a]
+honorarios[p,a]   =  honorarios_por_est[p] × matrícula[p,a] × (1 + honorarios_pct[a,p]/100)
+investigacion[p,a] = (investigacion[p] + investigacion_por_est[p] × base[p,a]) × (1 + planta_pct[a,p]/100)
+margen = ingreso − (planta + otros + honorarios)     # dentro de cada realización
+```
+
+Solo los honorarios siguen a la matrícula del escenario. La planta y los otros gastos propios son fijos; los que una carrera sin datos toma de la tasa de su facultad o de la UCN siguen la matrícula de la base, así una variable de ingreso no los mueve. La investigación es una parte de la planta («de los cuales»): se mueve con la variable de planta y nunca se suma de nuevo. El «margen sin investigación» es ingreso − (costo − investigación) y lo calcula la interfaz; no es un campo.
+
+**Variables nuevas** (contables, como las de ingresos: no tocan `Ajustes`, el stock ni los flujos, y el barrido las rechaza).
+
+| Variable | Rango | Qué mueve |
+|---|---|---|
+| `planta_academica` | −20 a +20 % | La planta y su investigación |
+| `honorarios_hora` | −50 a +50 % | Los honorarios por hora |
+
+- **Alcance:** UCN, sede o facultad. Con `carreras` se rechaza con `ErrorPalanca` («un académico atiende a varias carreras»); el descriptor tampoco las ofrece en una vista de carreras.
+- **Calendario y suma:** el mismo de las otras variables contables (`finanzas.acumular`: alcance, `inmediata`/`desde`/`gradual`, suma de las que se cruzan y el mismo error de rango). El año de corte queda siempre en 0.
+- **Datos:** una variable de costo exige los dos documentos. Sin ingresos: «No hay datos de ingresos cargados.»; sin costos: «No hay datos de costos cargados.». Se valida en `ejecutar` y al guardar o editar un escenario (`servicio.guardar` y `actualizar`), así no se guarda una variable que no podría correr.
+- **Descriptor:** `base` ofrece las dos variables solo con ingresos y costos, y agrega `costos_disponible`.
+
+**Resultado** (`ResultadoMargen`, bandas por año de la suma de cada realización en el alcance de la vista; nunca una resta de percentiles):
+
+| Campo | Contenido |
+|---|---|
+| `version_costos`, `anio_costos`, `nota` | Versión, año de los montos y la nota «Costo directo de {año} repartido según los ramos que toma cada carrera. No incluye rectoría ni vicerrectorías.» |
+| `costo_*`, `margen_*` | Bandas de la base, del escenario y de su diferencia |
+| `componentes` | Planta, honorarios y otros esperados por año, base y escenario |
+| `investigacion_*` | Esperado por año, dentro de la planta; `null` si el documento no la informa |
+| `unidades` | Una fila por facultad y por carrera, en el mismo orden y con los mismos códigos que `ResultadoFinanzas.unidades`: costo, margen e investigación del último año |
+| `carreras_sin_datos`, `peso_costos_ajenos` | Carreras de la vista que usan una tasa ajena y tienen alumnos, y su parte (0–1) del costo base esperado del último año |
+| `no_asignado` | Solo en la vista UCN: comunes, sin repartir y fuera del modelo (planta + honorarios + otros, sin la investigación) |
+
+`FilaBarrido.delta_margen` es Δ ingreso menos Δ costo del último año sobre la vista (`null` sin ingresos o sin costos). El CSV agrega `costo_directo` y `margen_docencia` por año (como `ingreso_arancel`) y `investigacion` (solo el esperado) cuando se conoce.
+
+**Límites.** (1) El margen es solo local. (2) No es la rentabilidad de una carrera ni sirve para decidir cierres: cerrar una carrera no elimina su parte de planta. (3) Las cifras por carrera son débiles: con los pesos de otros años, 20 de 49 carreras cambian más de 10 %; las cifras por facultad son más estables. (4) No incluye rectoría, vicerrectorías, postgrado, AFD ni fondo basal. (5) Montos en pesos del año de costos, sin inflación. Falta la interfaz (etapa 3). Para Pages: nada que publicar mientras la DAI no autorice el costo; si lo autoriza, habría que publicar el paquete con `con_costos=True` y reconstruir el frontend.
