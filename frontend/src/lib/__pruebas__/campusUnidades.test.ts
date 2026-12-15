@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
-  ALTO_MAXIMO, BANDA_NEUTRA, COLOR_BAJA, COLOR_COSTO, COLOR_INGRESO, COLOR_INVESTIGACION, COLOR_NEUTRO, COLOR_SUBE, SEDES_CAMPUS, UBICACIONES, altoColumna, carrerasSinCosto, claveUnidad, colorCambio, filasCampus,
+  ALTO_MAXIMO, BANDA_NEUTRA, COLOR_BAJA, COLOR_COSTO, COLOR_INGRESO, COLOR_INVESTIGACION, COLOR_NEUTRO, COLOR_SUBE, SEDES_CAMPUS, UBICACIONES, UBICACIONES_UNIDADES, altoColumna, carrerasSinCosto, claveUnidad, colorCambio, filasCampus,
   marcasDeSede, margenEn, maximoEscala, nombreCorto, ordenarPorMargen, tieneCostos, tieneIngresos, tieneInvestigacion, totalMargen, totalSede, ubicacionDe, valorEn,
 } from "../campusUnidades";
 import type { ResultadoCampus, UnidadCampus } from "../quantum";
@@ -45,6 +45,19 @@ describe("unit locations", () => {
     assert.deepEqual(ed.edificios, []);
     assert.ok(!todos.includes(ed.ancla));
     for (const [k, u] of Object.entries(UBICACIONES)) if (u !== ed) assert.ok(u.edificios.includes(u.ancla), k);
+  });
+});
+
+describe("unit level locations", () => {
+  it("never colours one building for two units of the same campus level", () => {
+    const todos = Object.values(UBICACIONES_UNIDADES).flatMap((u) => u.edificios);
+    assert.equal(new Set(todos).size, todos.length);
+  });
+  it("says what each column is in its short name", () => {
+    for (const u of [...Object.values(UBICACIONES), ...Object.values(UBICACIONES_UNIDADES)]) assert.match(u.corto, /^(Fac|Esc|Depto)\. |^Plan Común/);
+  });
+  it("does not repeat a key of the faculty table", () => {
+    for (const k of Object.keys(UBICACIONES_UNIDADES)) assert.ok(!(k in UBICACIONES), k);
   });
 });
 
@@ -159,7 +172,7 @@ describe("income, direct cost and margin", () => {
   });
   it("draws two columns per unit and tints the buildings only when the scenario margin is negative", () => {
     const m = marcasDeSede(conCostos, "Antofagasta", "margen", 1);
-    assert.deepEqual(m.map((x) => x.ubicacion.corto), ["Derecho", "Arquitectura"]);
+    assert.deepEqual(m.map((x) => x.ubicacion.corto), ["Fac. Cs. Jurídicas", "Esc. Arquitectura"]);
     assert.deepEqual(m[0].columnas, [
       { alto: altoColumna(12e8, 16e8), altoBase: altoColumna(10e8, 16e8), color: COLOR_INGRESO },
       { alto: altoColumna(7e8, 16e8), altoBase: altoColumna(6e8, 16e8), color: COLOR_COSTO },

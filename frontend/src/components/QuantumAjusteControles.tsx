@@ -16,6 +16,8 @@ import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { BOTON, INPUT, SELECT } from "./NeuralUI";
 
 const TX = QUANTUM_TEXTOS.palancas;
+/** Desde este porcentaje de egresados que ya se titulan, subir la variable casi no cambia el resultado. */
+const TITULACION_ALTA = 85;
 export type ParcheParte = Partial<ParteAjuste>;
 
 export const textoPaso = (n: number): string => TX.vacantesUnidad.replace("{signo}", n > 0 ? "+" : "−").replace("{n}", formatoCifra(Math.abs(n)));
@@ -158,6 +160,7 @@ export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal
         </div>
       ) : null}
       {parteEliminacion ? <p className="text-sm tabular-nums text-[var(--portal-muted)]">{parteEliminacion}</p> : null}
+      {tipo === "titulacion" && !noMedible ? <p className="text-sm text-[var(--portal-muted)]">{TX.titulacion.efecto}{(dv.base ?? 0) >= TITULACION_ALTA ? ` ${TX.titulacion.pocoMargen}` : ""}</p> : null}
       {noMedible ? <p id={`${id}-nomed`} className="text-sm text-[var(--portal-muted)]">{TX.titulacion.noMedible}</p> : null}
       {conSelector ? (
         <div className="flex items-center gap-1.5">

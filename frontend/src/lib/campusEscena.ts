@@ -4,14 +4,19 @@
 // Dibuja solo cuando algo cambia (cámara, datos, tamaño o animación); no hay un bucle permanente.
 import {
   AmbientLight, Box3, Color, CylinderGeometry, DirectionalLight, DoubleSide, Fog, Group, HemisphereLight, Mesh, MeshBasicMaterial, MeshLambertMaterial, type Object3D,
-  PCFShadowMap, PerspectiveCamera, Raycaster, RingGeometry, Scene, TorusGeometry, Vector2, Vector3, WebGLRenderer,
+  ExtrudeGeometry, PCFShadowMap, PerspectiveCamera, Raycaster, RingGeometry, Scene, Shape, TorusGeometry, Vector2, Vector3, WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
+import { repartir, type FilaReparto } from "./campusReparto";
+
 export interface MarcaEscena {
-  clave: string; nombre: string; texto: string; ancla: string; edificios: readonly string[];
+  clave: string; nombre: string; texto: string;
+  /** La cifra sola, para las tarjetas de una línea por unidad. */
+  textoCorto: string;
+  ancla: string; edificios: readonly string[];
   /** Una o dos; con dos, la primera queda a la izquierda en la vista inicial. */
   columnas: readonly { alto: number; altoBase: number; color: string; corte?: { alto: number; color: string } }[];
   /** Color de los edificios de la unidad. */
@@ -47,6 +52,11 @@ const ALTO_MINIMO = 0.6;
 const MEDIO_PAR = RADIO + 2;                  // distancia de cada columna al centro cuando van dos: los anillos no se tocan
 const SUELO_PAR = 1.8;                        // el aro de selección rodea a las dos
 const SEPARACION = 2.5;                       // aire entre el techo y la columna
+const MARGEN_COLUMNA = 3;                     // aire a cada lado de una unidad, para que dos vecinas no se toquen
+const ALTO_BANDEJA = 1.4;
+const medioDe = (columnas: number): number => (columnas > 1 ? MEDIO_PAR + RADIO : RADIO) + MARGEN_COLUMNA;
+const FONDO_FILA = RADIO + MARGEN_COLUMNA;
+const MUCHAS_TARJETAS = 9;                    // desde aquí, una línea por unidad y más cielo en el cuadro para ponerlas
 const COLOR_CAPA: Record<string, number> = { terreno: 0x23282e, placa: 0x2d333b, limite: 0x759cc0, contexto: 0x2b3138, vias: 0x434b55, mar: 0x1d2f40, vegetacion: 0x3d5548 };
 const GRIS_EDIFICIO = 0x78808a;
 const GRIS_DETALLE = 0x565d66;
@@ -60,9 +70,11 @@ interface Columna extends EstadoColumna {
 }
 interface Unidad {
   grupo: Group; columnas: Columna[];
-  suelo: Mesh<RingGeometry, MeshBasicMaterial>; muros: MeshLambertMaterial; etiqueta: HTMLDivElement; nombre: HTMLSpanElement; cifra: HTMLSpanElement; guia: HTMLDivElement;
+  suelo: Mesh<RingGeometry, MeshBasicMaterial>; muros: MeshLambertMaterial;
   tinte: Color; deTinte: Color; aTinte: Color;
 }
+
+interface Tarjeta { caja: HTMLDivElement; guia: HTMLDivElement; lineas: { clave: string; linea: HTMLDivElement; nombre: HTMLSpanElement; cifra: HTMLSpanElement; enLinea: boolean }[] }
 
 // El modelo se guarda mientras dure la página: cambiar de sede y volver no lo descarga otra vez.
 const descargas = new Map<string, Promise<ArrayBuffer>>();
@@ -115,6 +127,13 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
   const duenio = new Map<string, string>();       // osm -> clave de la unidad
   const matGris = new MeshLambertMaterial({ color: GRIS_EDIFICIO });
   const matDetalle = new MeshLambertMaterial({ color: GRIS_DETALLE });
+  /** El edificio que comparten varias unidades: no es de ninguna, pero se distingue del resto. */
+  const matCompartido = new MeshLambertMaterial({ color: 0xa9b6c4 });
+  const matBandeja = new MeshLambertMaterial({ color: 0x9dbad6, transparent: true, opacity: 0.5 });
+  const bandejas: Mesh<ExtrudeGeometry, MeshLambertMaterial>[] = [];
+  const compartidos = new Set<string>();
+  const tarjetas: Tarjeta[] = [];
+  let firmaTarjetas = "";
   const matDetalleUnidad = new MeshLambertMaterial({ color: DETALLE_UNIDAD });
   const geoColumna = new CylinderGeometry(RADIO, RADIO, 1, 40).translate(0, 0.5, 0);
   const geoHueco = new CylinderGeometry(RADIO * 0.98, RADIO * 0.98, 1, 40, 1, true).translate(0, 0.5, 0);
@@ -127,6 +146,7 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
   const centroInicial = new Vector3();
   let distanciaMinima = 0;
   const medidas = new Box3();
+  const cajas: Box3[] = [];                   // la de cada edificio
   const contorno: Vector3[] = [];             // esquinas de los edificios: con las puntas de las columnas, lo que debe caber en el cuadro
   let modelo: Object3D | null = null;
   let vivo = true;
@@ -137,6 +157,7 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
   let cuadro = 0;
   let inicio = 0;
   let animando = false;
+  let encuadradas = 0;          // con cuántas filas de columnas se encuadró: al cambiar de nivel o de facultad se vuelve a encuadrar
   let encuadrada = true;        // la persona aún no movió la cámara: un cambio de tamaño vuelve a encuadrar
 
   const consulta = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -181,62 +202,108 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
     c.hueco.scale.y = Math.max(0.01, c.base - c.alto);
   }
 
-  // ---- Etiquetas: HTML sobre el lienzo; si una choca con otra o tapa columnas ajenas, sube y una guía la une a la suya ----
+  // ---- Etiquetas: HTML sobre el lienzo, una tarjeta por edificio. Las unidades que lo comparten van en la misma tarjeta, en el orden de sus columnas. ----
+  // Si una tarjeta choca con otra o tapa columnas ajenas, sube y una guía la une a la suya; si no cabe, se oculta hasta que se elige o se señala una de sus columnas.
+  function armarTarjetas(filas: readonly FilaReparto[]) {
+    const porClave = new Map(marcas.map((m) => [m.clave, m] as const));
+    const densa = filas.length > MUCHAS_TARJETAS;
+    const firma = JSON.stringify([densa, filas.map((f) => f.miembros.map((m) => m.clave))]);
+    if (firma !== firmaTarjetas) {
+      firmaTarjetas = firma;
+      for (const t of tarjetas.splice(0)) t.caja.remove();
+      for (const f of filas) {
+        const enLinea = densa || f.miembros.length > 1;
+        const caja = document.createElement("div");
+        caja.style.cssText = `position:absolute;left:0;top:0;padding:${enLinea ? "3px 4px" : "2px 8px"};border:1px solid #343a42;border-radius:6px;background:rgba(32,36,42,.92);color:#e6e8eb;line-height:1.3;white-space:nowrap`;
+        const lineas = f.miembros.map(({ clave }) => {
+          const linea = document.createElement("div");
+          linea.style.cssText = enLinea ? "display:flex;justify-content:space-between;gap:10px;padding:1px 4px;border-radius:3px" : "text-align:center";
+          const nombre = document.createElement("span");
+          nombre.style.cssText = `${enLinea ? "" : "display:block;"}font-weight:600`;
+          const cifra = document.createElement("span");
+          cifra.style.cssText = `${enLinea ? "" : "display:block;"}font-variant-numeric:tabular-nums;color:#c3c8cf`;
+          linea.append(nombre, cifra);
+          caja.append(linea);
+          return { clave, linea, nombre, cifra, enLinea };
+        });
+        const guia = document.createElement("div");
+        guia.style.cssText = "position:absolute;top:100%;width:1px;background:rgba(163,169,177,.6)";
+        caja.append(guia);
+        capa.append(caja);
+        tarjetas.push({ caja, guia, lineas });
+      }
+    }
+    for (const t of tarjetas) for (const l of t.lineas) {
+      const m = porClave.get(l.clave)!;
+      l.nombre.textContent = m.nombre;
+      l.cifra.textContent = l.enLinea ? m.textoCorto : m.texto;
+    }
+  }
   const punto = new Vector3();
   function ubicarEtiquetas() {
     const ancho = host.clientWidth;
     const alto = host.clientHeight;
     type Caja = { x0: number; x1: number; y0: number; y1: number };
     const puestas: Caja[] = [];
-    const cuerpos: (Caja & { clave: string })[] = [];
-    const orden = [...unidades.entries()].map(([clave, c]) => {
+    const cuerpos = new Map<string, Caja & { x: number }>();
+    for (const [clave, c] of unidades) {
       punto.copy(c.grupo.position);
-      const distancia = punto.distanceTo(camara.position);
       // Ancho en pantalla del grupo de columnas, a la distancia a la que está.
-      const medio = (c.columnas.length > 1 ? MEDIO_PAR + RADIO : RADIO) * alto / (2 * distancia * Math.tan((camara.fov * Math.PI) / 360));
+      const medio = (c.columnas.length > 1 ? MEDIO_PAR + RADIO : RADIO) * alto / (2 * punto.distanceTo(camara.position) * Math.tan((camara.fov * Math.PI) / 360));
       punto.project(camara);
       const pie = (-punto.y * 0.5 + 0.5) * alto;
       punto.copy(c.grupo.position);
       punto.y += Math.max(...c.columnas.map((x) => Math.max(x.alto, x.base))) + 3;
       punto.project(camara);
+      if (punto.z >= 1) continue;
       const x = (punto.x * 0.5 + 0.5) * ancho;
-      const y = (-punto.y * 0.5 + 0.5) * alto;
-      if (punto.z < 1) cuerpos.push({ clave, x0: x - medio, x1: x + medio, y0: y, y1: pie });
-      return { clave, c, distancia, x, y, visible: punto.z < 1 && Math.abs(punto.x) < 1.05 && punto.y > -1.05 };
-    }).sort((a, b) => a.distancia - b.distancia);   // el orden no depende de la selección: elegir una unidad no mueve las etiquetas
-    for (const { clave, c, x, y, visible } of orden) {
-      c.etiqueta.style.display = visible ? "" : "none";
+      cuerpos.set(clave, { x, x0: x - medio, x1: x + medio, y0: (-punto.y * 0.5 + 0.5) * alto, y1: pie });
+    }
+    const orden = tarjetas.map((t) => {
+      const suyos = t.lineas.flatMap((l) => cuerpos.get(l.clave) ?? []);
+      const activa = t.lineas.some((l) => l.clave === seleccion || l.clave === resaltada);
+      const primera = unidades.get(t.lineas[0].clave);
+      return { t, suyos, activa, distancia: primera ? primera.grupo.position.distanceTo(camara.position) : Infinity };
+    }).sort((a, b) => a.distancia - b.distancia);   // el orden no depende de la selección: elegir una unidad no mueve las tarjetas
+    for (const { t, suyos, activa } of orden) {
+      const x = suyos.reduce((a, p) => a + p.x, 0) / Math.max(1, suyos.length);
+      const y = Math.min(...suyos.map((p) => p.y0));
+      const visible = suyos.length > 0 && x > -0.025 * ancho && x < 1.025 * ancho && y < 1.025 * alto;
+      t.caja.style.display = visible ? "" : "none";
       if (!visible) continue;
-      c.etiqueta.style.fontSize = ancho < 560 ? "11px" : "13px";   // en teléfono o a medio ancho caben sin encimarse
-      c.cifra.style.display = ancho < 400 ? "none" : "block";   // en teléfono solo el nombre: la cifra está en la lista, justo debajo
-      const w = c.etiqueta.offsetWidth;
-      const h = c.etiqueta.offsetHeight;
+      t.caja.style.fontSize = ancho < 560 ? "11px" : "13px";   // en teléfono o a medio ancho caben sin encimarse
+      for (const l of t.lineas) {
+        l.cifra.style.display = ancho < 400 ? "none" : l.enLinea ? "" : "block";   // en teléfono solo el nombre: la cifra está en la lista, justo debajo
+        l.linea.style.background = l.enLinea && t.lineas.length > 1 && (l.clave === seleccion || l.clave === resaltada) ? "rgba(157,186,214,.28)" : "";
+      }
+      const w = t.caja.offsetWidth;
+      const h = t.caja.offsetHeight;
       const dentro = (centroX: number) => Math.min(ancho - w / 2 - 4, Math.max(w / 2 + 4, centroX));
       const subir = (cx: number, obstaculos: Caja[]) => {
         let borde = y - 6;
-        for (let k = 0; k < 24; k++) {
+        for (let k = 0; k < 40; k++) {
           const choque = obstaculos.find((p) => cx - w / 2 < p.x1 + 4 && cx + w / 2 > p.x0 - 4 && borde - h < p.y1 + 3 && borde > p.y0 - 3);
           if (!choque) break;
           borde = choque.y0 - 4;
         }
         return borde;
       };
-      // Centrada o corrida a un lado (la guía siempre cae dentro de la etiqueta): gana la que menos sube; con diferencias chicas, la centrada.
-      const lado = w / 2 - 8;
-      const mejor = (obstaculos: Caja[]) => [0, lado, -lado].map((corre) => { const cx = dentro(x + corre); return { cx, abajo: subir(cx, obstaculos), nota: corre === 0 ? 8 : 0 }; })
+      // Centrada o corrida a un lado (la guía siempre cae dentro de la tarjeta): gana la que menos sube; con diferencias chicas, la centrada.
+      const lateral = w / 2 - 8;
+      const mejor = (obstaculos: Caja[]) => [0, lateral, -lateral].map((corre) => { const cx = dentro(x + corre); return { cx, abajo: subir(cx, obstaculos), nota: corre === 0 ? 8 : 0 }; })
         .reduce((a, b) => (b.abajo + b.nota > a.abajo + a.nota ? b : a));
-      let sitio = mejor([...puestas, ...cuerpos.filter((p) => p.clave !== clave)]);
-      if (sitio.abajo < h + 4) sitio = mejor(puestas);   // sin espacio arriba: mejor tapar una columna que otra etiqueta
+      let sitio = mejor([...puestas, ...[...cuerpos.values()].filter((p) => !suyos.includes(p))]);
+      if (sitio.abajo < h + 4) sitio = mejor(puestas);   // sin espacio arriba: mejor tapar una columna que otra tarjeta
+      const cabe = sitio.abajo >= h + 4;
+      if (!cabe && !activa) { t.caja.style.display = "none"; continue; }
       const cx = sitio.cx;
       const abajo = Math.max(h + 4, sitio.abajo);
-      puestas.push({ x0: cx - w / 2, x1: cx + w / 2, y0: abajo - h, y1: abajo });
-      c.etiqueta.style.transform = `translate(${Math.round(cx - w / 2)}px, ${Math.round(abajo - h)}px)`;
-      const guia = Math.round(y - abajo);
-      c.guia.style.height = `${Math.max(0, guia)}px`;
-      c.guia.style.left = `${Math.round(Math.min(w - 4, Math.max(4, x - (cx - w / 2))))}px`;
-      const activa = clave === seleccion || clave === resaltada;
-      c.etiqueta.style.borderColor = activa ? "#9dbad6" : "#343a42";
-      c.etiqueta.style.zIndex = activa ? "2" : "1";
+      if (cabe) puestas.push({ x0: cx - w / 2, x1: cx + w / 2, y0: abajo - h, y1: abajo });
+      t.caja.style.transform = `translate(${Math.round(cx - w / 2)}px, ${Math.round(abajo - h)}px)`;
+      t.guia.style.height = `${Math.max(0, Math.round(y - abajo))}px`;
+      t.guia.style.left = `${Math.round(Math.min(w - 4, Math.max(4, x - (cx - w / 2))))}px`;
+      t.caja.style.borderColor = activa ? "#9dbad6" : "#343a42";
+      t.caja.style.zIndex = activa ? "2" : "1";
     }
   }
 
@@ -244,9 +311,11 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
   function encuadrar() {
     const dir = new Vector3(...op.desde).normalize();
     const prueba = new Vector3();
+    const { sitios, filas } = ubicar();
+    const [altoUtil, cielo] = filas.length > MUCHAS_TARJETAS ? [1.15, 0.3] : [1.45, 0.12];
     const puntas = marcas.flatMap((m) => {
-      const caja = cajaDe(m.ancla);
-      return caja ? [new Vector3((caja.min.x + caja.max.x) / 2, caja.max.y + SEPARACION + Math.max(...m.columnas.map((c) => Math.max(c.alto, c.altoBase))), (caja.min.z + caja.max.z) / 2)] : [];
+      const sitio = sitios.get(m.clave);
+      return sitio ? [sitio.clone().setY(sitio.y + Math.max(...m.columnas.map((c) => Math.max(c.alto, c.altoBase))))] : [];
     });
     /** Rectángulo que ocupan los edificios y sus columnas en el cuadro (-1 a 1), o `null` si algo queda detrás de la cámara. */
     const ocupa = (d: number) => {
@@ -269,7 +338,7 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
       const derecha = new Vector3().setFromMatrixColumn(camara.matrixWorld, 0);
       const arriba = new Vector3().setFromMatrixColumn(camara.matrixWorld, 1);
       // Arriba queda más aire que abajo: ahí van las etiquetas.
-      centro.addScaledVector(derecha, ((r.x0 + r.x1) / 2) * alto * camara.aspect).addScaledVector(arriba, ((r.y0 + r.y1) / 2 + 0.12) * alto);
+      centro.addScaledVector(derecha, ((r.x0 + r.x1) / 2) * alto * camara.aspect).addScaledVector(arriba, ((r.y0 + r.y1) / 2 + cielo) * alto);
       return true;
     };
     // Parte siempre del mismo centro: encuadrar dos veces da lo mismo y los dos mapas no se persiguen.
@@ -282,7 +351,7 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
       for (let i = 0; i < 24; i++) {
         const d = (menor + mayor) / 2;
         const r = ocupa(d);
-        if (r && r.x1 - r.x0 < 1.84 && r.y1 - r.y0 < 1.45) mayor = d; else menor = d;
+        if (r && r.x1 - r.x0 < 1.84 && r.y1 - r.y0 < altoUtil) mayor = d; else menor = d;
       }
       if (!centrar(mayor)) break;
     }
@@ -372,6 +441,59 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
     for (const m of mallas) caja.expandByObject(m);
     return caja;
   };
+  /** Dónde se apoya cada unidad: en fila si comparten edificio, separadas si sus edificios están muy juntos y siempre por encima de los techos que quedan debajo. */
+  function ubicar(): { sitios: Map<string, Vector3>; filas: { fila: FilaReparto; y: number }[] } {
+    const anclas = new Map<string, Box3>();
+    for (const m of marcas) {
+      const caja = anclas.get(m.ancla) ?? cajaDe(m.ancla);
+      if (caja) anclas.set(m.ancla, caja);      // el modelo no trae ese edificio: la unidad sigue en la tabla
+    }
+    const filas = repartir(marcas.flatMap((m) => {
+      const caja = anclas.get(m.ancla);
+      return caja ? [{ clave: m.clave, ancla: m.ancla, medio: medioDe(m.columnas.length), x: (caja.min.x + caja.max.x) / 2, z: (caja.min.z + caja.max.z) / 2 }] : [];
+    }), lado, FONDO_FILA);
+    const sitios = new Map<string, Vector3>();
+    const conAltura = filas.map((fila) => {
+      const ancla = anclas.get(fila.ancla)!;
+      const propia = new Vector3(fila.x, 0, fila.z);
+      const movida = fila.miembros.length > 1 || Math.hypot(fila.x - (ancla.min.x + ancla.max.x) / 2, fila.z - (ancla.min.z + ancla.max.z) / 2) > 1;
+      let techo = ancla.max.y;
+      if (movida) {
+        for (let t = -fila.medio; t <= fila.medio; t += RADIO) {
+          const [x, z] = [propia.x + lado.x * t, propia.z + lado.z * t];
+          for (const c of cajas) if (x > c.min.x - RADIO && x < c.max.x + RADIO && z > c.min.z - RADIO && z < c.max.z + RADIO) techo = Math.max(techo, c.max.y);
+        }
+      }
+      const y = techo + SEPARACION;
+      for (const m of fila.miembros) sitios.set(m.clave, new Vector3(m.x, y, m.z));
+      return { fila, y };
+    });
+    return { sitios, filas: conAltura };
+  }
+  /** Una bandeja bajo cada fila: dice que esas columnas son del mismo edificio. */
+  function ponerBandejas(filas: { fila: FilaReparto; y: number }[]) {
+    for (const b of bandejas.splice(0)) { escena.remove(b); b.geometry.dispose(); }
+    compartidos.clear();
+    for (const { fila, y } of filas) {
+      if (fila.miembros.length < 2) continue;
+      compartidos.add(fila.ancla);
+      const r = fila.fondo;
+      const recto = Math.max(0, fila.medio - r);
+      const forma = new Shape();
+      forma.moveTo(-recto, -r);
+      forma.lineTo(recto, -r);
+      forma.absarc(recto, 0, r, -Math.PI / 2, Math.PI / 2, false);
+      forma.lineTo(-recto, r);
+      forma.absarc(-recto, 0, r, Math.PI / 2, Math.PI * 1.5, false);
+      const geo = new ExtrudeGeometry(forma, { depth: ALTO_BANDEJA, bevelEnabled: false, curveSegments: 20 }).rotateX(-Math.PI / 2);
+      const bandeja = new Mesh(geo, matBandeja);
+      bandeja.position.set(fila.x, y - ALTO_BANDEJA, fila.z);
+      bandeja.rotation.y = Math.atan2(-lado.z, lado.x);
+      bandeja.receiveShadow = true;
+      escena.add(bandeja);
+      bandejas.push(bandeja);
+    }
+  }
   function crearColumna(clave: string, tono: string): Columna {
     const grupo = new Group();
     const color = new Color(tono);
@@ -405,26 +527,15 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
     u.suelo.scale.setScalar(par ? SUELO_PAR : 1);
     return true;
   }
-  function crearUnidad(m: MarcaEscena, caja: Box3): Unidad {
+  function crearUnidad(m: MarcaEscena): Unidad {
     const grupo = new Group();
-    grupo.position.set((caja.min.x + caja.max.x) / 2, caja.max.y + SEPARACION, (caja.min.z + caja.max.z) / 2);
     const color = new Color(m.tinte);
     const suelo = new Mesh(geoSuelo, new MeshBasicMaterial({ color: 0x9dbad6, transparent: true, opacity: 0.9, side: DoubleSide, depthWrite: false }));
     suelo.visible = false;
     grupo.add(suelo);
     escena.add(grupo);
-    const etiqueta = document.createElement("div");
-    etiqueta.style.cssText = "position:absolute;left:0;top:0;padding:2px 8px;border:1px solid #343a42;border-radius:6px;background:rgba(32,36,42,.92);color:#e6e8eb;font-size:13px;line-height:1.3;white-space:nowrap;text-align:center";
-    const nombre = document.createElement("span");
-    nombre.style.cssText = "display:block;font-weight:600";
-    const cifra = document.createElement("span");
-    cifra.style.cssText = "display:block;font-variant-numeric:tabular-nums;color:#c3c8cf";
-    const guia = document.createElement("div");
-    guia.style.cssText = "position:absolute;top:100%;width:1px;background:rgba(163,169,177,.6)";
-    etiqueta.append(nombre, cifra, guia);
-    capa.append(etiqueta);
     const muros = new MeshLambertMaterial({ color });
-    return { grupo, columnas: [], suelo, muros, etiqueta, nombre, cifra, guia, tinte: color.clone(), deTinte: color.clone(), aTinte: color.clone() };
+    return { grupo, columnas: [], suelo, muros, tinte: color.clone(), deTinte: color.clone(), aTinte: color.clone() };
   }
   function pintar(clave: string, c: Unidad, edificiosUnidad: readonly string[]) {
     for (const osm of edificiosUnidad) {
@@ -444,26 +555,28 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
     c.columnas.forEach(retirarColumna);
     c.suelo.material.dispose();
     c.muros.dispose();
-    c.etiqueta.remove();
     unidades.delete(clave);
   }
   function sincronizar() {
     if (!cargado || !vivo) return;
     const vigentes = new Set(marcas.map((m) => m.clave));
     for (const [clave, c] of [...unidades]) if (!vigentes.has(clave)) retirar(clave, c);
+    const { sitios, filas } = ubicar();
+    for (const osm of compartidos) if (!duenio.has(osm)) edificios.get(osm)?.forEach((x) => { x.material = matGris; });
+    ponerBandejas(filas);
+    armarTarjetas(filas.map((f) => f.fila));
+    if (encuadrada && filas.length !== encuadradas) { encuadradas = filas.length; encuadrar(); }
     let cambia = false;
     for (const m of marcas) {
       let u = unidades.get(m.clave);
       if (!u) {
-        const caja = cajaDe(m.ancla);
-        if (!caja) continue;                    // el modelo no trae ese edificio: la unidad sigue en la tabla
-        u = crearUnidad(m, caja);
+        if (!sitios.has(m.clave)) continue;
+        u = crearUnidad(m);
         unidades.set(m.clave, u);
         pintar(m.clave, u, m.edificios);
       }
+      u.grupo.position.copy(sitios.get(m.clave)!);
       if (ajustarColumnas(u, m)) cambia = true;
-      u.nombre.textContent = m.nombre;
-      u.cifra.textContent = m.texto;
       u.suelo.visible = m.clave === seleccion;
       const tinte = new Color(m.tinte);
       if (!u.aTinte.equals(tinte)) { u.aTinte = tinte; cambia = true; }
@@ -477,6 +590,7 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
         cambia = true;
       });
     }
+    for (const osm of compartidos) if (!duenio.has(osm)) edificios.get(osm)?.forEach((x) => { x.material = matCompartido; });
     if (cambia) {
       // Todas parten de donde están ahora: un cambio a mitad de una animación no produce saltos.
       for (const u of unidades.values()) {
@@ -528,6 +642,7 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
     for (const mallas of edificios.values()) {
       const caja = new Box3();
       for (const m of mallas) caja.expandByObject(m);
+      cajas.push(caja);
       contorno.push(caja.min.clone(), caja.max.clone(), new Vector3(caja.min.x, caja.min.y, caja.max.z), new Vector3(caja.max.x, caja.min.y, caja.min.z));
     }
     medidas.max.y += 60;                        // aire para las columnas
@@ -577,8 +692,9 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
       lienzo.removeEventListener("webglcontextlost", alPerder);
       controles.dispose();
       for (const [clave, c] of [...unidades]) retirar(clave, c);
+      for (const b of bandejas) b.geometry.dispose();
       if (modelo) liberar(modelo);
-      for (const x of [matGris, matDetalle, matDetalleUnidad, geoColumna, geoHueco, geoAnillo, geoSuelo]) x.dispose();
+      for (const x of [matGris, matDetalle, matDetalleUnidad, matCompartido, matBandeja, geoColumna, geoHueco, geoAnillo, geoSuelo]) x.dispose();
       sol.shadow.map?.dispose();
       renderer.dispose();
       renderer.forceContextLoss();              // el navegador limita los contextos abiertos; al cambiar de sede se crea otro

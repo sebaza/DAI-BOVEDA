@@ -18,29 +18,64 @@ export interface UbicacionUnidad { corto: string; ancla: string; edificios: read
  * Los institutos de Ciencias Religiosas no tienen columna: casi no tienen estudiantes de pregrado y solo aparecen en la tabla.
  */
 export const UBICACIONES: Readonly<Record<string, UbicacionUnidad>> = {
-  "Antofagasta|Escuela de Arquitectura": { corto: "Arquitectura", ancla: "way/112710554", edificios: ["way/112710554", "way/112710526", "way/310306631"] },
-  "Antofagasta|Facultad de Ciencias": { corto: "Ciencias", ancla: "way/112710523", edificios: ["way/112710523", "way/112710556", "way/180067160"], referencial: true },
-  "Antofagasta|Facultad de Ciencias Jurídicas": { corto: "Derecho", ancla: "way/183042359", edificios: ["way/183042359"] },
-  "Antofagasta|Facultad de Ciencias de Ingeniería y Construcción": { corto: "Ing. y Construcción", ancla: "way/309970695", edificios: ["way/309970695", "way/112710574"] },
-  "Antofagasta|Facultad de Economía y Administración": { corto: "Economía", ancla: "way/183042360", edificios: ["way/183042360", "way/183042363"] },
-  "Antofagasta|Facultad de Educación": { corto: "Educación", ancla: "way/1337564107", edificios: ["way/1337564107"] },
-  "Antofagasta|Facultad de Humanidades": { corto: "Humanidades", ancla: "way/183042364", edificios: ["way/183042364", "way/183042355", "way/183042361"] },
+  "Antofagasta|Escuela de Arquitectura": { corto: "Esc. Arquitectura", ancla: "way/112710554", edificios: ["way/112710554", "way/112710526", "way/310306631"] },
+  "Antofagasta|Facultad de Ciencias": { corto: "Fac. Ciencias", ancla: "way/112710523", edificios: ["way/112710523", "way/112710556", "way/180067160"], referencial: true },
+  "Antofagasta|Facultad de Ciencias Jurídicas": { corto: "Fac. Cs. Jurídicas", ancla: "way/183042359", edificios: ["way/183042359"] },
+  "Antofagasta|Facultad de Ciencias de Ingeniería y Construcción": { corto: "Fac. Ing. y Construcción", ancla: "way/309970695", edificios: ["way/309970695", "way/112710574"] },
+  "Antofagasta|Facultad de Economía y Administración": { corto: "Fac. Economía", ancla: "way/183042360", edificios: ["way/183042360", "way/183042363"] },
+  "Antofagasta|Facultad de Educación": { corto: "Fac. Educación", ancla: "way/1337564107", edificios: ["way/1337564107"] },
+  "Antofagasta|Facultad de Humanidades": { corto: "Fac. Humanidades", ancla: "way/183042364", edificios: ["way/183042364", "way/183042355", "way/183042361"] },
   "Antofagasta|Facultad de Ingeniería y Ciencias Geológicas": {
-    corto: "Ing. y Cs. Geológicas", ancla: "way/112710550",
+    corto: "Fac. Ing. y Cs. Geológicas", ancla: "way/112710550",
     edificios: ["way/112710550", "way/212785487", "way/310306622", "way/496531983", "way/1340326653", "way/1340326656"],
   },
-  "Coquimbo|Escuela de Ciencias Empresariales": { corto: "Cs. Empresariales", ancla: "way/371485424", edificios: ["way/371485424"] },
-  "Coquimbo|Escuela de Educación Coquimbo": { corto: "Educación", ancla: "way/371485432", edificios: [], referencial: true },
-  "Coquimbo|Escuela de Ingeniería": { corto: "Ingeniería", ancla: "relation/9565610", edificios: ["relation/9565610"] },
-  "Coquimbo|Facultad de Ciencias Jurídicas": { corto: "Derecho", ancla: "way/372503370", edificios: ["way/372503370"] },
-  "Coquimbo|Facultad de Ciencias del Mar": { corto: "Cs. del Mar", ancla: "way/371258224", edificios: ["way/371258224"] },
-  "Coquimbo|Facultad de Medicina": { corto: "Medicina", ancla: "relation/9556879", edificios: ["relation/9556879"] },
+  "Coquimbo|Escuela de Ciencias Empresariales": { corto: "Esc. Cs. Empresariales", ancla: "way/371485424", edificios: ["way/371485424"] },
+  "Coquimbo|Escuela de Educación Coquimbo": { corto: "Esc. Educación", ancla: "way/371485432", edificios: [], referencial: true },
+  "Coquimbo|Escuela de Ingeniería": { corto: "Esc. Ingeniería", ancla: "relation/9565610", edificios: ["relation/9565610"] },
+  "Coquimbo|Facultad de Ciencias Jurídicas": { corto: "Fac. Cs. Jurídicas", ancla: "way/372503370", edificios: ["way/372503370"] },
+  "Coquimbo|Facultad de Ciencias del Mar": { corto: "Fac. Cs. del Mar", ancla: "way/371258224", edificios: ["way/371258224"] },
+  "Coquimbo|Facultad de Medicina": { corto: "Fac. Medicina", ancla: "relation/9556879", edificios: ["relation/9556879"] },
+};
+
+const FICG = "way/112710550";
+const FIC = "way/309970695";
+const MATEMATICAS = "way/112710523";
+const EDUCACION = "way/1337564107";
+const MAR = "way/371258224";
+/**
+ * Lo mismo para las escuelas y departamentos que dependen de una facultad (D146). Varias pueden compartir ancla: la escena las pone una al lado de la otra.
+ * `referencial`: el modelo no trae un edificio con su nombre y la columna va en el de su facultad.
+ */
+export const UBICACIONES_UNIDADES: Readonly<Record<string, UbicacionUnidad>> = {
+  "Antofagasta|Departamento de Matemáticas": { corto: "Depto. Matemáticas", ancla: MATEMATICAS, edificios: [MATEMATICAS, "way/112710556"] },
+  "Antofagasta|Departamento de Química": { corto: "Depto. Química", ancla: MATEMATICAS, edificios: [], referencial: true },
+  "Antofagasta|Departamento de Ciencias Farmacéuticas": { corto: "Depto. Cs. Farmacéuticas", ancla: MATEMATICAS, edificios: [], referencial: true },
+  "Antofagasta|Departamento de Física": { corto: "Depto. Física", ancla: "way/180067160", edificios: ["way/180067160"] },
+  "Antofagasta|Escuela de Derecho": { corto: "Esc. Derecho", ancla: "way/183042359", edificios: ["way/183042359"] },
+  "Antofagasta|Departamento de Ingeniería Civil": { corto: "Depto. Ing. Civil", ancla: "way/112710574", edificios: ["way/112710574"] },
+  "Antofagasta|Departamento de Gestión de la Construcción": { corto: "Depto. Gestión Construcción", ancla: FIC, edificios: [FIC], referencial: true },
+  "Antofagasta|Departamento de Administración": { corto: "Depto. Administración", ancla: "way/183042360", edificios: ["way/183042360"], referencial: true },
+  "Antofagasta|Departamento de Auditoría, Contabilidad y Control de Gestión": { corto: "Depto. Auditoría", ancla: "way/183042363", edificios: ["way/183042363"], referencial: true },
+  "Antofagasta|Escuela de Educación": { corto: "Esc. Educación", ancla: EDUCACION, edificios: [EDUCACION] },
+  "Antofagasta|Escuela de Lenguas y Literatura": { corto: "Esc. Lenguas", ancla: EDUCACION, edificios: [], referencial: true },
+  "Antofagasta|Escuela de Periodismo": { corto: "Esc. Periodismo", ancla: "way/183042361", edificios: ["way/183042361"] },
+  "Antofagasta|Escuela de Psicología": { corto: "Esc. Psicología", ancla: "way/183042364", edificios: ["way/183042364"] },
+  "Antofagasta|Departamento de Ingeniería de Sistemas y Computación": { corto: "Depto. Sistemas y Comp.", ancla: "way/212785487", edificios: ["way/212785487", "way/310306622"] },
+  "Antofagasta|Departamento de Ingeniería Metalúrgica y Minas": { corto: "Depto. Metalurgia y Minas", ancla: "way/496531983", edificios: ["way/496531983", "way/1340326656"] },
+  "Antofagasta|Departamento de Ciencias Geológicas": { corto: "Depto. Cs. Geológicas", ancla: "way/1340326653", edificios: ["way/1340326653"] },
+  "Antofagasta|Departamento de Ingeniería Industrial": { corto: "Depto. Ing. Industrial", ancla: FICG, edificios: [], referencial: true },
+  "Antofagasta|Departamento de Ingeniería Química y de Medio Ambiente": { corto: "Depto. Ing. Química", ancla: FICG, edificios: [], referencial: true },
+  "Antofagasta|Facultad de Ingeniería y Ciencias Geológicas · Plan Común": { corto: "Plan Común Ing.", ancla: FICG, edificios: [FICG] },
+  "Coquimbo|Escuela de Derecho": { corto: "Esc. Derecho", ancla: "way/372503370", edificios: ["way/372503370"] },
+  "Coquimbo|Departamento de Biología Marina": { corto: "Depto. Biología Marina", ancla: MAR, edificios: [], referencial: true },
+  "Coquimbo|Departamento de Acuicultura": { corto: "Depto. Acuicultura", ancla: MAR, edificios: [], referencial: true },
+  "Coquimbo|Escuela de Prevención de Riesgos y Medio Ambiente": { corto: "Esc. Prevención de Riesgos", ancla: MAR, edificios: [], referencial: true },
 };
 
 type Identidad = Pick<UnidadCampus, "sede" | "facultad">;
 /** La misma facultad existe en las dos sedes (Ciencias Jurídicas): la unidad es siempre el par. */
 export const claveUnidad = (u: Identidad): string => `${u.sede}|${u.facultad}`;
-export const ubicacionDe = (u: Identidad): UbicacionUnidad | null => UBICACIONES[claveUnidad(u)] ?? null;
+export const ubicacionDe = (u: Identidad): UbicacionUnidad | null => UBICACIONES[claveUnidad(u)] ?? UBICACIONES_UNIDADES[claveUnidad(u)] ?? null;
 export const nombreCorto = (u: Identidad): string => ubicacionDe(u)?.corto ?? u.facultad;
 
 // ---- Valores ----

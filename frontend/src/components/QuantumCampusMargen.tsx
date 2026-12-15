@@ -108,7 +108,7 @@ export function TablaMargen({ filas, aparte, etiqueta }: { filas: readonly FilaC
         <tbody>
           {ordenarPorMargen(filas).map(({ clave, unidad, ubicada, margen: m }) => (
             <tr key={clave} className={FILA}>
-              <th scope="row" className={`${TD} text-left font-medium`}>{unidad.facultad}{ubicada ? null : <span className="font-normal text-[var(--portal-muted)]"> ({TX.tabla.sinUbicacion})</span>}</th>
+              <th scope="row" className={`${TD} text-left font-medium`}>{unidad.facultad}{unidad.depende ? <span className="block text-xs font-normal text-[var(--portal-muted)]">{unidad.depende}</span> : null}{ubicada ? null : <span className="font-normal text-[var(--portal-muted)]"> ({TX.tabla.sinUbicacion})</span>}</th>
               <td className={TD}>{nombreSede(unidad.sede)}</td>
               {(m ? celdas(m) : Array<string>(grupos.length * 2).fill("—")).map((t, k) => <td key={k} className={NUM}>{t}</td>)}
             </tr>
