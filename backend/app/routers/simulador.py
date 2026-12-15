@@ -6,7 +6,7 @@ escritura). Como solo sirve cifras agregadas en tramos de 5 personas, NO exige l
   GET  /vacantes     parte 1: qué cambia si una carrera abre o cierra vacantes de admisión (tramos de 5, por año, con su rango)
 
 DAI Quantum (proyección de matrícula por escenarios, prefijo /simulador/quantum): ``base``, ``ejecutar``, ``barrido``, ``escenarios`` (listar, crear, leer, editar,
-duplicar, archivar, ejecutar, exportar), ``validacion`` y ``asistente`` (D144: ``GET`` dice si hay clave configurada; ``POST`` convierte un texto en
+duplicar, archivar, ejecutar, exportar), ``validacion`` y ``asistente`` (D144: ``GET`` dice si hay clave configurada, ``GET /asistente/contexto`` entrega el documento que se publica para Pages; ``POST`` convierte un texto en
 sugerencias de variables ya validadas, sin guardar nada y sin auditoría). Mismo acceso; solo agregados. Cada ejecución se audita y, si la auditoría falla, no se entrega.
 
 Los datos salen del mart ``simulador_vacantes`` que construye Redes (``python -m evaluation.simulador_vacantes``); el backend no corre modelos.
@@ -206,6 +206,13 @@ def quantum_paquete(request: Request, conn: Connection = Depends(get_neural_conn
 def quantum_asistente_disponible():
     """``{"disponible": bool}``: hay una clave del servicio de IA configurada (nunca se muestra). Sin clave el cuadro de texto no aparece."""
     return {"disponible": servicio.asistente_disponible()}
+
+
+@router.get(f"{Q}/asistente/contexto")
+def quantum_asistente_contexto(conn: Connection = Depends(get_neural_conn)):
+    """Documento del asistente de texto para GitHub Pages (D144): instrucciones, esquema y encabezado de la versión de datos vigente, siempre sin las
+    variables de costo. No necesita la clave de IA ni deja auditoría. Se publica junto con el paquete (misma ``version_datos``)."""
+    return servicio.contexto_asistente(conn)
 
 
 @router.post(f"{Q}/asistente", response_model=sugerencias.Propuesta)

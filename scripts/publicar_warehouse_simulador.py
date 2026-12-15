@@ -2,13 +2,15 @@
 
 WHAT IT DOES
 ------------
-Calls `GET /simulador/vacantes` and `GET /simulador/quantum/paquete` of the Boveda app in process (TestClient, no server), against the
+Calls `GET /simulador/vacantes`, `GET /simulador/quantum/paquete` and `GET /simulador/quantum/asistente/contexto` of the Boveda app in process (TestClient, no server), against the
 local database that holds the marts (`--origen`, READ ONLY; it is the same database DAI Neural reads), and stores each JSON body byte for
 byte in `<esquema>.simulador_respuesta` with `(ruta, consulta) = (<route>, '')`. One row in `simulador_publicacion` records when, how many
 and how big. Only aggregate responses leave the machine: the identity-key gate (`revisar_identidad`, shared with the Neural publisher)
 aborts the whole publication, naming only the offending JSON paths, if a body carries an identity key. DAI Quantum is published only as
 the JSON package of its engine inputs (`/simulador/quantum/paquete`, D137): the browser runs the same Python engine on it (Pyodide). Its
-scenarios, audit and server-side execution are not published.
+scenarios, audit and server-side execution are not published. The text assistant (D144) adds one document, `/simulador/quantum/asistente/contexto`
+(instructions, answer schema and message header, always without the cost levers; no AI key is involved here): `wh-api` serves it and holds the
+key. It is published in the same transaction as the package and both MUST carry the same `version_datos`: if they differ, nothing is published.
 
 The access gate is overridden with a fixed user without personal data (`exportador@local`).
 
@@ -54,8 +56,10 @@ from publicar_warehouse_neural import (  # noqa: E402
 VAR_ORIGEN = "SIMULADOR_DATABASE_URL"
 VAR_ORIGEN_ALTERNA = "NEURAL_DATABASE_URL"   # the simulator reads the Neural database
 VAR_DESTINO = "SIMULADOR_WH_DATABASE_URL"
-VERSION_EXPORTADOR = "2026-12-10"
-RUTAS = ("/simulador/vacantes", "/simulador/quantum/paquete")
+VERSION_EXPORTADOR = "2026-12-15"
+RUTA_PAQUETE = "/simulador/quantum/paquete"
+RUTA_ASISTENTE = "/simulador/quantum/asistente/contexto"
+RUTAS = ("/simulador/vacantes", RUTA_PAQUETE, RUTA_ASISTENTE)
 DDL = BACKEND / "sql" / "011_simulador_publicacion_warehouse.sql"
 TABLAS = ("simulador_respuesta", "simulador_publicacion")
 
@@ -147,6 +151,15 @@ def publicar(destino_url: str | None, esquema: str, respuestas: list[tuple[str, 
             salida(f"Identity keys found in {ruta}{'?' + consulta if consulta else ''}: " + ", ".join(ofensores[:10])
                    + ". Nothing was published.")
             return 1
+    versiones: dict[str, object] = {}
+    for ruta, _, cuerpo in respuestas:
+        if ruta in (RUTA_PAQUETE, RUTA_ASISTENTE):
+            doc = json.loads(cuerpo)
+            versiones[ruta] = doc.get("version_datos") if isinstance(doc, dict) else None
+    if len(versiones) == 2 and (not isinstance(versiones[RUTA_PAQUETE], str) or versiones[RUTA_PAQUETE] != versiones[RUTA_ASISTENTE]):
+        salida(f"{RUTA_PAQUETE} and {RUTA_ASISTENTE} do not carry the same version_datos "
+               f"({versiones[RUTA_PAQUETE]!r} vs {versiones[RUTA_ASISTENTE]!r}): the data changed while collecting. Nothing was published; run it again.")
+        return 1
     vistas: set[tuple[str, str]] = set()
     repetidas: list[str] = []
     for ruta, consulta, _ in respuestas:
