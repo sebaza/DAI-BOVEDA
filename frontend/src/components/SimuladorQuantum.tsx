@@ -97,6 +97,8 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
   // Un solo selector para las dos radiografías: «Porcentaje» (de los ingresos base y del arancel facturado base) o «Ingresos reales» (los ingresos del año de referencia a su tamaño proyectado).
   const [modoCohorte, setModoCohorte] = useState<ModoCohorte>(MODO_COHORTE_INICIAL);
   const [anioLinea, setAnioLinea] = useState<number | null>(null);
+  // «Ver investigación aparte» (D142): solo cambia cómo se muestra el margen; no es parte del escenario ni se envía al motor.
+  const [aparte, setAparte] = useState(false);
   // Por debajo de 1024 px el riel de palancas es un panel plegable sobre los resultados; desde 1024 px siempre está a la vista.
   const [rielAbierto, setRielAbierto] = useState(false);
   // Confirmación breve de la última acción sobre un ajuste (región en vivo educada, se apaga sola) y el ajuste al que llevar el foco desde una ficha.
@@ -374,7 +376,7 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
             <QuantumPalancas
               descriptores={inicial.palancas} estados={estados} onCambio={cambiarPalanca} onQuitar={quitarPalanca} anios={anios} pasosVacantes={pasos} errores={errores}
               catalogo={inicial.catalogo} vista={alcanceVista} descriptoresDestino={descriptoresDestino}
-              saturadas={avisos?.saturadas ?? []} deshabilitado={!editable} descriptoresAlcance={baseVigente?.palancas ?? null} grupal={esGrupal(alcanceVista)}
+              saturadas={avisos?.saturadas ?? []} deshabilitado={!editable} descriptoresAlcance={baseVigente?.palancas ?? null} grupal={esGrupal(alcanceVista)} costosDisponible={!!inicial.costos_disponible}
               nombreAlcance={etiquetaAlcance(alcanceVista, inicial.catalogo)}
             />
           </div>
@@ -392,11 +394,11 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
           ) : falloBaseActual ? <ErrorCarga mensaje={falloBaseActual.mensaje} status={falloBaseActual.status} onReintentar={() => setReintentoBase((n) => n + 1)} />
           : resultado && baseVigente ? (
             <div className="min-w-0 space-y-4">
-              <QuantumResumen r={resultado} cargando={cargando} titulados={todosLosAjustes(estados).some((e) => e.tipo === "titulacion" && estaActiva(e))} />
+              <QuantumResumen r={resultado} cargando={cargando} titulados={todosLosAjustes(estados).some((e) => e.tipo === "titulacion" && estaActiva(e))} aparte={aparte} onAparte={setAparte} />
               {campusVisto ? (
                 <div hidden={!enCampus}>
                   {resultado.campus && anio !== null
-                    ? <QuantumCampus campus={resultado.campus} anios={resultado.anios} anio={anio} onAnio={setAnioLinea} cargando={cargando} anioPesos={resultado.finanzas?.anio_base ?? null} alcanceParcial={alcanceVista.tipo !== "ucn"} avisarSinCostos={!USA_MOTOR_NAVEGADOR} />
+                    ? <QuantumCampus campus={resultado.campus} anios={resultado.anios} anio={anio} onAnio={setAnioLinea} cargando={cargando} anioPesos={resultado.finanzas?.anio_base ?? null} alcanceParcial={alcanceVista.tipo !== "ucn"} avisarSinCostos={!USA_MOTOR_NAVEGADOR} pideAparte={aparte} />
                     : <Aviso tono="tierra">{TX.campus.sinDatos}</Aviso>}
                 </div>
               ) : null}
@@ -415,7 +417,7 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
                   <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} /></div>
                   {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
                 </section>
-                {hayDetalle ? <QuantumDetalle r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} /> : null}
+                {hayDetalle ? <QuantumDetalle r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} aparte={aparte} /> : null}
               </div>
             </div>
           ) : <Esqueleto filas={8} alto="h-10" />}

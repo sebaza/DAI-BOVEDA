@@ -21,13 +21,21 @@ no ``investigacion``, the whole document has none (``None``).
 
 ``alinear`` returns ``None`` when no program has data at all. Amounts are annual pesos of the cost year, with no inflation adjustment. Costs are
 internal: they never travel in the published package by default.
+
+D142, stage 2: the two cost levers (``planta_academica``, ``honorarios_hora``) are percentages by year and program (``AjustesCostos``, ``(A, P)``, row 0
+the cut year, always 0). ``planta_pct`` scales ``planta`` AND ``investigacion`` (research is a part of planta), ``honorarios_pct`` scales the fee, and
+``otros`` never moves. The functions of this module take ``(A, P)`` arrays or ``(R + 1, A, P)`` ones (one row per realization, row 0 the expectation):
+with the latter, ``matricula_base`` is the base run of the SAME realization.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 import numpy as np
+
+from .finanzas import _CAMPO_COSTO, acumular
+from .palancas import Escenario
 
 _COMPONENTES = ("planta", "otros", "honorarios")
 _TASAS = (*_COMPONENTES, "investigacion")
@@ -53,6 +61,26 @@ class Costos:
     # Research inside ``planta`` (own amount, borrowed rate per base student); both ``None`` when the document does not say.
     investigacion: np.ndarray | None = None
     investigacion_por_est: np.ndarray | None = None
+    # Direct cost the document keeps outside the programs, by bucket (``comunes``, ``sin_repartir``, ``fuera_del_modelo``): planta + honorarios + otros of
+    # each, never adding ``investigacion`` (already inside planta). Empty when the document has no buckets.
+    no_asignado: Dict[str, float] = field(default_factory=dict)
+    # Year the amounts are in (``meta.anio_costos``); ``None`` in documents that do not say (then ``anio_base`` is the year to show).
+    anio_costos: int | None = None
+
+
+@dataclass
+class AjustesCostos:
+    """The two cost levers by projected year and program, both ``(A, P)``: ``planta_pct`` (% of planta and of its research) and ``honorarios_pct`` (%
+    of the fee). Row 0 is the cut year, which no lever touches."""
+
+    planta_pct: np.ndarray
+    honorarios_pct: np.ndarray
+
+
+def resolver_costos(esc: Escenario, datos) -> AjustesCostos:
+    """The cost levers of ``esc`` as adjustments, with the same scope, timing and summing rules (and range error) as the revenue levers
+    (``finanzas.acumular``); the other levers are ignored. ``esc`` is assumed validated."""
+    return AjustesCostos(**acumular(esc, datos, _CAMPO_COSTO))
 
 
 def _tasas(entradas: Sequence[Mapping[str, Any]]) -> np.ndarray | None:
@@ -61,6 +89,11 @@ def _tasas(entradas: Sequence[Mapping[str, Any]]) -> np.ndarray | None:
     if alumnos <= 0:
         return None
     return np.array([sum(float(e.get(c) or 0.0) for e in entradas) / alumnos for c in _TASAS])
+
+
+def _no_asignado(meta: Mapping[str, Any]) -> Dict[str, float]:
+    """Direct cost of each bucket of the document (planta + honorarios + otros; ``investigacion`` is already inside planta); ``{}`` without buckets."""
+    return {str(b): float(sum(float((v or {}).get(c) or 0.0) for c in _COMPONENTES)) for b, v in (meta.get("buckets") or {}).items()}
 
 
 def alinear(docs: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], datos) -> Costos | None:
@@ -101,30 +134,40 @@ def alinear(docs: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], datos) -
             t_planta[i], t_otros[i], t_inv[i] = tasas[0], tasas[1], tasas[3]
     return Costos(version=str(meta["version_datos"]), anio_base=int(meta["anio_base"]), programas=tuple(datos.programas), planta=planta, otros=otros,
                   planta_por_est=t_planta, otros_por_est=t_otros, honorarios_por_est=t_hon, sin_datos=tuple(sin_datos),
-                  investigacion=inv if con_inv else None, investigacion_por_est=t_inv if con_inv else None)
+                  investigacion=inv if con_inv else None, investigacion_por_est=t_inv if con_inv else None, no_asignado=_no_asignado(meta),
+                  anio_costos=None if meta.get("anio_costos") is None else int(meta["anio_costos"]))
 
 
-def componentes(costos: Costos, matricula: np.ndarray, matricula_base: np.ndarray | None = None) -> Dict[str, np.ndarray]:
-    """``planta``, ``otros`` and ``honorarios`` by year and program, all ``(A, P)``: ``matricula`` is the enrolment of the run being costed,
-    ``matricula_base`` that of the base run (default: the same). The fee is the only part that follows ``matricula``."""
+def _factor(pct: np.ndarray | None) -> np.ndarray | float:
+    return 1.0 if pct is None else 1.0 + np.asarray(pct, dtype=float) / 100.0
+
+
+def componentes(costos: Costos, matricula: np.ndarray, matricula_base: np.ndarray | None = None, planta_pct: np.ndarray | None = None,
+                honorarios_pct: np.ndarray | None = None) -> Dict[str, np.ndarray]:
+    """``planta``, ``otros`` and ``honorarios`` by year and program, all ``(A, P)`` (or ``(R + 1, A, P)`` when the enrolments are): ``matricula`` is
+    the enrolment of the run being costed, ``matricula_base`` that of the base run (default: the same; with realizations, that of the SAME one). The
+    fee is the only part that follows ``matricula``. ``planta_pct`` / ``honorarios_pct`` (``(A, P)``, default ``None``: no lever) scale the whole
+    planta (own and borrowed) and the fee; ``otros`` never moves."""
     m = np.asarray(matricula, dtype=float)
     b = m if matricula_base is None else np.asarray(matricula_base, dtype=float)
-    return {"planta": costos.planta[None, :] + costos.planta_por_est[None, :] * b,
+    return {"planta": (costos.planta[None, :] + costos.planta_por_est[None, :] * b) * _factor(planta_pct),
             "otros": costos.otros[None, :] + costos.otros_por_est[None, :] * b,
-            "honorarios": costos.honorarios_por_est[None, :] * m}
+            "honorarios": costos.honorarios_por_est[None, :] * m * _factor(honorarios_pct)}
 
 
-def costo(costos: Costos, matricula: np.ndarray, matricula_base: np.ndarray | None = None) -> np.ndarray:
-    """Total cost by year and program ``(A, P)`` (annual pesos): the sum of ``componentes``."""
-    c = componentes(costos, matricula, matricula_base)
+def costo(costos: Costos, matricula: np.ndarray, matricula_base: np.ndarray | None = None, planta_pct: np.ndarray | None = None,
+          honorarios_pct: np.ndarray | None = None) -> np.ndarray:
+    """Total cost by year and program (annual pesos): the sum of ``componentes`` (same shapes and arguments)."""
+    c = componentes(costos, matricula, matricula_base, planta_pct, honorarios_pct)
     return c["planta"] + c["otros"] + c["honorarios"]
 
 
-def investigacion(costos: Costos, matricula_base: np.ndarray) -> np.ndarray | None:
-    """Research inside ``planta`` by year and program ``(A, P)``, the same in every run; ``None`` when the document does not say."""
+def investigacion(costos: Costos, matricula_base: np.ndarray, planta_pct: np.ndarray | None = None) -> np.ndarray | None:
+    """Research inside ``planta`` by year and program, the same in every run unless ``planta_pct`` (a part of planta, it moves with it); ``None``
+    when the document does not say."""
     if costos.investigacion is None or costos.investigacion_por_est is None:
         return None
-    return costos.investigacion[None, :] + costos.investigacion_por_est[None, :] * np.asarray(matricula_base, dtype=float)
+    return (costos.investigacion[None, :] + costos.investigacion_por_est[None, :] * np.asarray(matricula_base, dtype=float)) * _factor(planta_pct)
 
 
 def sin_datos_con_matricula(costos: Costos, *matriculas: np.ndarray) -> List[str]:

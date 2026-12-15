@@ -205,7 +205,7 @@ def test_without_costs_the_result_equals_todays_except_the_new_fields():
 
     def limpio(x):
         if isinstance(x, dict):
-            return {k: limpio(v) for k, v in x.items() if k not in ("costo_base", "costo_escenario", "costos")}
+            return {k: limpio(v) for k, v in x.items() if k not in ("costo_base", "costo_escenario", "costos", "margen")}
         return [limpio(v) for v in x] if isinstance(x, list) else x
 
     assert limpio(con.model_dump()) == limpio(sin.model_dump())
@@ -337,3 +337,39 @@ def test_round_trip_with_explicit_costs_and_without():
     sin = dataclasses.replace(ins, costos=None)
     assert serializacion.insumos_a_json(sin, con_costos=True) == serializacion.insumos_a_json(sin)
     assert serializacion.insumos_de_json(json.loads(json.dumps(serializacion.insumos_a_json(sin)))).costos is None
+
+
+# ---- D142 cost levers in the campus block
+def suma_campus(r, campo, anio):
+    return sum(getattr(u, campo)[anio] for u in r.campus.unidades)
+
+
+def test_campus_and_finance_give_the_same_cost_margin_and_research_with_every_cost_lever():
+    ins = insumos_con_costos(costos=modulo_costos.alinear(docs_con_investigacion(), META, hacer_paquete().motor))
+    pal = [palanca("matricula_nueva", 10.0, "porcentaje"), palanca("planta_academica", 10.0, "porcentaje"), palanca("honorarios_hora", -20.0, "porcentaje")]
+    r = nucleo.ejecutar(ins, esc(pal))
+    m = r.finanzas.margen
+    for i in range(len(r.anios)):
+        for corrida in ("base", "escenario"):
+            costo = suma_campus(r, f"costo_{corrida}", i)
+            assert costo == pytest.approx(getattr(m, f"costo_{corrida}")[i].esperado)
+            assert suma_campus(r, f"ingreso_{corrida}", i) - costo == pytest.approx(getattr(m, f"margen_{corrida}")[i].esperado)
+            assert suma_campus(r, f"investigacion_{corrida}", i) == pytest.approx(getattr(m, f"investigacion_{corrida}")[i])
+
+
+def test_cost_levers_move_only_the_scenario_and_research_follows_planta():
+    ins = insumos_con_costos(costos=modulo_costos.alinear(docs_con_investigacion(), META, hacer_paquete().motor))
+    sin, con = nucleo.ejecutar(ins, esc()), nucleo.ejecutar(ins, esc([palanca("planta_academica", 10.0, "porcentaje")]))
+    for campo in ("costo_base", "investigacion_base", "matricula_escenario", "ingreso_escenario"):
+        assert [getattr(u, campo) for u in con.campus.unidades] == [getattr(u, campo) for u in sin.campus.unidades]
+    for u in con.campus.unidades:
+        assert u.investigacion_escenario[-1] == pytest.approx(1.1 * u.investigacion_base[-1])
+        assert u.investigacion_escenario[0] == pytest.approx(u.investigacion_base[0])  # the cut year never moves
+    assert suma_campus(con, "costo_escenario", -1) > suma_campus(con, "costo_base", -1)
+
+
+def test_info_tells_the_year_of_the_amounts_like_the_finance_margin():
+    for meta, anio in ((META, 2024), ({**META, "anio_costos": 2025}, 2025)):
+        ins = insumos_con_costos(costos=modulo_costos.alinear(DOCS, meta, hacer_paquete().motor))
+        r = nucleo.ejecutar(ins, esc())
+        assert r.campus.costos.anio_costos == r.finanzas.margen.anio_costos == anio

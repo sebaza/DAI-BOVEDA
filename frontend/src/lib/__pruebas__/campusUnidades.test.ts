@@ -116,7 +116,7 @@ describe("markers and table rows", () => {
 
 // Invented figures: income and direct cost in pesos.
 const conCosto = (u: UnidadCampus, base: number[] | null, escenario: number[] | null): UnidadCampus => ({ ...u, costo_base: base, costo_escenario: escenario });
-const costos = { version_costos: "prueba", anio_base: 2024, carreras_sin_datos: ["B"] };
+const costos = { version_costos: "prueba", anio_base: 2024, anio_costos: 2024, carreras_sin_datos: ["B"] };
 const DERECHO = conCosto(unidad("Antofagasta", JURIDICAS, [500, 500], [500, 550], [[10e8, 10e8], [10e8, 12e8]]), [6e8, 6e8], [6e8, 7e8]);
 const ARQUITECTURA = conCosto(unidad("Antofagasta", "Escuela de Arquitectura", [90, 90], [90, 60], [[4e8, 4e8], [4e8, 2e8]]), [3e8, 3e8], [3e8, 3e8]);
 const EDUCACION = unidad("Antofagasta", "Facultad de Educación", [90, 90], [90, 90], [[9e8, 9e8], [9e8, 9e8]]);      // without cost series

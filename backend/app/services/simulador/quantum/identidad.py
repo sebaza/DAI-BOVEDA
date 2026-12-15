@@ -64,12 +64,14 @@ def huella_d131(instantanea: dict | None) -> str:
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()
 
 
-def huella_barrido(solicitud: SolicitudBarrido, version_datos: str, version_finanzas: str | None = None) -> str:
-    """sha256 of the canonical JSON of a sweep request + data version + engine version (+ finance version): what the audit of a sweep records. The
-    scope sent in the lever template does not count (the sweep ignores it)."""
+def huella_barrido(solicitud: SolicitudBarrido, version_datos: str, version_finanzas: str | None = None, version_costos: str | None = None) -> str:
+    """sha256 of the canonical JSON of a sweep request + data version + engine version (+ finance and cost versions, each left out when there is
+    none): what the audit of a sweep records. The scope sent in the lever template does not count (the sweep ignores it)."""
     doc = {"barrido": solicitud.model_dump(mode="json", exclude={"palanca": {"alcance"}}), "version_datos": version_datos,
            "version_motor": VERSION_MOTOR}
     if version_finanzas:
         doc["version_finanzas"] = version_finanzas
+    if version_costos:
+        doc["version_costos"] = version_costos
     canon = json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canon.encode("utf-8")).hexdigest()

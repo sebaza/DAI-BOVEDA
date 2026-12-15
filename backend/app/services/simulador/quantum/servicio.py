@@ -98,7 +98,8 @@ def barrido(solicitud: SolicitudBarrido, usuario: AuthUser, conn, *, cancelada: 
     insumos, vigente = _insumos(conn, None, con_backtest=False)
     resultado = nucleo.barrido(insumos, solicitud, cancelada=cancelada)
     resultado = resultado.model_copy(update={"version_vigente": insumos.version_datos == vigente})
-    firma = huella_barrido(solicitud, insumos.version_datos, insumos.fin.version if insumos.fin is not None else None)
+    firma = huella_barrido(solicitud, insumos.version_datos, insumos.fin.version if insumos.fin is not None else None,
+                           insumos.costos.version if insumos.costos is not None else None)
     escenarios.get_repository().auditar(usuario.email, firma, insumos.version_datos, None)  # fail closed: raises before anything is returned
     return resultado
 
@@ -116,7 +117,7 @@ def guardar(esc: Escenario, usuario: AuthUser, conn) -> EscenarioGuardado:
     version, _, paquete = _cargar(conn, None)
     vivas = _vacantes(conn)
     validar(esc, paquete.motor, vivas, paquete.ingresos_base, historia=paquete.historia)
-    modulo_finanzas.validar_finanzas(esc, paquete.motor, datos.cargar_finanzas(conn, paquete.motor))
+    modulo_finanzas.validar_finanzas(esc, paquete.motor, datos.cargar_finanzas(conn, paquete.motor), datos.cargar_costos(conn, paquete.motor))
     return escenarios.get_repository().crear(esc, usuario.email, version, VERSION_MOTOR, vacantes_d131=_instantanea(esc, vivas, paquete.motor))
 
 
@@ -128,7 +129,7 @@ def actualizar(id: UUID, esc: Escenario, usuario: AuthUser, conn) -> EscenarioGu
     motor = paquete.motor
     vacantes = _mezcla(_como_vacantes(g.vacantes_d131), _vacantes(conn))
     validar(esc, motor, vacantes, paquete.ingresos_base, historia=paquete.historia)
-    modulo_finanzas.validar_finanzas(esc, motor, datos.cargar_finanzas(conn, motor))
+    modulo_finanzas.validar_finanzas(esc, motor, datos.cargar_finanzas(conn, motor), datos.cargar_costos(conn, motor))
     return escenarios.get_repository().actualizar(id, esc, usuario.email, usuario.is_admin, vacantes_d131=_instantanea(esc, vacantes, motor))
 
 

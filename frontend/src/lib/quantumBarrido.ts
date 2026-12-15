@@ -53,7 +53,7 @@ export async function correrBarrido(p: ParamsBarrido): Promise<ResultadoBarrido>
   return { ...inicio, filas };
 }
 
-export type ColumnaBarrido = "nombre" | "n_carreras" | "ingresos_base" | "delta_matricula" | "delta_egresos" | "delta_titulados" | "delta_ingreso" | "por100_matricula" | "por100_egresos" | "por100_ingreso";
+export type ColumnaBarrido = "nombre" | "n_carreras" | "ingresos_base" | "delta_matricula" | "delta_egresos" | "delta_titulados" | "delta_ingreso" | "delta_margen" | "por100_matricula" | "por100_egresos" | "por100_ingreso";
 export const ORDEN_INICIAL: { columna: ColumnaBarrido; direccion: "asc" | "desc" } = { columna: "por100_matricula", direccion: "desc" };
 
 /** Un barrido de titulación no mueve la matrícula: parte ordenado por los titulados. */
@@ -83,6 +83,9 @@ export function ordenarFilas(filas: readonly FilaBarrido[], columna: ColumnaBarr
 /** La columna de ingreso por arancel solo se muestra si algún grupo trae la cifra. */
 export const hayIngresos = (filas: readonly FilaBarrido[]): boolean => filas.some((f) => f.delta_ingreso !== null || f.por100_ingreso !== null);
 
+/** La columna de margen (D142) solo se muestra si algún grupo trae la cifra: sin costos, o con un motor anterior, no existe. */
+export const hayMargen = (filas: readonly FilaBarrido[]): boolean => filas.some((f) => f.delta_margen != null);
+
 /** La columna de titulados solo se muestra en un barrido de titulación (las demás variables la dejan vacía). */
 export const hayTitulados = (filas: readonly FilaBarrido[]): boolean => filas.some((f) => f.delta_titulados != null);
 
@@ -100,10 +103,10 @@ export function razonNoAgregar(estados: readonly EstadoPalanca[], tipo: TipoPala
 
 
 
-/** Cifra de una celda numérica de la tabla: diferencias con signo; el ingreso por arancel en M$ (el motor lo entrega en pesos). */
+/** Cifra de una celda numérica de la tabla: diferencias con signo; el ingreso por arancel y el margen en M$ (el motor los entrega en pesos). */
 export function celdaBarrido(f: FilaBarrido, columna: Exclude<ColumnaBarrido, "nombre">): string {
   const v = f[columna];
   if (v === null || v === undefined) return "—";
-  const enMillones = columna === "delta_ingreso" || columna === "por100_ingreso";
+  const enMillones = columna === "delta_ingreso" || columna === "por100_ingreso" || columna === "delta_margen";
   return formatoDiferencia(enMillones ? v / 1e6 : v, null);
 }

@@ -21,14 +21,15 @@ import { opacidadCarga } from "./QuantumResultados";
 const TX = QUANTUM_TEXTOS.campus;
 type VistaSede = "ambas" | SedeCampus;
 
-export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos, alcanceParcial, avisarSinCostos }: {
+export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos, alcanceParcial, avisarSinCostos, pideAparte }: {
   campus: ResultadoCampus; anios: readonly number[]; anio: number; onAnio: (a: number) => void; cargando: boolean; anioPesos: number | null; alcanceParcial: boolean;
   /** Solo en la Bóveda local: en Pages los costos se omiten a propósito y no se anuncia. */
   avisarSinCostos: boolean;
+  /** «Ver investigación aparte»: una sola casilla para las dos pestañas, en el resumen que va sobre el mapa. */
+  pideAparte: boolean;
 }) {
   const [sede, setSede] = useState<VistaSede>("ambas");
   const [pideDinero, setPideDinero] = useState(false);
-  const [pideAparte, setPideAparte] = useState(false);
   const [seleccion, setSeleccion] = useState<string | null>(null);
   const conIngresos = tieneIngresos(campus) && anioPesos !== null;
   const costos = conIngresos && tieneCostos(campus) ? campus.costos ?? null : null;
@@ -42,7 +43,7 @@ export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos
   const filas = useMemo(() => filasCampus(campus, medida, i, aparte), [campus, medida, i, aparte]);
   const elegida = (sede === "ambas" ? SEDES_CAMPUS.flatMap((s) => marcas[s]) : marcas[sede]).find((m) => m.clave === seleccion) ?? null;
   const sinCosto = useMemo(() => carrerasSinCosto(campus), [campus]);
-  const nota = TX.unidadMedida[aparte ? "margenAparte" : medida].replace("{anioCosto}", String(costos?.anio_base ?? "")).replace("{anio}", String(anioPesos ?? ""));
+  const nota = TX.unidadMedida[aparte ? "margenAparte" : medida].replace("{anioCosto}", String(costos?.anio_costos ?? "")).replace("{anio}", String(anioPesos ?? ""));
   const titulo = costos ? TX.tituloCostos : TX.titulo;
   const ariaTabla = TX.tabla.aria.replace("{medida}", TX.medidas[medida]).replace("{anio}", String(anio));
   // Al pasar a una sede, la unidad elegida se conserva si es de ella.
@@ -56,13 +57,8 @@ export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos
         <Segmentado etiqueta={TX.sede} valor={sede} onCambio={cambiarSede} opciones={[{ id: "ambas", label: TX.lasDos }, ...SEDES_CAMPUS.map((s) => ({ id: s, label: TX.sedes[s] }))]} />
         {conIngresos ? <Segmentado etiqueta={TX.medida} valor={medida} onCambio={(m) => setPideDinero(m !== "alumnos")} opciones={[{ id: "alumnos", label: TX.medidas.alumnos }, { id: dinero, label: TX.medidas[dinero] }]} /> : null}
         <p className="text-sm text-[var(--portal-muted)]">{nota}</p>
-        {separable ? (
-          <div className="flex basis-full flex-wrap items-center gap-x-3 text-sm">
-            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-[var(--portal-fg)]">
-              <input type="checkbox" className="h-4 w-4 accent-[var(--ucn-azul-claro)]" checked={pideAparte} onChange={(e) => setPideAparte(e.target.checked)} />{TX.verAparte}
-            </label>
-            <p className="text-[var(--portal-muted)]">{TX.notaAparte}</p>
-          </div>
+        {aparte ? (
+          <p className="basis-full text-sm text-[var(--portal-muted)]">{TX.notaAparte}</p>
         ) : null}
         {avisarSinCostos && conIngresos && !costos ? <p className="basis-full text-sm text-[var(--portal-muted)]">{TX.sinCostos}</p> : null}
       </div>
@@ -111,8 +107,8 @@ export function QuantumCampus({ campus, anios, anio, onAnio, cargando, anioPesos
         </div>
       </details>
       <div className="space-y-1 text-sm leading-6 text-[var(--portal-muted)]">
-        {medida === "margen" && costos ? <p>{TX.margen.nota.replace("{anio}", String(costos.anio_base))}</p> : null}
-        {medida === "margen" && costos && sinCosto.length > 0 ? <p>{TX.margen.sinDatos.replace("{anio}", String(costos.anio_base)).replace("{carreras}", () => sinCosto.join(", "))}</p> : null}
+        {medida === "margen" && costos ? <p>{TX.margen.nota.replace("{anio}", String(costos.anio_costos))}</p> : null}
+        {medida === "margen" && costos && sinCosto.length > 0 ? <p>{TX.margen.sinDatos.replace("{anio}", String(costos.anio_costos)).replace("{carreras}", () => sinCosto.join(", "))}</p> : null}
         {alcanceParcial ? <p>{TX.alcance}</p> : null}
         <p>{TX.escala} {TX.edificios}</p>
         <p>{TX.creditos}</p>

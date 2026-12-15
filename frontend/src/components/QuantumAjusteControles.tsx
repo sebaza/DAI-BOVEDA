@@ -54,6 +54,8 @@ export interface PropsAjusteControles {
 export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal, anios, nombreAlcance, nombre, encabezado, pasos, cargando = false, error, deshabilitado, bloqueo, onCambio, acciones, idAjuste }: PropsAjusteControles) {
   const id = useId();
   const esVacantes = tipo === "vacantes";
+  // D142: planta académica y honorarios por hora explican en un ⓘ qué mueven y qué no.
+  const ayudaCosto = (TX.costos.ayuda as Partial<Record<TipoPalanca, string>>)[tipo];
   const sinVacantes = esVacantes && pasos === null && !cargando;
   const numero = valorNumerico(e.valor);
   const referencia = e.referencia ?? null;
@@ -97,6 +99,7 @@ export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal
         <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-[var(--portal-fg)]">
           <label htmlFor={rangoDeslizador ? `${id}-s` : `${id}-v`}>{encabezado}</label>
           {d.supuesto_efecto ? <span role="img" aria-label={TX.supuestoEfecto} title={TX.supuestoEfecto} className="cursor-help text-[var(--portal-muted)]">{TX.marcaSupuesto}</span> : null}
+          {ayudaCosto ? <span role="img" aria-label={ayudaCosto} title={ayudaCosto} className="cursor-help text-[var(--portal-muted)]">{TX.marcaSupuesto}</span> : null}
           {alcance ? <span id={`${id}-alc`} className="text-sm font-normal text-[var(--portal-muted)]">{alcance}</span> : null}
         </p>
         {acciones}

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Banda, FilaIngresoUnidad, ResultadoFinanzas, Serie } from "../quantum";
-import { GRUPOS_PALANCAS, textoRielActivas, agruparAvisos, contextoAvisos, separarNotas, filtrarUnidades, tarjetasKpi } from "../quantumTablero";
+import { GRUPOS_PALANCAS, columnasResumen, textoRielActivas, agruparAvisos, contextoAvisos, separarNotas, filtrarUnidades, tarjetasKpi } from "../quantumTablero";
 import { ORDEN_PALANCAS } from "../quantumPalancas";
 
 const banda = (esperado: number): Banda => ({ esperado, p5: esperado, p50: esperado, p95: esperado, extrapolado: false });
@@ -151,6 +151,7 @@ describe("grupos de palancas", () => {
     assert.deepEqual([...todas].sort(), [...ORDEN_PALANCAS].sort());
     assert.deepEqual(GRUPOS_PALANCAS.map((g) => g.id), ["matricula", "tasas", "finanzas"]);
     assert.deepEqual(GRUPOS_PALANCAS[1].tipos, ["retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"]);
+    assert.deepEqual(GRUPOS_PALANCAS[2].tipos, ["arancel", "cobertura_gratuidad", "becas_propias", "planta_academica", "honorarios_hora"]);
   });
 });
 
@@ -182,5 +183,84 @@ describe("aviso agrupado de la referencia histórica", () => {
     assert.equal(g.grupos[0].texto, "2 carreras sin años con datos suficientes: la referencia no las mueve");
     assert.equal(agruparAvisos(["referencia_sin_historia:8193"]).grupos[0].texto, "1 carrera sin años con datos suficientes: la referencia no la mueve");
     assert.deepEqual(agruparAvisos(["referencia_sin_historia:1"]).sueltos, []);
+  });
+});
+
+// ---- D142: margen de docencia ----
+describe("tarjeta de margen de docencia", () => {
+  const M = 1e6;
+  const b = (e: number): Banda => banda(e);
+  const mg = (base: number[], escenario: number[], inv?: [number[], number[]]) => ({
+    version_costos: "c", anio_costos: 2024, nota: "", rango: "solo_monte_carlo" as const,
+    costo_base: [], costo_escenario: [], costo_diferencia: [], margen_base: base.map(b), margen_escenario: escenario.map(b), margen_diferencia: base.map((x, i) => b(escenario[i] - x)),
+    componentes: [], investigacion_base: inv ? inv[0] : null, investigacion_escenario: inv ? inv[1] : null, unidades: [],
+  });
+  const conMargen = (m: ReturnType<typeof mg> | null) => r(fin({ margen: m }));
+  it("goes right after the income tile and before the unreceived one", () => {
+    const t = tarjetasKpi(conMargen(mg([1 * M, 2 * M, 100 * M], [1 * M, 2 * M, 110 * M])));
+    assert.deepEqual(t.map((x) => x.id), ["matricula", "egresos", "ingreso", "margen", "noPercibido"]);
+    assert.equal(t[3].etiqueta, "Margen de docencia 2028");
+    assert.equal(t[3].base, "100");
+    assert.equal(t[3].escenario, "110");
+    assert.equal(t[3].diferencia, "+10 M$ (+10,0 %)");
+    assert.equal(t[3].nota, undefined);
+  });
+  it("has no percentage when the base margin is zero or negative", () => {
+    const neg = tarjetasKpi(conMargen(mg([0, 0, -20 * M], [0, 0, -10 * M])))[3];
+    assert.equal(neg.base, "−20");
+    assert.equal(neg.escenario, "−10");
+    assert.equal(neg.diferencia, "+10 M$");
+    assert.equal(tarjetasKpi(conMargen(mg([0, 0, 0], [0, 0, 5 * M])))[3].diferencia, "+5 M$");
+  });
+  it("is absent without a margin block (older engine, package without costs) and keeps the earlier tiles intact", () => {
+    for (const f of [fin(), fin({ margen: null })]) {
+      assert.deepEqual(tarjetasKpi(r(f)).map((x) => x.id), ["matricula", "egresos", "ingreso", "noPercibido"]);
+    }
+    assert.deepEqual(tarjetasKpi(r(null)).map((x) => x.id), ["matricula", "egresos"]);
+  });
+  it("with research apart, says «sin investigación», adds the research and says how much it is in the scenario", () => {
+    const m = mg([0, 0, 100 * M], [0, 0, 110 * M], [[20 * M, 20 * M, 20 * M], [20 * M, 20 * M, 22 * M]]);
+    const t = tarjetasKpi(conMargen(m), { sinInvestigacion: true })[3];
+    assert.equal(t.etiqueta, "Margen sin investigación 2028");
+    assert.equal(t.base, "120");
+    assert.equal(t.escenario, "132");
+    assert.equal(t.diferencia, "+12 M$ (+10,0 %)");
+    assert.equal(t.nota, "investigación 22 M$ en el escenario");
+  });
+  it("ignores the switch when research is unknown", () => {
+    const t = tarjetasKpi(conMargen(mg([0, 0, 100 * M], [0, 0, 110 * M])), { sinInvestigacion: true })[3];
+    assert.equal(t.etiqueta, "Margen de docencia 2028");
+    assert.equal(t.base, "100");
+  });
+  it("puts six tiles in one row group of three columns only when titles and margin are both there", () => {
+    const rt = { ...conMargen(mg([0, 0, 1], [0, 0, 1])), base: { ...r(null).base, titulados: [5, 80, 90].map(banda) }, escenario: { ...r(null).escenario, titulados: [5, 85, 99].map(banda) } };
+    assert.equal(tarjetasKpi(rt, { titulados: true }).length, 6);
+    assert.equal(columnasResumen(6), "xl:grid-cols-3");
+    assert.equal(columnasResumen(5), "xl:grid-cols-5");
+    assert.equal(columnasResumen(4), "xl:grid-cols-4");
+    assert.equal(columnasResumen(2), "xl:grid-cols-4");
+  });
+});
+
+describe("amounts of the summary cards", () => {
+  it("drops the decimal from 10.000 M$ on, where it only widens the card, and keeps it below", () => {
+    const de = (base: number, escenario: number) => tarjetasKpi({ anios: [2026, 2027, 2028], base: serie([1, 2, 3], [0, 1, 1]), escenario: serie([1, 2, 3], [0, 1, 1]),
+      finanzas: fin({ ingreso_base: [0, 0, base].map(banda), ingreso_escenario: [0, 0, escenario].map(banda) }) }).find((t) => t.id === "ingreso")!;
+    assert.deepEqual([de(58_880.2e6, 60_530.9e6).base, de(58_880.2e6, 60_530.9e6).escenario], ["58.880", "60.531"]);
+    assert.deepEqual([de(2_615.8e6, 2_700.1e6).base, de(2_615.8e6, 2_700.1e6).escenario], ["2.615,8", "2.700,1"]);
+  });
+});
+
+describe("filtrarUnidades with a tolerance (cost and margin tables)", () => {
+  const u = (codigo: string, base: number, escenario: number): FilaIngresoUnidad => ({ tipo: "carrera", codigo, nombre: codigo, facultad: "F", base, escenario });
+  it("keeps the received order when the differences are only floating point noise", () => {
+    const filas = [u("A", 100, 100 + 1e-7), u("B", 100, 100), u("C", 100, 100 - 3e-8)];
+    assert.deepEqual(filtrarUnidades(filas, "", false, 10).filas.map((x) => x.codigo), ["A", "C", "B"]);
+    assert.deepEqual(filtrarUnidades(filas, "", false, 10, 0.5).filas.map((x) => x.codigo), ["A", "B", "C"]);
+  });
+  it("still orders real differences first and keeps the extra fields of the rows", () => {
+    const filas = [{ ...u("A", 100, 100), investigacion: 7 }, { ...u("B", 100, 140), investigacion: 9 }];
+    const r2 = filtrarUnidades(filas, "", false, 10, 0.5);
+    assert.deepEqual(r2.filas.map((x) => [x.codigo, x.investigacion]), [["B", 9], ["A", 7]]);
   });
 });

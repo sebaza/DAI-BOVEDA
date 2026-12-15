@@ -10,6 +10,7 @@ import { repartirAvisos } from "../lib/quantumVista";
 import { CARD, Pestanas, type PestanaDef } from "./NeuralUI";
 import { QuantumIngresosCifras, QuantumIngresosUnidades } from "./QuantumIngresos";
 import { QuantumLineaTiempo } from "./QuantumLineaTiempo";
+import { QuantumMargenCifras } from "./QuantumMargen";
 import { QuantumMetodologia } from "./QuantumMetodologia";
 import { QuantumCohortes, QuantumFlujos, QuantumImpacto } from "./QuantumResultados";
 
@@ -17,7 +18,7 @@ const TX = QUANTUM_TEXTOS.tablero;
 const PREFIJO = "quantum-detalle";
 type Id = "flujos" | "cohortes" | "unidades" | "datos";
 
-export function QuantumDetalle({ r, anio, onAnio, cargando, ajustesDeUnidad, hayAjustes }: { r: ResultadoEjecucion; anio: number; onAnio: (a: number) => void; cargando: boolean; ajustesDeUnidad?: (u: FilaIngresoUnidad) => string[]; hayAjustes?: boolean }) {
+export function QuantumDetalle({ r, anio, onAnio, cargando, ajustesDeUnidad, hayAjustes, aparte = false }: { r: ResultadoEjecucion; anio: number; onAnio: (a: number) => void; cargando: boolean; ajustesDeUnidad?: (u: FilaIngresoUnidad) => string[]; hayAjustes?: boolean; aparte?: boolean }) {
   const [elegida, setElegida] = useState<Id>("flujos");
   const pestanas: PestanaDef<Id>[] = [
     { id: "flujos", label: TX.detalle.pestanas.flujos },
@@ -38,11 +39,12 @@ export function QuantumDetalle({ r, anio, onAnio, cargando, ajustesDeUnidad, hay
             {activa === "flujos" ? <QuantumFlujos r={r} anio={anio} cargando={cargando} /> : <QuantumCohortes r={r} anio={anio} cargando={cargando} />}
           </>
         ) : null}
-        {activa === "unidades" && r.finanzas ? <QuantumIngresosUnidades fin={r.finanzas} anios={r.anios} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={hayAjustes} /> : null}
+        {activa === "unidades" && r.finanzas ? <QuantumIngresosUnidades fin={r.finanzas} anios={r.anios} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={hayAjustes} aparte={aparte} /> : null}
         {activa === "datos" ? (
           <>
             <QuantumImpacto r={r} cargando={cargando} avisos={avisos} />
             {r.finanzas ? <QuantumIngresosCifras fin={r.finanzas} anios={r.anios} cargando={cargando} /> : null}
+            {r.finanzas?.margen ? <QuantumMargenCifras margen={r.finanzas.margen} anios={r.anios} cargando={cargando} aparte={aparte} /> : null}
             <QuantumMetodologia r={r} sinMarco />
           </>
         ) : null}

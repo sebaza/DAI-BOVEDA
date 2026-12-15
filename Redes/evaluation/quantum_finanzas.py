@@ -178,13 +178,13 @@ def conciliar(doc: Mapping[str, Any]) -> Dict[int, Dict[str, Dict[str, float]]]:
 
 # ------------------------------------------------------------------------------------------------------ CLI (controller only)
 def _programas_de_tasas(conn) -> Tuple[Dict[str, str], List[str]]:
-    """``(facultad_por_programa, programas_quantum)`` of the latest ``neural_mart.quantum_tasas`` version (``meta`` and ``backtest`` excluded)."""
+    """``(facultad_por_programa, programas_quantum)`` of the latest ``neural_mart.quantum_tasas`` version (``meta``, ``backtest`` and ``historia`` excluded)."""
     with conn.cursor() as cur:
         cur.execute("SELECT version_datos FROM neural_mart.quantum_tasas ORDER BY creado DESC, version_datos DESC LIMIT 1")
         fila = cur.fetchone()
         if fila is None:
             raise RuntimeError("neural_mart.quantum_tasas has no version")
-        cur.execute("SELECT cod_programa, facultad FROM neural_mart.quantum_tasas WHERE version_datos = %s AND cod_programa NOT IN ('meta', 'backtest')",
+        cur.execute("SELECT cod_programa, facultad FROM neural_mart.quantum_tasas WHERE version_datos = %s AND cod_programa NOT IN ('meta', 'backtest', 'historia')",
                     (fila[0],))
         pares = [(str(c), str(f or "")) for c, f in cur.fetchall()]
     return dict(pares), sorted(c for c, _ in pares)
