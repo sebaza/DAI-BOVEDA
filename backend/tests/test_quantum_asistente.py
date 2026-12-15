@@ -114,6 +114,36 @@ def test_availability_follows_the_key_and_never_shows_it(api, monkeypatch):
     assert r.json() == {"disponible": True} and CLAVE not in r.text
 
 
+RUTA_CONTEXTO = RUTA + "/contexto"
+
+
+def test_context_document_follows_the_module_access(api, estado):
+    assert api.get(RUTA_CONTEXTO).status_code == 401
+    for correo in (AJENO, SOLO_NEURAL):
+        assert api.get(RUTA_CONTEXTO, headers=_h(correo)).status_code == 403
+    assert api.get(RUTA_CONTEXTO, headers=_h(LECTOR)).status_code == 200
+
+
+def test_context_document_needs_no_key_is_never_audited_and_never_carries_the_costs(api, monkeypatch, estado, repo_esc, falso):
+    from tests.test_quantum_costos import costos_de_prueba
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
+    estado["finanzas"] = hacer_finanzas(estado["paquetes"]["v1"])
+    estado["costos"] = costos_de_prueba(estado["paquetes"]["v1"])
+    r = api.get(RUTA_CONTEXTO, headers=_h(LECTOR))
+    assert r.status_code == 200 and r.headers["content-type"].startswith("application/json")
+    doc = r.json()
+    assert doc["formato"] == 1 and doc["version_datos"] == "v1" and doc["encabezado"] == sugerencias.ENCABEZADO_MENSAJE and doc["historia_finanzas"] is None
+    assert doc["instrucciones"].startswith(sugerencias.INSTRUCCIONES) and "planta_academica" not in r.text and "honorarios_hora" not in r.text
+    assert "arancel" in doc["esquema"]["properties"]["sugerencias"]["items"]["properties"]["tipo"]["enum"]
+    assert falso.instancias == [] and api.get("/simulador/quantum/escenarios", headers=_h(LECTOR)).json() == []
+
+
+def test_context_document_and_package_carry_the_same_data_version(api, estado):
+    paquete = api.get("/simulador/quantum/paquete", headers=_h(LECTOR)).json()
+    assert api.get(RUTA_CONTEXTO, headers=_h(LECTOR)).json()["version_datos"] == paquete["version_datos"]
+
+
 def test_without_a_key_post_is_503_with_a_fixed_message(api, monkeypatch, falso):
     monkeypatch.setattr(get_settings(), "anthropic_api_key", "")
     r = post(api, cuerpo())

@@ -142,6 +142,12 @@ export const QUANTUM_TEXTOS = {
     reemplazarVarias: "Reemplazar las {n} variables puestas y generar",
     sinMarcadas: "Marque al menos una variable para generar el escenario.",
     generado: "Escenario generado desde el texto: {n} variables puestas.",
+    // Errores del servicio de IA cuando el servidor no manda un mensaje propio (en Pages lo manda `wh-api`).
+    errores: {
+      versionCambio: "Los datos de DAI Quantum se actualizaron mientras usted trabajaba. Recargue la página para usar la versión vigente y vuelva a intentar.",
+      limite: "Se alcanzó el límite de uso del asistente. Intente de nuevo en unos minutos; su escenario no cambió.",
+      noDisponible: "El asistente de texto no está disponible por ahora. Intente de nuevo más tarde; su escenario no cambió.",
+    },
     origen: {
       titulo: "Creado desde texto",
       ver: "Ver el texto y los supuestos",
@@ -154,7 +160,7 @@ export const QUANTUM_TEXTOS = {
   },
   motor: {
     titulo: "Preparando el motor en su navegador… (solo la primera vez)",
-    ayuda: "El cálculo de DAI Quantum corre en su equipo; ningún escenario sale de este navegador. Las siguientes visitas son más rápidas.",
+    ayuda: "El cálculo de DAI Quantum corre en su equipo; los escenarios no salen de este navegador, salvo el texto que usted escriba en «Describir un escenario». Las siguientes visitas son más rápidas.",
     pasos: {
       paquete: "Descargando los datos del modelo",
       motor: "Descargando el motor de cálculo",

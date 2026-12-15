@@ -482,4 +482,5 @@ El usuario describe un escenario y una IA propone variables; el motor no cambia.
 - **Validación:** cada sugerencia pasa sola por `palancas.validar` y `finanzas.validar_finanzas`; después pasan todas juntas. Un choque entre ellas vuelve en `conflicto`.
 - **Historia para los supuestos:** franjas de la sección 18, variación anual de los ingresos, y variación del arancel por estudiante (nominal) y de la cobertura de gratuidad entre los años del documento de finanzas. Solo porcentajes y puntos.
 - **Configuración:** `ANTHROPIC_API_KEY`, la misma del resumen del Termómetro, y `QUANTUM_ASISTENTE_MODELO`, opcional (por defecto `claude-opus-5-5`). Sin clave, el cuadro de texto no aparece.
+- **En Pages:** `documento_contexto` publica el bloque fijo del mensaje sin variables de costo, `mensaje_usuario` arma en el navegador la parte variable y `resolver_propuesta` valida allí la respuesta. `wh-api` solo agrega la clave y llama a la IA. Detalle en `docs/github-pages.md`.
 - **Límite:** el efecto de un hecho como un cambio de gobierno no sale de los datos de la UCN. Es una hipótesis para explorar, no un pronóstico.

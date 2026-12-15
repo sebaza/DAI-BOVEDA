@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 RUTA = "/simulador/vacantes"
 RUTA_QUANTUM = "/simulador/quantum/paquete"
+RUTA_ASISTENTE = "/simulador/quantum/asistente/contexto"
 _DEV = ("DEV_HOST", "DEV_PORT", "DEV_DB", "DEV_USER", "DEV_PASSWORD")
 _necesita_dev = pytest.mark.skipif(not all(os.environ.get(k) for k in _DEV), reason="DEV_* environment variables not set")
 ESQUEMA = "simulador_pub_test"
@@ -136,7 +137,7 @@ def test_main_rechaza_esquema_con_salto_de_linea(capsys):
     assert "Invalid schema name" in capsys.readouterr().err
 
 
-def test_recolectar_usa_las_rutas_vacantes_y_paquete_quantum_sin_servidor(monkeypatch):
+def test_recolectar_usa_las_rutas_vacantes_paquete_y_contexto_del_asistente_sin_servidor(monkeypatch):
     """The collector asks the real router in process and stores each body byte for byte (conn and access gates overridden)."""
     import publicar_warehouse_simulador as mod
     from app.main import app
@@ -147,10 +148,12 @@ def test_recolectar_usa_las_rutas_vacantes_y_paquete_quantum_sin_servidor(monkey
     doc = {"meta": {"generado_en": "2026-01-01"}, "programas": []}
     monkeypatch.setattr(repo, "simulador_vacantes", lambda conn: doc)
     monkeypatch.setattr(servicio, "paquete_json", lambda conn: (b'{"formato":1,"paquete":{"$o":"Paquete"}}', '"x"'))
+    monkeypatch.setattr(servicio, "contexto_asistente", lambda conn: {"formato": 1, "version_datos": "v1"})
     monkeypatch.setattr(neural_db, "crear_engine", lambda url: create_engine("sqlite://"))
     salida = []
     cuerpos = mod.recolectar("postgresql+psycopg://u:p@localhost/x", salida=salida.append)
-    assert [(r, q) for r, q, _ in cuerpos] == [(RUTA, ""), (RUTA_QUANTUM, "")]
+    assert [(r, q) for r, q, _ in cuerpos] == [(RUTA, ""), (RUTA_QUANTUM, ""), (RUTA_ASISTENTE, "")]
+    assert json.loads(cuerpos[2][2]) == {"formato": 1, "version_datos": "v1"}
     assert json.loads(cuerpos[0][2])["disponible"] is True
     assert cuerpos[1][2] == b'{"formato":1,"paquete":{"$o":"Paquete"}}'
     assert app.dependency_overrides == {}
@@ -168,6 +171,44 @@ def test_el_paquete_quantum_pasa_la_revision_de_identidad_y_el_publicador_lo_ace
     salida = []
     assert publicar(None, "percepcion", [(RUTA_QUANTUM, "", cuerpo)], dry_run=True, salida=salida.append) == 0
     assert any(s.startswith("Responses: 1") for s in salida)
+
+
+def _paquete_y_documento(version_paquete="q1", version_documento="q1"):
+    from app.services.simulador.quantum import serializacion, sugerencias
+    from tests.test_quantum_nucleo import insumos
+    import dataclasses
+
+    ins = insumos()
+    ins.paquete.catalogo[:] = [{k: v for k, v in c.items() if k not in ("rut", "alfa")} for c in ins.paquete.catalogo]
+    paquete = {**serializacion.insumos_a_json(dataclasses.replace(ins, version_datos=version_paquete))}
+    documento = sugerencias.documento_contexto(dataclasses.replace(ins, version_datos=version_documento), None)
+    codificar = lambda d: json.dumps(d, allow_nan=False, separators=(",", ":"), ensure_ascii=False).encode("utf-8")  # noqa: E731
+    return [(RUTA_QUANTUM, "", codificar(paquete)), (RUTA_ASISTENTE, "", codificar(documento))]
+
+
+def test_el_documento_del_asistente_pasa_la_revision_de_identidad_y_se_publica_con_el_paquete():
+    """The identity gate is not touched: the assistant document carries instructions and a schema, no identity key."""
+    from publicar_warehouse_simulador import RUTAS, publicar
+
+    assert RUTAS == (RUTA, RUTA_QUANTUM, RUTA_ASISTENTE)
+    salida = []
+    assert publicar(None, "percepcion", _paquete_y_documento(), dry_run=True, salida=salida.append) == 0
+    assert any(s.startswith("Responses: 2") for s in salida) and not any("Identity" in s for s in salida)
+
+
+def test_aborta_si_el_documento_y_el_paquete_tienen_distinta_version_de_datos():
+    from publicar_warehouse_simulador import publicar
+
+    salida = []
+    assert publicar(None, "percepcion", _paquete_y_documento("q1", "q2"), dry_run=True, salida=salida.append) == 1
+    assert any("same version_datos" in s and "Nothing was published" in s for s in salida) and not any(s.startswith("Responses:") for s in salida)
+
+
+def test_aborta_antes_de_tocar_el_destino_si_las_versiones_difieren(monkeypatch):
+    import publicar_warehouse_simulador as mod
+
+    monkeypatch.setattr(mod, "create_engine", lambda *a, **k: (_ for _ in ()).throw(AssertionError("the destination must not be touched")))
+    assert mod.publicar("postgresql+psycopg://u:p@localhost/x", "percepcion", _paquete_y_documento("q1", "q2"), dry_run=False, salida=lambda *_: None) == 1
 
 
 # --------------------------------------------------------------------------- #

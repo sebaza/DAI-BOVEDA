@@ -1,9 +1,10 @@
 // Protocolo entre la página y el Web Worker que corre el motor de DAI Quantum con Pyodide (D137), y la cola de peticiones del worker.
 // Puro: sin DOM ni Pyodide, para poder probarlo. El worker (src/workers/quantumMotor.worker.ts) y el cliente (quantumMotorCliente.ts) lo comparten.
 
-export type TipoPeticion = "base" | "ejecutar" | "barrido" | "validacion" | "exportar_csv" | "exportar_json";
+export type TipoPeticion = "base" | "ejecutar" | "barrido" | "validacion" | "exportar_csv" | "exportar_json" | "asistente_mensaje" | "asistente_propuesta";
 
-/** `carga` según el tipo: base `{tipo, valor}`; ejecutar y exportar `{escenario, vacantes_d131?}`; barrido la `SolicitudBarrido`; validacion sin carga. */
+/** `carga` según el tipo: base `{tipo, valor}`; ejecutar y exportar `{escenario, vacantes_d131?}`; barrido la `SolicitudBarrido`; validacion sin carga;
+ *  asistente_mensaje `{solicitud, historia_finanzas}` (responde `{version_datos, mensaje}`); asistente_propuesta `{solicitud, historia_finanzas, respuesta, modelo}` (responde la `Propuesta`). */
 export interface Peticion { id: number; tipo: TipoPeticion; carga?: unknown }
 
 /** `cancelada`: la petición la reemplazó otra más nueva (o la página la canceló); `palanca`: `ErrorPalanca` del motor (el mensaje es el del 422 del backend); `paquete`: paquete de datos incompatible; `motor`: cualquier otro fallo. */

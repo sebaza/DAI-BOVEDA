@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { ColaMotor, MENSAJE_ERROR_MOTOR, respuestaCancelada, respuestaDePython, urlFuentesQuantum, type Peticion } from "../quantumMotorProtocolo";
+import { ColaMotor, MENSAJE_ERROR_MOTOR, respuestaCancelada, respuestaDePython, ULTIMA_GANA, urlFuentesQuantum, type Peticion } from "../quantumMotorProtocolo";
 
 const p = (id: number, tipo: Peticion["tipo"]): Peticion => ({ id, tipo });
 
@@ -34,6 +34,16 @@ describe("ColaMotor", () => {
     assert.equal(c.cancelar(1), true);
     assert.equal(c.cancelar(1), false);
     assert.equal(c.siguiente(), undefined);
+  });
+});
+
+describe("ColaMotor y el asistente de texto", () => {
+  it("never drops an assistant request: they are one-off actions, not «the last wins»", () => {
+    const c = new ColaMotor();
+    for (const [i, t] of (["asistente_mensaje", "asistente_propuesta", "asistente_mensaje", "asistente_propuesta"] as const).entries()) assert.deepEqual(c.encolar(p(i, t)), []);
+    assert.equal(c.encolar(p(10, "ejecutar")).length, 0);
+    assert.deepEqual([0, 1, 2, 3, 10].map(() => c.siguiente()?.id), [0, 1, 2, 3, 10]);
+    assert.ok(!ULTIMA_GANA.has("asistente_mensaje") && !ULTIMA_GANA.has("asistente_propuesta"));
   });
 });
 

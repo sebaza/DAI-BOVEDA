@@ -1,6 +1,6 @@
 # DAI Quantum: escenario desde texto (D144)
 
-**Estado:** aprobado por el usuario el 15-12-2026. Etapa 1 (local) construida; etapa 2 (Pages) pendiente.
+**Estado:** aprobado por el usuario el 15-12-2026. Etapa 1 (local) construida; etapa 2 (Pages) construida y sin desplegar.
 
 El usuario escribe un escenario en sus palabras («una reducción de 30 % en la gratuidad, una salida del gobierno de derecha») y una IA propone qué variables de Quantum mover, cuánto, dónde y desde cuándo. El usuario revisa, corrige y genera el escenario. La IA traduce y supone; **el motor calcula**.
 
@@ -52,16 +52,24 @@ No recibe datos de estudiantes, montos en pesos, costos ni márgenes. La pantall
 3. «Generar escenario» carga las sugerencias marcadas en el panel de variables y calcula. Si ya había variables puestas, el botón avisa que las reemplaza.
 4. Un escenario generado muestra «Creado desde texto», con sus supuestos. Queda igual al guardarlo y exportarlo.
 
-## Etapa 2: Pages (pendiente)
+## Etapa 2: Pages
 
-Pages no tiene FastAPI y la clave no puede ir en el navegador ni en el repositorio público.
+Pages no tiene FastAPI y la clave no puede ir en el navegador ni en el repositorio público. Por eso el trabajo se reparte:
 
-1. El contexto se publica como una ruta `GET` más del Simulador.
-2. `wh-api` agrega `POST /simulador/quantum/asistente`, que solo llama a la IA con su propia clave. Hoy el token del PIN solo permite `GET`/`HEAD`: se abre **solo esa ruta**, con tope de largo y límite de uso por día, porque el PIN es compartido.
-3. El navegador valida la respuesta con `sugerencias.py` en Pyodide, el mismo código que en local.
-4. Orden: publicar datos → `wh-api` → frontend.
+1. **Publicador:** guarda `/simulador/quantum/asistente/contexto` junto con el paquete y con la misma versión de datos. Lleva las instrucciones, el catálogo, el esquema y la historia en porcentajes, sin costos.
+2. **`wh-api`:** `GET /simulador/quantum/asistente` dice si está disponible. `POST /simulador/quantum/asistente/consulta` es la única escritura abierta al PIN. Las instrucciones las pone el servidor, así que el navegador no puede cambiarlas. Llama a OpenAI (`gpt-6.2-sol`) con la clave que `wh-api` ya tiene, por decisión del usuario; en local se sigue usando Claude.
+3. **Navegador:** arma el mensaje y valida la respuesta con `sugerencias.py` en Pyodide, el mismo código que en local.
 
-Hasta entonces, el cuadro no aparece en Pages.
+| Protección | Valor |
+|---|---|
+| Uso | 20 consultas por hora y 60 por día para todo el sitio, configurables; 3 a la vez |
+| Largo | 1.000 caracteres por texto y 30.000 por mensaje |
+| Tiempo | 55 s, sin reintentos, para no pagar dos veces |
+| Versión | Si los datos se volvieron a publicar con la página abierta, se pide recargar antes de pagar la consulta |
+
+Los topes de uso se cuentan en memoria y vuelven a cero al reiniciar `wh-api`: el límite firme es el gasto mensual de la clave. Despliegue y verificación, en `docs/github-pages.md`.
+
+**Prueba conjunta (15-12-2026):** sitio exportado, rutas reales de `wh-api`, datos locales e IA simulada. La IA recibió las mismas instrucciones y los mismos datos que en local; la propuesta, la generación del escenario, el rechazo y el límite de uso funcionaron. Falta probarlo con la IA real: las tres consultas de más abajo fueron con Claude, no con OpenAI.
 
 ## Pruebas
 

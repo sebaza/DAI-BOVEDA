@@ -124,10 +124,10 @@ export async function importarEscenariosLocales(texto: string): Promise<Resultad
 }
 
 // ---- Asistente de texto (D144) ----
-/** ¿Hay un servicio de IA configurado? Con el motor en el navegador (Pages) no hay servidor: falso, sin llamar a la red. Cualquier falla también es «no disponible», sin error en la página. */
+/** ¿Hay un servicio de IA configurado? Local: la ruta de FastAPI. Pages: `wh-api` con el token del PIN (ver quantumAsistentePages.ts). Cualquier falla también es «no disponible», sin error en la página. */
 export async function asistenteDisponible(signal?: AbortSignal): Promise<boolean> {
-  if (USA_MOTOR_NAVEGADOR) return false;
   try {
+    if (USA_MOTOR_NAVEGADOR) return await (await cargarNavegador()).asistenteDisponible(signal);
     return (await getJson<{ disponible?: unknown }>(`${Q}/asistente`, signal)).disponible === true;
   } catch {
     return false;
@@ -135,6 +135,7 @@ export async function asistenteDisponible(signal?: AbortSignal): Promise<boolean
 }
 
 /** Pide a la IA qué variables mover para un texto (y la propuesta vigente, si se sigue conversando). No guarda nada ni cambia el escenario en edición. */
-export function sugerirDesdeTexto(solicitud: SolicitudAsistente, signal?: AbortSignal): Promise<PropuestaTexto> {
+export async function sugerirDesdeTexto(solicitud: SolicitudAsistente, signal?: AbortSignal): Promise<PropuestaTexto> {
+  if (USA_MOTOR_NAVEGADOR) return (await cargarNavegador()).sugerirDesdeTexto(solicitud, signal);
   return enviarJson<PropuestaTexto>(`${Q}/asistente`, "POST", solicitud, signal);
 }

@@ -27,6 +27,7 @@ describe("fuentes Python de Quantum para el navegador", () => {
     for (const prohibido of py.PROHIBIDOS) assert.ok(!py.ARCHIVOS.some((a) => a.endsWith(`/${prohibido}`)), `${prohibido} no puede viajar al navegador`);
     assert.ok(py.ARCHIVOS.includes("app/services/simulador/quantum/nucleo.py"));
     assert.ok(py.ARCHIVOS.includes("app/services/simulador/quantum/serializacion.py"));
+    assert.ok(py.ARCHIVOS.includes("app/services/simulador/quantum/sugerencias.py"), "el asistente de texto (D144) corre en el navegador");
   });
 
   it("every listed file exists in the backend", () => {

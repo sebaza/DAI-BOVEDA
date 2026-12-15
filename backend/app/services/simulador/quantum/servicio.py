@@ -205,6 +205,13 @@ def asistente_disponible() -> bool:
     return asistente_llm.disponible()
 
 
+def contexto_asistente(conn) -> Dict[str, Any]:
+    """The document the text assistant publishes for GitHub Pages (``sugerencias.documento_contexto``) for the current data version: always without
+    the cost levers, no AI key needed, nothing audited. ``VersionNoEncontrada`` when there is no current version."""
+    insumos, _ = _insumos(conn, None, con_backtest=False)
+    return sugerencias.documento_contexto(insumos, datos.historia_finanzas(conn))
+
+
 def sugerir_desde_texto(solicitud: sugerencias.SolicitudAsistente, conn) -> sugerencias.Propuesta:
     """Proposal of levers for the text of ``solicitud`` on the current data version. Everything that can fail without the model (no key, a view scope
     that does not exist) fails BEFORE the call is paid; the model's answer is validated here (``sugerencias.resolver_propuesta``), never trusted.

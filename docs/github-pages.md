@@ -217,7 +217,21 @@ La pestaña «Escenarios» funciona en Pages con las palancas en vivo, sin servi
 
 **Margen de docencia (D142, motor 1.8.0).** El margen y las variables de planta académica y honorarios por hora se ven solo en local: el paquete por defecto nunca lleva costos (`insumos_a_json` los omite salvo `con_costos=True`), y el mismo frontend oculta tarjeta, selector «Ver investigación aparte», segmentos, columnas y variables cuando la respuesta no trae `finanzas.margen`. Al publicar la versión 1.8.0 el orden es: (1) publicar el paquete nuevo, sin costos, y (2) subir el frontend; con el frontend primero, Pages rechazaría el paquete antiguo («El paquete de datos no corresponde a esta versión del motor.»). Publicar costos en Pages requiere la autorización de la DAI, porque el acceso es un PIN compartido.
 
-**Escenario desde texto (D144): solo en local por ahora.** El cuadro «Describir un escenario» llama a una IA desde el servidor, con una clave que no puede ir en el navegador ni en este repositorio. En Pages no aparece ni hace ninguna petición. Para publicarlo falta una ruta `POST` en `wh-api` con su propia clave y un límite de uso, porque hoy el token del PIN solo permite `GET` y `HEAD`. Un escenario exportado desde local conserva su texto y sus supuestos.
+**Escenario desde texto (D144).** El cuadro «Describir un escenario» funciona en Pages con `wh-api` como intermediario: la clave de la IA vive solo en ese servidor.
+
+| Paso | Dónde | Qué ocurre |
+|---|---|---|
+| 1 | Navegador | `GET /simulador/quantum/asistente` dice si está disponible. Ante cualquier falla, el cuadro no aparece y la página sigue igual |
+| 2 | Navegador (Pyodide) | `sugerencias.py` arma la vista, los textos y la propuesta vigente |
+| 3 | `wh-api` | `POST /simulador/quantum/asistente/consulta` agrega las instrucciones publicadas y la clave, aplica los límites y llama a la IA |
+| 4 | Navegador (Pyodide) | `sugerencias.py` convierte y valida la respuesta, con el mismo código que en local |
+
+- **Datos:** el exportador guarda además `/simulador/quantum/asistente/contexto` (instrucciones, catálogo, esquema e historia en porcentajes). Nunca lleva costos, montos ni sus variables. Si su versión de datos no es la del paquete, no se publica nada.
+- **Variables de `wh-api`:** `OPENAI_API_KEY` (la que ya tiene), `QUANTUM_ASISTENTE_MODELO` (`gpt-6.2-sol`), `QUANTUM_ASISTENTE_MAX_HORA` (20) y `QUANTUM_ASISTENTE_MAX_DIA` (60; con 0 se apaga). En local el asistente usa Claude; en Pages, OpenAI. Las instrucciones y la validación son las mismas, pero los supuestos pueden variar.
+- **Límite de gasto:** los topes son para todo el sitio, porque el PIN es compartido, y se cuentan en memoria: vuelven a cero al reiniciar `wh-api`. Fije también un límite de gasto mensual en el proyecto de OpenAI; vale para todo lo que use esa clave.
+- **Privacidad:** el texto va al proveedor de IA; `wh-api` no lo guarda ni lo registra.
+- **Orden:** (1) publicar los datos, (2) desplegar `wh-api` (la clave ya existe, así que el asistente queda activo), (3) subir el frontend. En otro orden nada se rompe: el cuadro queda oculto hasta que estén las tres partes.
+- **Verificar:** con el PIN, el cuadro aparece en «Escenarios» y «Una reducción de 30 % en la gratuidad», con alcance UCN, muestra 49,7 % → 34,8 %. Esa prueba gasta una consulta.
 
 **Probar el motor del navegador en local.** Con la API local en marcha, inicie el frontend con `NEXT_PUBLIC_QUANTUM_MOTOR=navegador` (por ejemplo `NEXT_PUBLIC_QUANTUM_MOTOR=navegador npm run dev`, o `$env:NEXT_PUBLIC_QUANTUM_MOTOR="navegador"` en PowerShell; hay que reiniciar el servidor de desarrollo porque la variable se incorpora al compilar). El motor queda en el navegador y baja el paquete de `GET /simulador/quantum/paquete` de la API local con la sesión local; sin el indicador, el modo local sigue usando el servidor como siempre. La CDN de Pyodide exige conexión a internet.
 
