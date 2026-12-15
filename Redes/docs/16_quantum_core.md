@@ -466,3 +466,20 @@ Solo los honorarios siguen a la matrícula del escenario. La planta y los otros 
 Los dos institutos de Ciencias Religiosas no tienen columna (0 y 1 estudiantes al corte) y aparecen solo en la tabla.
 
 **Modelos.** `frontend/public/campus/{antofagasta,coquimbo}.glb` vienen del visor «Sedes 3D» de la Torre de Control. `frontend/scripts/campus/preparar-modelos.mjs` quita las capas que no se dibujan, la textura del suelo y las notas internas; solo deja la capa, el id de OpenStreetMap y el nombre de cada edificio. Si la Torre actualiza el modelo, hay que volver a correrlo. El crédito a OpenStreetMap (ODbL), Copernicus DEM, Google Open Buildings y 3D-GloBFP (CC BY 4.0) es obligatorio y está al pie de la sección.
+
+## 23. Escenario desde texto (D144)
+
+El usuario describe un escenario y una IA propone variables; el motor no cambia. Diseño: `docs/superpowers/specs/2026-12-15-quantum-escenario-desde-texto-design.md`.
+
+| Pieza | Responsabilidad |
+|---|---|
+| `quantum/sugerencias.py` | Sin base de datos. Contexto, instrucciones, esquema de salida y `resolver_propuesta`, que convierte y valida lo que dijo la IA |
+| `simulador/asistente_llm.py` | Única llamada a la API de Anthropic. Los errores llevan un mensaje fijo; nunca registra el texto ni la clave |
+| `GET` y `POST /simulador/quantum/asistente` | Si hay clave configurada, y la propuesta validada. No guarda nada |
+| `Escenario.origen_texto` | Textos, sugerencias aplicadas y lo que quedó sin variable. Fuera de la huella y del cálculo; no se escribe cuando no existe |
+
+- **Cambio relativo:** en las variables medidas en puntos, «−30 %» se convierte con la base del alcance de esa sugerencia: puntos = base × −30 / 100, con un decimal. La base de gratuidad pondera por los estudiantes del año base.
+- **Validación:** cada sugerencia pasa sola por `palancas.validar` y `finanzas.validar_finanzas`; después pasan todas juntas. Un choque entre ellas vuelve en `conflicto`.
+- **Historia para los supuestos:** franjas de la sección 18, variación anual de los ingresos, y variación del arancel por estudiante (nominal) y de la cobertura de gratuidad entre los años del documento de finanzas. Solo porcentajes y puntos.
+- **Configuración:** `ANTHROPIC_API_KEY`, la misma del resumen del Termómetro, y `QUANTUM_ASISTENTE_MODELO`, opcional (por defecto `claude-opus-5-5`). Sin clave, el cuadro de texto no aparece.
+- **Límite:** el efecto de un hecho como un cambio de gobierno no sale de los datos de la UCN. Es una hipótesis para explorar, no un pronóstico.
