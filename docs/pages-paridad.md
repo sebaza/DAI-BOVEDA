@@ -71,7 +71,7 @@ Publicar datos antes que `wh-api` no causa problemas; el frontend antes que `wh-
 
 ## Verificación en Pages
 
-- [ ] El workflow de Pages terminó en verde.
+- [ ] El workflow de Pages terminó en verde. Antes de publicar corre las pruebas del backend y del frontend (`pruebas.yml`); si fallan, el sitio no cambia.
 - [ ] Con la clave, la función carga sin mensajes de error.
 - [ ] Las cifras de Pages coinciden con las de local para el mismo escenario (en Quantum: matrícula 2036 = 12.918,4 en la base UCN a 10 años de la versión q202612031430 con el motor 1.9.0).
 - [ ] En la pestaña de red, la página no llama a rutas que solo existen en el backend local.
@@ -80,10 +80,11 @@ Publicar datos antes que `wh-api` no causa problemas; el frontend antes que `wh-
 
 | Trampa | Qué hacer |
 |---|---|
-| `pages.yml` solo se activa con cambios en `frontend/**`, pero el motor de Quantum se copia desde `backend/app/services/simulador/quantum/` en cada build | Si cambia el motor, vuelva a desplegar Pages (o agregue esa carpeta a `paths`). Si sube `VERSION_MOTOR` y se publica el paquete sin reconstruir Pages, el navegador rechaza el paquete |
+| Pages se reconstruye solo si cambia `frontend/**` o el motor de Quantum (`backend/app/services/simulador/quantum/**`), pero el paquete de datos se publica a mano | Si sube `VERSION_MOTOR`: fusione a `main`, espere a Pages y publique el paquete enseguida. El publicador rechaza un motor distinto del de `main` |
 | `wh-api` no comprime las respuestas | El paquete de Quantum pesa 2,4 MB sin gzip (≈0,5 MB comprimido); confirme la compresión en el servidor de la UCN |
 | El token del PIN solo permite `GET`/`HEAD` en `wh-api`, salvo `POST /simulador/quantum/asistente/consulta` | Toda escritura en Pages va al navegador. Una excepción nueva se abre por ruta exacta, con tope de largo y límite de uso |
 | Cada publicación del Simulador reemplaza todas sus rutas en una transacción | Publique desde una base local al día: también republica Vacantes |
+| Publicar desde una rama atrasada o con datos a medio construir reemplazaba datos buenos | Los publicadores de Neural y Simulador lo bloquean; el de Percepción todavía no (ver `docs/github-pages.md`) |
 | La red del warehouse es interna (`172.16.…`) | Publique desde la red de la UCN o con VPN |
 
 ## Referencias

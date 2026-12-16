@@ -22,6 +22,14 @@ response count, total bytes, the largest route and timing.
 
 Exit code: 0 ok; 1 failure; 2 usage/configuration. `--dry-run` collects and checks, then stops (no `--destino` needed).
 
+GUARDS
+------
+A real run refuses (exit 1, "Nothing was published.") when (a) the code is outdated: uncommitted changes in backend/app, backend/sql or
+scripts, or commits in origin/main touching them that this checkout lacks, or freshness cannot be verified (git fetch fails); or (b) the data
+is incomplete: any body is `{"disponible": false}`, or the published row count would drop by more than 10% (checked inside the
+transaction before the DELETE; an empty destination is fine). `--dry-run` reports the code problems as warnings.
+`--permitir-codigo-distinto` downgrades (a) to warnings; `--permitir-datos-incompletos` skips (b).
+
 Usage:
     backend\\.venv\\Scripts\\python.exe -I scripts/publicar_warehouse_neural.py --dry-run
     backend\\.venv\\Scripts\\python.exe -I scripts/publicar_warehouse_neural.py --destino <url>
@@ -47,9 +55,11 @@ for _p in (str(BACKEND), str(Path(__file__).resolve().parent)):
 from sqlalchemy import create_engine, text  # noqa: E402
 from sqlalchemy.engine import Engine, make_url  # noqa: E402
 
+from _guardas_publicacion import reduccion_excesiva, respuestas_no_disponibles, revisar_codigo  # noqa: E402
 from _neural_publicacion import canonizar, combinaciones, revisar_identidad  # noqa: E402
 
 VAR_ORIGEN = "NEURAL_DATABASE_URL"
+RUTAS_CODIGO = ("backend/app", "backend/sql", "scripts")
 VAR_DESTINO = "NEURAL_WH_DATABASE_URL"
 VERSION_EXPORTADOR = "2026-11-19"
 LOTE = 200
@@ -184,10 +194,11 @@ def _copiar_grants(con, esquema: str, salida) -> None:
 
 
 def publicar(destino_url: str | None, esquema: str, respuestas: list[tuple[str, str, bytes]], dry_run: bool,
-             salida=print) -> int:
+             salida=print, *, permitir_incompletos: bool = False) -> int:
     """Checks the responses and (unless `dry_run`) replaces the published set in one transaction. Exit code (0 ok, 1 failure).
 
-    The identity gate runs first on every body: any offender aborts before the destination is touched."""
+    The identity gate runs first on every body: any offender aborts before the destination is touched. Unless `permitir_incompletos`,
+    a `disponible: false` body aborts too, and so does a drop of more than 10% of the published rows (inside the transaction)."""
     t0 = time.monotonic()
     if not _NOMBRE_ESQUEMA.fullmatch(esquema):
         salida("Invalid schema name (lowercase letters, digits and underscore only).")
@@ -211,6 +222,10 @@ def publicar(destino_url: str | None, esquema: str, respuestas: list[tuple[str, 
     if repetidas:
         salida(f"Duplicate (ruta, consulta) keys: {len(repetidas)}; first ruta: {repetidas[0]}. Nothing was published.")
         return 1
+    no_disponibles = respuestas_no_disponibles(respuestas)
+    if no_disponibles and not permitir_incompletos:
+        salida(f"Routes answering disponible=false ({len(no_disponibles)}): {', '.join(no_disponibles[:5])}. Nothing was published.")
+        return 1
     total = sum(len(c) for _, _, c in respuestas)
     mayor = max(respuestas, key=lambda r: len(r[2]), default=None)
     salida(f"Responses: {len(respuestas)}; total bytes: {total}"
@@ -228,6 +243,10 @@ def publicar(destino_url: str | None, esquema: str, respuestas: list[tuple[str, 
             for sentencia in _sentencias(esquema):
                 con.execute(text(sentencia))
             _copiar_grants(con, esquema, salida)
+            actuales = con.execute(text(f'SELECT count(*) FROM "{esquema}".neural_respuesta')).scalar() or 0
+            if reduccion_excesiva(int(actuales), len(respuestas)) and not permitir_incompletos:
+                raise PublicacionError(f"The published set has {actuales} responses and the new one only {len(respuestas)} "
+                                       "(more than 10% fewer). Nothing was published.")
             con.execute(text(f'DELETE FROM "{esquema}".neural_respuesta'))
             con.execute(text(f'DELETE FROM "{esquema}".neural_publicacion'))
             insert = text(f'INSERT INTO "{esquema}".neural_respuesta (ruta, consulta, contenido, generado_en) '
@@ -239,6 +258,9 @@ def publicar(destino_url: str | None, esquema: str, respuestas: list[tuple[str, 
                              "(id, publicado_en, version_exportador, respuestas, bytes) "
                              "VALUES (1, :ahora, :v, :n, :b)"),
                         {"ahora": ahora, "v": VERSION_EXPORTADOR, "n": len(respuestas), "b": total})
+    except PublicacionError as exc:   # a guard refused: the transaction rolled back, the message is safe
+        salida(str(exc))
+        return 1
     except Exception as exc:   # noqa: BLE001 - the driver message may carry the URL or values
         salida(f"Write failed ({type(exc).__name__}). Nothing was published.")
         return 1
@@ -257,6 +279,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--destino", default=None, help=f"warehouse URL (or {VAR_DESTINO}); never printed")
     ap.add_argument("--esquema", default="percepcion", help="destination schema (default percepcion)")
     ap.add_argument("--dry-run", action="store_true", help="collect and check; write nothing")
+    ap.add_argument("--permitir-codigo-distinto", action="store_true",
+                    help="publish even if the code is outdated or has uncommitted changes (warns instead of refusing)")
+    ap.add_argument("--permitir-datos-incompletos", action="store_true",
+                    help="publish even if a route is disponible=false or the published set shrinks by more than 10%%")
     args = ap.parse_args(argv)
 
     for flujo in (sys.stdout, sys.stderr):
@@ -281,6 +307,14 @@ def main(argv: list[str] | None = None) -> int:
             print("URLs must be PostgreSQL URLs (postgresql+psycopg://...).", file=sys.stderr)
             return 2
 
+    problemas = revisar_codigo(RAIZ, RUTAS_CODIGO)
+    if problemas:
+        for p in problemas:
+            print(("WARNING: " if args.dry_run or args.permitir_codigo_distinto else "ERROR: ") + p, file=sys.stderr)
+        if not (args.dry_run or args.permitir_codigo_distinto):
+            print("Nothing was published.", file=sys.stderr)
+            return 1
+
     try:
         if destino:
             if _extremo(origen) == _extremo(destino):
@@ -295,7 +329,8 @@ def main(argv: list[str] | None = None) -> int:
                 eng_o.dispose()
                 eng_d.dispose()
         respuestas = recolectar(origen)
-        return publicar(destino or None, args.esquema, respuestas, args.dry_run)
+        return publicar(destino or None, args.esquema, respuestas, args.dry_run,
+                        permitir_incompletos=args.permitir_datos_incompletos)
     except PublicacionError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

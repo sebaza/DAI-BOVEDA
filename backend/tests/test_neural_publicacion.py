@@ -188,9 +188,19 @@ def test_publicar_crea_tablas_y_filas(destino):
         eng.dispose()
     assert tuple(fila) == (3, sum(len(b) for _, _, b in _tres()), "2026-11-19")
     assert acento == {"jerarquia": []}
-    # a second run replaces, it does not accumulate
-    assert publicar(destino, ESQUEMA, _tres()[:2], dry_run=False) == 0
+    # a second run replaces, it does not accumulate (3 -> 2 rows is a drop of more than 10%: needs the override)
+    assert publicar(destino, ESQUEMA, _tres()[:2], dry_run=False, permitir_incompletos=True) == 0
     assert _conteos(destino) == (2, 1)
+
+
+@_necesita_dev
+def test_publicar_rechaza_reduccion_excesiva_sin_permiso(destino):
+    from publicar_warehouse_neural import publicar
+
+    assert publicar(destino, ESQUEMA, _tres(), dry_run=False) == 0
+    salida = []
+    assert publicar(destino, ESQUEMA, _tres()[:2], dry_run=False, salida=salida.append) == 1
+    assert _conteos(destino) == (3, 1) and not any("Write failed" in s for s in salida)
 
 
 @_necesita_dev
@@ -266,3 +276,144 @@ def test_publicar_sin_duplicados_sigue_normal():
     salida = []
     assert publicar(None, "percepcion", _tres(), dry_run=True, salida=salida.append) == 0
     assert not any("Duplicate" in s for s in salida)
+
+
+# --------------------------------------------------------------------------- #
+# Guards (no database): incomplete data, outdated code, in-transaction reduction check
+# --------------------------------------------------------------------------- #
+class _Resultado:
+    def __init__(self, valor):
+        self.valor = valor
+
+    def scalar(self):
+        return self.valor
+
+    scalar_one = scalar
+
+
+class _FalsaConexion:
+    def __init__(self, existentes):
+        self.existentes, self.sentencias = existentes, []
+
+    def execute(self, stmt, params=None):
+        sql = str(stmt)
+        self.sentencias.append(sql)
+        if "count(*)" in sql:
+            return _Resultado(self.existentes)
+        return _Resultado(None)   # to_regclass: the reference table does not exist
+
+
+class _FalsoMotor:
+    def __init__(self, existentes):
+        self.con, self.cerrado = _FalsaConexion(existentes), False
+
+    def begin(self):
+        from contextlib import contextmanager
+
+        @contextmanager
+        def cm():
+            yield self.con
+        return cm()
+
+    def dispose(self):
+        self.cerrado = True
+
+
+def _publicar_con_motor(monkeypatch, existentes, respuestas, **kw):
+    import publicar_warehouse_neural as mod
+
+    motor = _FalsoMotor(existentes)
+    monkeypatch.setattr(mod, "create_engine", lambda *a, **k: motor)
+    salida = []
+    codigo = mod.publicar("postgresql+psycopg://u:p@h/x", "percepcion", respuestas, dry_run=False, salida=salida.append, **kw)
+    return codigo, motor, salida
+
+
+def _muchas(n):
+    return [("/neural/r", str(i), b"{}") for i in range(n)]
+
+
+def test_publicar_rechaza_respuestas_no_disponibles_tambien_en_dry_run():
+    from publicar_warehouse_neural import publicar
+
+    malas = [*_tres(), ("/neural/calidad", "x=1", b'{"disponible":false}')]
+    salida = []
+    assert publicar(None, "percepcion", malas, dry_run=True, salida=salida.append) == 1
+    assert any("/neural/calidad?x=1" in s and "Nothing was published" in s for s in salida)
+    assert not any(s.startswith("Responses:") for s in salida)
+    assert publicar(None, "percepcion", malas, dry_run=True, salida=lambda *_: None, permitir_incompletos=True) == 0
+
+
+def test_no_disponibles_aborta_antes_de_tocar_el_destino(monkeypatch):
+    import publicar_warehouse_neural as mod
+
+    monkeypatch.setattr(mod, "create_engine", lambda *a, **k: (_ for _ in ()).throw(AssertionError("destination touched")))
+    malas = [("/neural/calidad", "", b'{"disponible":false}')]
+    assert mod.publicar("postgresql+psycopg://u:p@h/x", "percepcion", malas, dry_run=False, salida=lambda *_: None) == 1
+
+
+def test_reduccion_excesiva_no_borra_nada_y_no_dice_write_failed(monkeypatch):
+    codigo, motor, salida = _publicar_con_motor(monkeypatch, 100, _muchas(80))
+    assert codigo == 1 and motor.cerrado
+    assert not any("DELETE" in s or "INSERT" in s for s in motor.con.sentencias)
+    texto = "\n".join(salida)
+    assert "Write failed" not in texto and "Nothing was published" in texto and "100" in texto and "80" in texto
+
+
+def test_reduccion_menor_al_diez_por_ciento_y_destino_vacio_pasan(monkeypatch):
+    codigo, motor, _ = _publicar_con_motor(monkeypatch, 100, _muchas(91))
+    assert codigo == 0 and any("DELETE" in s for s in motor.con.sentencias)
+    codigo, motor, _ = _publicar_con_motor(monkeypatch, 0, _muchas(3))
+    assert codigo == 0 and any("DELETE" in s for s in motor.con.sentencias)
+
+
+def test_permitir_incompletos_salta_la_reduccion(monkeypatch):
+    codigo, motor, _ = _publicar_con_motor(monkeypatch, 100, _muchas(5), permitir_incompletos=True)
+    assert codigo == 0 and any("DELETE" in s for s in motor.con.sentencias)
+
+
+def _parchar_main(monkeypatch, problemas, llamadas):
+    import publicar_warehouse_neural as mod
+
+    monkeypatch.setattr(mod, "revisar_codigo", lambda raiz, rutas, **k: (llamadas.append(("git", tuple(rutas), k)) or problemas))
+    monkeypatch.setattr(mod, "recolectar", lambda origen, **k: (llamadas.append(("recolectar",)) or _tres()))
+    monkeypatch.setattr(mod, "publicar", lambda *a, **k: (llamadas.append(("publicar", k)) or 0))
+    monkeypatch.setattr(mod, "_misma_instancia", lambda *a: False)
+    monkeypatch.setattr(mod, "create_engine", lambda *a, **k: type("E", (), {"dispose": lambda s: None})())
+    return mod
+
+
+_ARGS = ["--origen", "postgresql+psycopg://u:p@localhost/x", "--destino", "postgresql+psycopg://u:p@otro/x"]
+
+
+def test_main_real_con_codigo_desactualizado_no_recolecta(monkeypatch, capsys):
+    llamadas = []
+    mod = _parchar_main(monkeypatch, ["behind by 2"], llamadas)
+    assert mod.main(_ARGS) == 1
+    err = capsys.readouterr().err
+    assert "behind by 2" in err and "Nothing was published." in err
+    assert [x[0] for x in llamadas] == ["git"] and llamadas[0][1] == ("backend/app", "backend/sql", "scripts")
+
+
+def test_main_dry_run_avisa_y_sigue(monkeypatch, capsys):
+    llamadas = []
+    mod = _parchar_main(monkeypatch, ["behind by 2"], llamadas)
+    assert mod.main(["--origen", "postgresql+psycopg://u:p@localhost/x", "--dry-run"]) == 0
+    assert "behind by 2" in capsys.readouterr().err
+    assert [x[0] for x in llamadas] == ["git", "recolectar", "publicar"]
+
+
+def test_main_con_flag_continua_y_pasa_permitir_incompletos(monkeypatch, capsys):
+    llamadas = []
+    mod = _parchar_main(monkeypatch, ["behind by 2"], llamadas)
+    assert mod.main([*_ARGS, "--permitir-codigo-distinto", "--permitir-datos-incompletos"]) == 0
+    assert "behind by 2" in capsys.readouterr().err
+    assert llamadas[-1] == ("publicar", {"permitir_incompletos": True})
+
+
+def test_main_valida_argumentos_antes_del_git(monkeypatch):
+    llamadas = []
+    mod = _parchar_main(monkeypatch, [], llamadas)
+    monkeypatch.delenv("NEURAL_WH_DATABASE_URL", raising=False)
+    assert mod.main(["--origen", "postgresql+psycopg://u:p@localhost/x"]) == 2
+    assert llamadas == []
