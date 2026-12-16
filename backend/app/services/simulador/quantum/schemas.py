@@ -317,6 +317,17 @@ class ResultadoCampus(BaseModel):
     costos: InfoCostosCampus | None = None
 
 
+class ReferenciaCrecimiento(BaseModel):
+    """Illustration (never a forecast): expected enrolment and entrants of the view scope if the yearly intake grew ``pct`` % from the cut year
+    to ``hasta`` (linear, flat after) while everything else stays as in the base. Aligned with ``anios``; expectation only, no band."""
+
+    pct: float
+    desde: int
+    hasta: int
+    ingresos: list[float]
+    matricula_activa: list[float]
+
+
 class ResultadoEjecucion(BaseModel):
     version_datos: str
     version_vigente: bool
@@ -349,6 +360,8 @@ class ResultadoEjecucion(BaseModel):
     radiografia: ResultadoRadiografia | None = None
     # Expected students and income per unit and program over the whole university (independent of the view scope).
     campus: ResultadoCampus | None = None
+    # Base with the intake growing linearly (D149); ``None`` when the scope has no base entrants. Optional output: older results lack it.
+    referencia_crecimiento: ReferenciaCrecimiento | None = None
 
 
 class CatalogoPrograma(BaseModel):
@@ -434,6 +447,8 @@ class PuntoOficial(BaseModel):
     anio: int
     matricula_oficial: float
     programas: int
+    # ``False`` when the figure adds only the programs that have their own SIES figure (it is not the institution total).
+    completo: bool = True
 
 
 class BaseQuantum(BaseModel):

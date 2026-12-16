@@ -13,7 +13,7 @@ import hashlib
 import io
 import json
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -28,15 +28,19 @@ from app.services.simulador.quantum.finanzas import AjustesFinanzas, Finanzas
 from app.services.simulador.quantum.identidad import huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, semestres_del_horizonte, sortear_tasas
 from app.services.simulador.quantum.palancas import (
-    _EFECTO, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, CONTABLES_COSTO, CONTABLES_INGRESO, RANGOS, Alcance, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
+    _EFECTO, _anios_proyectados, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, CONTABLES_COSTO, CONTABLES_INGRESO, RANGOS, Alcance, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
     limite_absoluto, metrica_base, parte_eliminacion, resolver, titulacion_base, validar)
 from app.services.simulador.quantum.schemas import (
     Banda, BaseQuantum, CarreraCampus, CatalogoPrograma, ComponenteCosto, FilaCohorte, FilaIngresoUnidad, FilaMargenUnidad, Flujo, HistoricoPalanca, IngresoPagador,
-    InfoCostosCampus, Metricas, OrigenValidado, PalancaDescriptor, UnidadCampus,
+    InfoCostosCampus, Metricas, OrigenValidado, PalancaDescriptor, ReferenciaCrecimiento, UnidadCampus,
     FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoCampus, ResultadoEjecucion, ResultadoFinanzas, ResultadoMargen,
     Serie, SerieValidada,
     SolicitudBarrido, Validacion)
 
+
+# Reference with intake growth (D149): total growth of the yearly intake, reached in ``ANIO_CRECIMIENTO`` and linear from the first projected year.
+PCT_CRECIMIENTO = 8.0
+ANIO_CRECIMIENTO = 2041
 
 SERIES = ("matricula_activa", "ingresos", "traslados_entrantes", "egresos", "titulados", "cambio_programa", "eliminacion", "dejo_ucn")
 FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
@@ -48,8 +52,8 @@ MOTIVO_TITULACION = ("Los titulados no se pueden medir en este alcance (menos de
 SUPUESTOS = [
     "Las tasas de egreso, cambio de programa y salida se estiman con los últimos cinco años cerrados y se suponen estables durante todo el horizonte.",
     "Las tasas de egreso dan más peso a los años recientes (vida media de 2 años) y dejan fuera el último periodo de la ventana, cuyo registro de egresos aún está incompleto.",
-    "La matrícula activa de cada año corresponde al primer semestre (AAAA10) y sigue las definiciones de DAI Neural; no es la cifra oficial.",
-    "Los ingresos de cada año repiten los de la última cohorte observada, salvo que una variable los modifique.",
+    "La matrícula activa de cada año cuenta a quienes siguen después de las salidas del primer semestre (AAAA10) y sigue las definiciones de DAI Neural; no es la cifra oficial.",
+    "Los ingresos de cada año repiten los de la última cohorte observada, salvo que una variable los modifique: la base no proyecta crecimiento de ingresos y la referencia con crecimiento es solo una ilustración.",
     "Los egresos anteriores al corte no se convierten en titulados, así que la titulación de los primeros años proyectados queda subestimada.",
     "Una carrera nueva, sin datos hasta su plazo de egreso, usa desde ahí las tasas de las carreras con historia de su facultad (o de igual duración en la UCN).",
     "El año de corte solo tiene su segundo semestre proyectado: sus flujos son de medio año. Los demás años suman sus dos semestres.",
@@ -296,6 +300,27 @@ def _proyeccion(paquete: datos.Paquete, version: str, ajustes: Ajustes, esc: Esc
     return proy
 
 
+def _referencia_crecimiento(paquete: datos.Paquete, ajustes_base: Ajustes, esc: Escenario, idx: np.ndarray, cancelada: Callable[[], bool]
+                            ) -> Optional[ReferenciaCrecimiento]:
+    """Expected enrolment and entrants of the view scope when the base intake of each projected year ``y`` is multiplied by
+    ``1 + PCT_CRECIMIENTO % * (y - cut) / (ANIO_CRECIMIENTO - cut)`` (flat after ``ANIO_CRECIMIENTO``): the same expected row as the ``matricula_nueva``
+    lever (gradual up to that year), but fixed (no levers, whatever the horizon) and without bands. Zero realizations: deterministic and cheap, so it
+    is neither cached nor kept in ``_PROYECCIONES``. ``None`` when the scope has no base entrants."""
+    if not np.asarray(paquete.ingresos_base, dtype=float)[idx].sum() > 0:
+        return None
+    anios = _anios_proyectados(paquete.motor, esc)
+    corte, tramo = anios[0] - 1, max(ANIO_CRECIMIENTO - anios[0] + 1, 1)
+    factor = np.array([1.0] + [1.0 + PCT_CRECIMIENTO / 100.0 * min(y - corte, tramo) / tramo for y in anios])
+    ajustes = replace(ajustes_base, ingresos=np.asarray(ajustes_base.ingresos, dtype=float) * factor[:, None])
+    with _CANDADO:
+        if cancelada():
+            raise EjecucionCancelada()
+        proy = proyectar(paquete.motor, ajustes, semestres_del_horizonte(esc.horizonte_anios), 0, esc.semilla, semestral=False)
+    agg = agregar(proy, idx)
+    return ReferenciaCrecimiento(pct=PCT_CRECIMIENTO, desde=corte, hasta=ANIO_CRECIMIENTO, ingresos=[float(v) for v in agg["ingresos"][0]],
+                                 matricula_activa=[float(v) for v in agg["matricula_activa"][0]])
+
+
 def _tasas_de_la_semilla(paquete: datos.Paquete, version: str, esc: Escenario) -> np.ndarray:
     """The parameter draws the run of ``esc`` used (cached by ``_proyeccion``); drawn again, bitwise the same, when the cache no longer holds them."""
     clave = (version, esc.realizaciones, esc.semilla)
@@ -412,7 +437,8 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         diferencia_pct=pct, acumulado=acumulado, flujos=_flujos(agg_e, proy_e.semestral["stock"][0][:, idx].sum(-1), anios),
         cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios, medible), rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible,
         periodos_por_anio=[por_anio.get(a, []) for a in anios], avisos=avisos, supuestos=supuestos, aviso_validacion=modulo_validacion.aviso_validacion(bt),
-        finanzas=finanzas, radiografia=radiografia_, campus=_campus(esc, motor, paquete, fin, proy_b, proy_e, montos_b, montos_e, costos))
+        finanzas=finanzas, radiografia=radiografia_, campus=_campus(esc, motor, paquete, fin, proy_b, proy_e, montos_b, montos_e, costos),
+        referencia_crecimiento=_referencia_crecimiento(paquete, ajustes_base, esc, idx, cancelada))
 
 
 def _campus(esc: Escenario, motor, paquete: datos.Paquete, fin: Optional[Finanzas], proy_b, proy_e, montos_b, montos_e,
@@ -805,6 +831,26 @@ def _ofrecida(tipo: str, fin: Optional[Finanzas], costos: Optional[Costos], alca
     return fin is not None or tipo not in CONTABLES
 
 
+def _oficial(p: datos.Paquete, alcance: Alcance, cods: Sequence[str]) -> List[PuntoOficial]:
+    """Official enrolment points of the scope (years from ``historico_desde``). The whole UCN uses the institution total of the data version
+    (``meta.oficial_ucn``, D149) when it has it, with ``programas`` still counting the programs with their own SIES figure. Otherwise the figure
+    adds only the programs that have their own SIES figure and is flagged ``completo=False`` in a year in which some program of the scope with
+    active enrolment lacks one: it is then a partial sum, not the total."""
+    desde = p.historico_desde
+    total = (p.meta or {}).get("oficial_ucn") if alcance.tipo == "ucn" else None
+    anios = sorted({int(f["anio"]) for c in cods for f in p.oficial.get(c) or [] if int(f["anio"]) >= desde})
+    por_anio = {a: [float(f["matricula_oficial"]) for c in cods for f in p.oficial.get(c) or [] if int(f["anio"]) == a] for a in anios}
+    if total:
+        oficiales = {int(f["anio"]): float(f["matricula_oficial"]) for f in total if int(f["anio"]) >= desde}
+        return [PuntoOficial(anio=a, matricula_oficial=v, programas=len(por_anio.get(a, [])), completo=True) for a, v in sorted(oficiales.items())]
+    con_cifra = {c: {int(f["anio"]) for f in p.oficial.get(c) or []} for c in cods}
+    puntos = []
+    for a in anios:
+        faltan = any(float(f.get("matricula_activa") or 0) > 0 for c in cods if a not in con_cifra[c] for f in p.serie.get(c) or [] if int(f["anio"]) == a)
+        puntos.append(PuntoOficial(anio=a, matricula_oficial=sum(por_anio[a]), programas=len(por_anio[a]), completo=not faltan))
+    return puntos
+
+
 def base(insumos: Insumos, tipo: str, valor: str) -> BaseQuantum:
     """Catalogue, levers, history and official figures of the data version of ``insumos``, for the scope ``tipo`` / ``valor`` (comma-separated)."""
     version, p, fin = insumos.version_datos, insumos.paquete, insumos.fin
@@ -827,10 +873,7 @@ def base(insumos: Insumos, tipo: str, valor: str) -> BaseQuantum:
                                   **dict(zip(("base", "historico"), (titulos[0], None) if t == "titulacion" else _efecto(p, idx, t))))
                for t, u in _UNIDADES.items() if _ofrecida(t, fin, insumos.costos, alcance)]
     historico = [PuntoHistorico(**f) for f in _agregado_anual(p.serie, cods, p.historico_desde, list(PuntoHistorico.model_fields)[1:])]
-    oficial = []
-    for a in sorted({int(f["anio"]) for c in cods for f in p.oficial.get(c) or [] if int(f["anio"]) >= p.historico_desde}):
-        cifras = [float(f["matricula_oficial"]) for c in cods for f in p.oficial.get(c) or [] if int(f["anio"]) == a]
-        oficial.append(PuntoOficial(anio=a, matricula_oficial=sum(cifras), programas=len(cifras)))
+    oficial = _oficial(p, alcance, cods)
     pesos = {c: float(p.motor.stock[i].sum()) for i, c in zip(idx, cods)}
     con_dato = [c for c in cods if c in p.interrupcion and pesos[c] > 0]
     interrupcion = float(np.average([p.interrupcion[c] for c in con_dato], weights=[pesos[c] for c in con_dato])) if con_dato else None

@@ -67,14 +67,15 @@ def esc(horizonte=5, realizaciones=60, semilla=3, valor=3.0, vista=None, nombre=
 
 
 def contar_proyecciones(monkeypatch, demora: float = 0.0):
-    """Wraps the engine as the service calls it: number of calls and the largest number of runs in flight at once."""
+    """Wraps the engine as the service calls it: number of calls and the largest number of runs in flight at once. The deterministic reference run
+    with intake growth (D149, zero realizations) is not counted as a call, but it does count as a run in flight."""
     original = nucleo.proyectar
     cuenta = {"llamadas": 0, "activas": 0, "max_activas": 0}
     candado = threading.Lock()
 
     def envuelta(*args, **kwargs):
         with candado:
-            cuenta["llamadas"] += 1
+            cuenta["llamadas"] += 0 if args[3] == 0 else 1
             cuenta["activas"] += 1
             cuenta["max_activas"] = max(cuenta["max_activas"], cuenta["activas"])
         try:
