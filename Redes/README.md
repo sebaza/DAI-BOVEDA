@@ -23,7 +23,7 @@ Desde esta carpeta, con el entorno de la Bóveda:
 ../backend/.venv/Scripts/python.exe -m pytest -q
 ```
 
-Con el entorno de ML (`.venv-ml/Scripts/python.exe -m pytest -q`) corren además las pruebas de snapshots, modelos y métricas; con el entorno de la Bóveda esas pruebas se omiten (`importorskip` de pandas/sklearn/torch). Las pruebas unitarias no necesitan base de datos. Las de `tests/integration/` se omiten si faltan las variables `DEV_*`; `test_build_core.py` crea y borra el esquema `neural_test`.
+El entorno de ML se instala desde `requirements.txt` de esta carpeta (versiones fijas; instrucciones dentro del archivo). Con ese entorno (`.venv-ml/Scripts/python.exe -m pytest -q`) corren además las pruebas de snapshots, modelos y métricas; con el entorno de la Bóveda esas pruebas se omiten (`importorskip` de pandas/sklearn/torch). Las pruebas unitarias no necesitan base de datos. Las de `tests/integration/` se omiten si faltan las variables `DEV_*`; `test_build_core.py` crea y borra el esquema `neural_test`.
 
 ## Migraciones
 

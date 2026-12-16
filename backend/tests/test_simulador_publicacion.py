@@ -121,8 +121,11 @@ def test_main_exige_origen_y_destino(monkeypatch, capsys):
     assert "Missing destination" in err and "p@" not in err
 
 
-def test_main_rechaza_origen_igual_a_destino(capsys):
+def test_main_rechaza_origen_igual_a_destino(monkeypatch, capsys):
+    import publicar_warehouse_simulador as mod
     from publicar_warehouse_simulador import main
+
+    monkeypatch.setattr(mod, "revisar_codigo", lambda *a, **k: [])
 
     url = "postgresql+psycopg://u:p@localhost:5432/x"
     assert main(["--origen", url, "--destino", url]) == 2
@@ -269,9 +272,166 @@ def test_publicar_crea_tablas_y_filas(destino):
 
 
 @_necesita_dev
+def test_publicar_rechaza_si_falta_una_ruta_publicada_sin_permiso(destino):
+    from publicar_warehouse_simulador import publicar
+
+    dos = _una() + [("/simulador/otra", "", b"{}")]
+    assert publicar(destino, ESQUEMA, dos, dry_run=False) == 0
+    assert publicar(destino, ESQUEMA, _una(), dry_run=False) == 1
+    assert _conteos(destino) == (2, 1)
+    assert publicar(destino, ESQUEMA, _una(), dry_run=False, permitir_incompletos=True) == 0
+
+
+@_necesita_dev
 def test_publicar_falla_identidad_no_toca_destino(destino):
     from publicar_warehouse_simulador import publicar
 
     assert publicar(destino, ESQUEMA, _una(), dry_run=False) == 0
     assert publicar(destino, ESQUEMA, [(RUTA, "", b'{"rut":"1"}')], dry_run=False) == 1
     assert _conteos(destino) == (1, 1)
+
+
+# --------------------------------------------------------------------------- #
+# Guards (no database)
+# --------------------------------------------------------------------------- #
+class _Resultado:
+    def __init__(self, valor):
+        self.valor = valor
+
+    def scalar(self):
+        return self.valor
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return list(self.valor)
+
+
+class _FalsaConexion:
+    def __init__(self, version, rutas):
+        self.version, self.rutas, self.sentencias = version, rutas, []
+
+    def execute(self, stmt, params=None):
+        sql = str(stmt)
+        self.sentencias.append(sql)
+        if "version_datos" in sql:
+            return _Resultado(self.version)
+        if sql.lstrip().startswith("SELECT ruta"):
+            return _Resultado(self.rutas)
+        return _Resultado(None)   # to_regclass: the reference table does not exist
+
+
+class _FalsoMotor:
+    def __init__(self, version, rutas):
+        self.con, self.cerrado = _FalsaConexion(version, rutas), False
+
+    def begin(self):
+        from contextlib import contextmanager
+
+        @contextmanager
+        def cm():
+            yield self.con
+        return cm()
+
+    def dispose(self):
+        self.cerrado = True
+
+
+def _cuerpos(version):
+    doc = json.dumps({"version_datos": version}).encode()
+    return [(RUTA, "", b'{"disponible":true}'), (RUTA_QUANTUM, "", doc), (RUTA_ASISTENTE, "", doc)]
+
+
+def _con_motor(monkeypatch, version, rutas, respuestas, **kw):
+    import publicar_warehouse_simulador as mod
+
+    motor = _FalsoMotor(version, rutas)
+    monkeypatch.setattr(mod, "create_engine", lambda *a, **k: motor)
+    salida = []
+    codigo = mod.publicar("postgresql+psycopg://u:p@h/x", "percepcion", respuestas, dry_run=False, salida=salida.append, **kw)
+    return codigo, motor, salida
+
+
+def _hubo_borrado(motor):
+    return any("DELETE" in s or "INSERT" in s for s in motor.con.sentencias)
+
+
+def test_rechaza_version_datos_mas_antigua_sin_borrar(monkeypatch):
+    codigo, motor, salida = _con_motor(monkeypatch, "q202612150000", [RUTA, RUTA_QUANTUM, RUTA_ASISTENTE], _cuerpos("q202601010000"))
+    assert codigo == 1 and motor.cerrado and not _hubo_borrado(motor)
+    texto = "\n".join(salida)
+    assert "Write failed" not in texto and "Nothing was published" in texto and "older" in texto
+
+
+def test_rechaza_si_falta_una_ruta_publicada_sin_borrar(monkeypatch):
+    codigo, motor, salida = _con_motor(monkeypatch, "q202601010000", [RUTA, RUTA_QUANTUM, "/simulador/vieja"], _cuerpos("q202601010000"))
+    assert codigo == 1 and not _hubo_borrado(motor) and any("/simulador/vieja" in s for s in salida)
+
+
+def test_version_igual_o_nueva_y_destino_vacio_pasan(monkeypatch):
+    rutas = [RUTA, RUTA_QUANTUM, RUTA_ASISTENTE]
+    for version, publicadas in (("q202601010000", rutas), ("q202501010000", rutas), (None, [])):
+        codigo, motor, _ = _con_motor(monkeypatch, version, publicadas, _cuerpos("q202601010000"))
+        assert codigo == 0 and _hubo_borrado(motor)
+
+
+def test_formato_de_version_desconocido_no_se_compara(monkeypatch):
+    codigo, motor, _ = _con_motor(monkeypatch, "v9", [RUTA], _cuerpos("v1"))
+    assert codigo == 0 and _hubo_borrado(motor)
+
+
+def test_permitir_incompletos_salta_las_guardas_de_la_transaccion(monkeypatch):
+    codigo, motor, _ = _con_motor(monkeypatch, "q202612150000", ["/simulador/vieja"], _cuerpos("q202601010000"), permitir_incompletos=True)
+    assert codigo == 0 and _hubo_borrado(motor)
+
+
+def test_rechaza_respuesta_no_disponible_incluso_en_dry_run():
+    from publicar_warehouse_simulador import publicar
+
+    salida = []
+    malas = [(RUTA, "", b'{"disponible":false,"programas":[]}')]
+    assert publicar(None, "percepcion", malas, dry_run=True, salida=salida.append) == 1
+    assert any(RUTA in s and "Nothing was published" in s for s in salida)
+    assert publicar(None, "percepcion", malas, dry_run=True, salida=lambda *_: None, permitir_incompletos=True) == 0
+
+
+def _parchar_main(monkeypatch, problemas, llamadas):
+    import publicar_warehouse_simulador as mod
+
+    monkeypatch.setattr(mod, "revisar_codigo", lambda raiz, rutas, **k: (llamadas.append(("git", tuple(rutas), k)) or problemas))
+    monkeypatch.setattr(mod, "recolectar", lambda origen, **k: (llamadas.append(("recolectar",)) or _una()))
+    monkeypatch.setattr(mod, "publicar", lambda *a, **k: (llamadas.append(("publicar", k)) or 0))
+    monkeypatch.setattr(mod, "_misma_instancia", lambda *a: False)
+    monkeypatch.setattr(mod, "create_engine", lambda *a, **k: type("E", (), {"dispose": lambda s: None})())
+    return mod
+
+
+_ARGS = ["--origen", "postgresql+psycopg://u:p@localhost/x", "--destino", "postgresql+psycopg://u:p@otro/x"]
+
+
+def test_main_real_con_codigo_desactualizado_no_recolecta(monkeypatch, capsys):
+    llamadas = []
+    mod = _parchar_main(monkeypatch, ["behind by 2"], llamadas)
+    assert mod.main(_ARGS) == 1
+    err = capsys.readouterr().err
+    assert "behind by 2" in err and "Nothing was published." in err
+    assert [x[0] for x in llamadas] == ["git"]
+    assert llamadas[0][1] == ("backend/app", "backend/sql", "scripts")
+    assert llamadas[0][2] == {"identicas": ("backend/app/services/simulador/quantum",)}
+
+
+def test_main_dry_run_avisa_y_sigue(monkeypatch, capsys):
+    llamadas = []
+    mod = _parchar_main(monkeypatch, ["behind by 2"], llamadas)
+    assert mod.main(["--origen", "postgresql+psycopg://u:p@localhost/x", "--dry-run"]) == 0
+    assert "behind by 2" in capsys.readouterr().err
+    assert [x[0] for x in llamadas] == ["git", "recolectar", "publicar"]
+
+
+def test_main_con_flag_continua_y_pasa_permitir_incompletos(monkeypatch, capsys):
+    llamadas = []
+    mod = _parchar_main(monkeypatch, ["behind by 2"], llamadas)
+    assert mod.main([*_ARGS, "--permitir-codigo-distinto", "--permitir-datos-incompletos"]) == 0
+    assert "behind by 2" in capsys.readouterr().err
+    assert llamadas[-1] == ("publicar", {"permitir_incompletos": True})

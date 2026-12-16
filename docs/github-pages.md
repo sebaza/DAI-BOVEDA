@@ -37,8 +37,8 @@ NEXT_PUBLIC_API_BASE_URL=https://api.ejemplo.cl NEXT_PUBLIC_BASE_PATH=/boveda np
 En Git Bash de Windows, antepón `MSYS_NO_PATHCONV=1` (si no, `/boveda` se convierte en una ruta de disco).
 
 El resultado es una **carpeta estática** `frontend/out/` (HTML, JS y CSS). Se sirve tal cual desde
-cualquier hosting estático; no hay servidor Node. No hay workflow de GitHub Actions todavía
-(el destino de hospedaje no está decidido).
+cualquier hosting estático; no hay servidor Node. El workflow «Publicar en GitHub Pages»
+(`.github/workflows/pages.yml`) la compila y publica al llegar cambios a `main`, si pasan las pruebas (`pruebas.yml`).
 
 ## CORS en wh-api
 
@@ -113,6 +113,20 @@ cd backend
 - Al terminar imprime la cantidad de respuestas y de roles a los que copió permisos.
 - Repite el comando después de cada corrida del pipeline de Neural.
 
+**Bloqueos antes de reemplazar lo publicado** (Neural y Simulador). El exportador termina con código 1 y no publica nada si:
+
+| Motivo | Qué hacer | Para continuar igual |
+|---|---|---|
+| Hay cambios sin commit en `backend/app`, `backend/sql` o `scripts`, o faltan commits de `origin/main` en esas carpetas | Actualiza la rama desde `origin/main` | `--permitir-codigo-distinto` |
+| No se pudo consultar GitHub (`git fetch`) | Revisa la conexión | `--permitir-codigo-distinto` |
+| Solo Simulador: el motor de Quantum es distinto del de `origin/main` | Fusiona primero a `main` y espera a Pages | `--permitir-codigo-distinto` |
+| Alguna respuesta dice `disponible: false` | Termina de construir los datos (marts) | `--permitir-datos-incompletos` |
+| Solo Neural: hay más de 10 % menos respuestas que las publicadas | Revisa qué filtros o programas faltan | `--permitir-datos-incompletos` |
+| Solo Simulador: la `version_datos` es más antigua que la publicada, o falta una ruta ya publicada | Publica desde la base al día | `--permitir-datos-incompletos` |
+
+Con `--dry-run`, los problemas de código son solo avisos, una respuesta `disponible: false` igual termina con código 1 y las
+comparaciones con lo ya publicado no se hacen, porque no se consulta el destino.
+
 Al compilar el frontend desde Git Bash de Windows, antepón `MSYS_NO_PATHCONV=1` a `npm run build:pages`
 (ver «Compilar»).
 
@@ -178,6 +192,9 @@ cd backend
 - La escritura es una sola transacción (DDL `backend/sql/011_simulador_publicacion_warehouse.sql`,
   permisos, borrado e inserción): si algo falla, queda la publicación anterior.
 - Repite el comando después de cada corrida de `python -m evaluation.simulador_vacantes` (Redes).
+- Tiene los mismos bloqueos que el exportador de Neural (ver «Bloqueos antes de reemplazar lo publicado»).
+- **Si cambió el motor de Quantum** (`VERSION_MOTOR`): fusiona a `main`, espera a que termine el workflow de Pages y publica
+  enseguida. Entre ambos pasos, Pages rechaza el paquete anterior.
 
 ### Orden de despliegue (obligatorio)
 
