@@ -426,7 +426,7 @@ Solo los honorarios siguen a la matrícula del escenario. La planta y los otros 
 
 **Qué hace.** Muestra los estudiantes y el ingreso por arancel de cada unidad académica sobre el modelo 3D de su sede, año a año. Una columna sobre el edificio de la unidad lleva el valor del escenario y un anillo marca el de la base. La lista de unidades, la ficha y la tabla entregan las mismas cifras sin el mapa. Es una pestaña propia de DAI Simulador, junto a «Escenarios»: las dos comparten variables, escenario y año, y cambiar de pestaña no recalcula.
 
-**Sedes.** La vista abre con «Las dos sedes»: Antofagasta y Coquimbo (campus Guayacán) en un solo recuadro, con la cámara a la misma distancia, así un alto significa lo mismo en los dos mapas. También se puede ver una sola. En pantallas angostas los mapas van uno sobre otro y las etiquetas llevan solo el nombre de la unidad.
+**Sedes.** La vista abre con «Las dos sedes»: Antofagasta y Coquimbo (campus Guayacán), cada una en su recuadro con su nombre y su total, con la cámara a la misma distancia, así un alto significa lo mismo en los dos mapas. También se puede ver una sola. En pantallas angostas los mapas van uno sobre otro y las etiquetas llevan solo el nombre de la unidad.
 
 **Datos.** `ResultadoEjecucion.campus` (`ResultadoCampus`) trae una fila por sede y facultad, y dentro una por carrera, con cuatro series por año: matrícula e ingreso, base y escenario.
 
@@ -444,6 +444,14 @@ Solo los honorarios siguen a la matrícula del escenario. La planta y los otros 
 | Edificios | Conservan su tamaño: el simulador no modela infraestructura |
 | Ingreso | Monto facturado en pesos del año base, no recaudado |
 | Ingreso y costo | Dos columnas por unidad con la misma escala: azul para el ingreso y cobre para el costo. La etiqueta lleva el margen, y los edificios van en naranja si es negativo |
+
+**Medida inicial.** La vista abre en «Ingreso y costo», o en «Ingreso por arancel» si no hay costos. «Estudiantes» queda como segunda opción (D148).
+
+**Cambio del margen (D148).** El total de las dos sedes, el de cada sede, las etiquetas del mapa, la lista, la ficha y la tabla dicen cuánto cambia el margen frente a la base del mismo año, en M$ y en porcentaje.
+
+- **Porcentaje:** (margen del escenario − margen de la base) ÷ margen de la base.
+- **Cuándo no se muestra:** si alguno de los dos márgenes es negativo o si el de la base es menor que 5 % del ingreso (`MARGEN_MINIMO_PCT`). En esos casos el porcentaje engaña y queda solo el monto.
+- **Lectura sin color:** cada cambio lleva flecha y signo.
 
 **Costo y margen por unidad.** Usan el documento de costos de D142 (`quantum_costos`). Sin ese documento, la medida es solo «Ingreso por arancel» y en local un aviso dice que los costos no están cargados.
 
