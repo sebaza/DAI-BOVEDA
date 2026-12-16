@@ -328,3 +328,54 @@ def test_history_flag_is_part_of_the_command_line():
 
     args = D.leer_argumentos(["--solo-historia", "q202612031430"])
     assert args.solo_historia == "q202612031430" and D.leer_argumentos([]).solo_historia is None
+
+
+# --------------------------------------------------------------------------- D149: the official UCN total in the meta row
+def _oficial_falso():
+    from evaluation import vista_historica as VH
+
+    return {"indicadores": {"matricula_pregrado": {VH.UCN: {"2014": {"denominador": 9000}, "2025": {"denominador": 12000}, "2026": {"denominador": 12139},
+                                                           "2027": {"denominador": 13000}}}}}
+
+
+def test_the_document_carries_the_official_ucn_total_bounded_to_the_years_of_the_document():
+    from evaluation.quantum_documento import construir_con
+
+    doc = construir_con(_entradas(), _oficial_falso())
+    assert doc["meta"]["oficial_ucn"] == [{"anio": 2025, "matricula_oficial": 12000}, {"anio": 2026, "matricula_oficial": 12139}]
+    assert "oficial_ucn" not in construir_con(_entradas(), None)["meta"]
+    assert doc["meta"]["huella"] == MQ.huella(doc["programas"])
+
+
+def test_official_only_command_updates_the_meta_row_of_an_existing_version_and_nothing_else():
+    from evaluation import quantum_documento as D
+
+    c = FakeConn(existentes=["q202612031430"])
+    assert D.reemplazar_oficial(c, "q202612031430", _oficial_falso()) == {"quantum_tasas_oficial_ucn": 2}
+    assert c.en_transaccion == 1 and c.rows == []
+    sql = c.sql[-1].upper()
+    assert "UPDATE NEURAL_MART.QUANTUM_TASAS" in sql and "CONTENIDO || " in sql and "COD_PROGRAMA = %S" in sql
+    version, clave, parche = c.params[-1][1], c.params[-1][2], json.loads(c.params[-1][0])
+    assert (version, clave) == ("q202612031430", "meta") and list(parche) == ["oficial_ucn"] and len(parche["oficial_ucn"]) == 2
+    assert not any(w in " ".join(c.sql).upper() for w in ("DELETE", "TRUNCATE", "DROP", "INSERT"))
+
+
+def test_official_only_command_refuses_unknown_versions_missing_official_file_and_other_schemas():
+    from evaluation import quantum_documento as D
+
+    with pytest.raises(ValueError, match="q209901010000"):
+        D.reemplazar_oficial(FakeConn(), "q209901010000", _oficial_falso())
+    with pytest.raises(ValueError, match="oficial_sies"):
+        D.reemplazar_oficial(FakeConn(existentes=["q1"]), "q1", None)
+    with pytest.raises(ValueError, match="oficial_sies"):
+        D.reemplazar_oficial(FakeConn(existentes=["q1"]), "q1", {"indicadores": {}})
+    with pytest.raises(ValueError):
+        MQ.reemplazar_oficial_ucn(FakeConn(existentes=["q1"]), "q1", [{"anio": 2025, "matricula_oficial": 1}], mart_schema="public")
+    with pytest.raises(ValueError, match="rut"):
+        MQ.reemplazar_oficial_ucn(FakeConn(existentes=["q1"]), "q1", [{"anio": 2025, "matricula_oficial": 1, "rut": 1}])
+
+
+def test_official_only_flag_is_part_of_the_command_line():
+    from evaluation import quantum_documento as D
+
+    assert D.leer_argumentos(["--solo-oficial", "q202612031430"]).solo_oficial == "q202612031430" and D.leer_argumentos([]).solo_oficial is None

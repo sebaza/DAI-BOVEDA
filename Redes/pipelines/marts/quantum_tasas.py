@@ -115,3 +115,28 @@ def reemplazar_historia(conn, version_datos: str, historia: Mapping[str, Any], m
                 f"INSERT INTO {mart_schema}.quantum_tasas (version_datos, cod_programa, facultad, contenido) VALUES (%s, %s, %s, %s::jsonb) "
                 "ON CONFLICT (version_datos, cod_programa) DO UPDATE SET contenido = EXCLUDED.contenido, facultad = EXCLUDED.facultad", [fila])
     return {"quantum_tasas_historia": 1}
+
+
+def reemplazar_oficial_ucn(conn, version_datos: str, oficial_ucn: List[Mapping[str, Any]], mart_schema: str = "neural_mart") -> Dict[str, int]:
+    """Adds or replaces ONLY the ``oficial_ucn`` key (D149: official UCN-wide enrollment by year) inside the ``meta`` row of an EXISTING
+    ``version_datos``, in one transaction: the rest of the row, the rates and the programs are not touched (``contenido || {...}`` replaces just that
+    top-level key). Idempotent. ``ValueError`` for a version without ``meta`` row, a schema outside the allow-list, an empty or malformed list or
+    person-level keys."""
+    from ..migrate import ALLOWED_SCHEMAS
+
+    if mart_schema not in ALLOWED_SCHEMAS:
+        raise ValueError(f"schema {mart_schema!r} is not one of {ALLOWED_SCHEMAS}")
+    prohibidas = sorted(set(claves_de_persona(oficial_ucn)))
+    if prohibidas:
+        raise ValueError(f"the official figures hold person-level keys: {', '.join(prohibidas)}")
+    if not oficial_ucn or any(set(f) != {"anio", "matricula_oficial"} for f in oficial_ucn):
+        raise ValueError("oficial_ucn must be a non-empty list of {anio, matricula_oficial}")
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(f"SELECT 1 FROM {mart_schema}.quantum_tasas WHERE version_datos = %s AND cod_programa = %s LIMIT 1",
+                        (str(version_datos), CLAVE_META))
+            if cur.fetchone() is None:
+                raise ValueError(f"version_datos {version_datos!r} does not exist in {mart_schema}.quantum_tasas")
+            cur.execute(f"UPDATE {mart_schema}.quantum_tasas SET contenido = contenido || %s::jsonb WHERE version_datos = %s AND cod_programa = %s",
+                        (a_json({"oficial_ucn": list(oficial_ucn)}), str(version_datos), CLAVE_META))
+    return {"quantum_tasas_oficial_ucn": len(oficial_ucn)}
