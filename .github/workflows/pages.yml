@@ -11,6 +11,8 @@ on:
     branches: ["main"]
     paths:
       - "frontend/**"
+      # Motor de DAI Quantum: el build lo copia desde el backend (frontend/scripts/quantumPy.cjs).
+      - "backend/app/services/simulador/quantum/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -24,7 +26,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Nada se publica si fallan las pruebas del backend (incluye el motor de Quantum) o del frontend.
+  pruebas:
+    uses: ./.github/workflows/pruebas.yml
+    with:
+      solo_sitio: true
+
   build:
+    needs: pruebas
     runs-on: ubuntu-latest
     defaults:
       run:
