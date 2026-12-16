@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 
 import { cuantasUnidades, facultadesElegibles, sedesDeFacultad, verCampus, type NivelCampus } from "../lib/campusNiveles";
 import {
-  BANDA_NEUTRA, COLOR_BAJA, COLOR_NEUTRO, COLOR_SUBE, SEDES_CAMPUS, carrerasSinCosto, filasCampus, marcasDeSede, tieneCostos, tieneIngresos, tieneInvestigacion, ubicacionDe, valorEn,
+  BANDA_NEUTRA, COLOR_BAJA, COLOR_NEUTRO, COLOR_SUBE, MARGEN_MINIMO_PCT, SEDES_CAMPUS, carrerasSinCosto, filasCampus, marcasDeSede, tieneCostos, tieneIngresos, tieneInvestigacion, ubicacionDe, valorEn,
   type MedidaCampus, type SedeCampus,
 } from "../lib/campusUnidades";
 import type { ResultadoCampus, UnidadCampus } from "../lib/quantum";
@@ -40,7 +40,8 @@ export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando,
   const suyas = useMemo(() => (facultad === null ? [] : sedesDeFacultad(completo, facultad)), [completo, facultad]);
   const sede: VistaSede = suyas.length === 1 ? (suyas[0] as SedeCampus) : pideSede;
   const campus = useMemo(() => verCampus(completo, nivel, facultad), [completo, nivel, facultad]);
-  const [pideDinero, setPideDinero] = useState(false);
+  // Abre en ingreso y costo (o solo ingreso, si no hay costos).
+  const [pideDinero, setPideDinero] = useState(true);
   const [seleccion, setSeleccion] = useState<string | null>(null);
   const conIngresos = tieneIngresos(campus) && anioPesos !== null;
   const costos = conIngresos && tieneCostos(campus) ? campus.costos ?? null : null;
@@ -86,7 +87,7 @@ export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando,
       </div>
       <div className="flex flex-wrap items-center gap-3">
         <Segmentado etiqueta={TX.sede} valor={sede} onCambio={cambiarSede} opciones={[{ id: "ambas", label: TX.lasDos }, ...SEDES_CAMPUS.map((s) => ({ id: s, label: TX.sedes[s] }))]} />
-        {conIngresos ? <Segmentado etiqueta={TX.medida} valor={medida} onCambio={(m) => setPideDinero(m !== "alumnos")} opciones={[{ id: "alumnos", label: TX.medidas.alumnos }, { id: dinero, label: TX.medidas[dinero] }]} /> : null}
+        {conIngresos ? <Segmentado etiqueta={TX.medida} valor={medida} onCambio={(m) => setPideDinero(m !== "alumnos")} opciones={[{ id: dinero, label: TX.medidas[dinero] }, { id: "alumnos", label: TX.medidas.alumnos }]} /> : null}
         <p className="text-sm text-[var(--portal-muted)]">{nota}</p>
         {aparte ? (
           <p className="basis-full text-sm text-[var(--portal-muted)]">{TX.notaAparte}</p>
@@ -140,6 +141,7 @@ export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando,
         </div>
       </details>
       <div className="space-y-1 text-sm leading-6 text-[var(--portal-muted)]">
+        {medida === "margen" ? <p>{TX.margen.cambioNota.replace("{minimo}", String(MARGEN_MINIMO_PCT * 100))}</p> : null}
         {medida === "margen" && costos ? <p>{TX.margen.nota.replace("{anio}", String(costos.anio_costos))}</p> : null}
         {medida === "margen" && costos && nivel === "unidades" ? <p>{TX.costoUnidades}</p> : null}
         {medida === "margen" && costos && sinCosto.length > 0 ? <p>{TX.margen.sinDatos.replace("{anio}", String(costos.anio_costos)).replace("{carreras}", () => sinCosto.join(", "))}</p> : null}

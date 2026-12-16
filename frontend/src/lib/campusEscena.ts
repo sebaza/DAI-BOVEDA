@@ -16,6 +16,8 @@ export interface MarcaEscena {
   clave: string; nombre: string; texto: string;
   /** La cifra sola, para las tarjetas de una línea por unidad. */
   textoCorto: string;
+  /** Cuánto cambia frente a la base, con su color; `corto` va en las tarjetas de una línea por unidad. `null` si no cambia o si ya va en `texto`. */
+  cambio?: { texto: string; corto: string; color: string } | null;
   ancla: string; edificios: readonly string[];
   /** Una o dos; con dos, la primera queda a la izquierda en la vista inicial. */
   columnas: readonly { alto: number; altoBase: number; color: string; corte?: { alto: number; color: string } }[];
@@ -74,7 +76,7 @@ interface Unidad {
   tinte: Color; deTinte: Color; aTinte: Color;
 }
 
-interface Tarjeta { caja: HTMLDivElement; guia: HTMLDivElement; lineas: { clave: string; linea: HTMLDivElement; nombre: HTMLSpanElement; cifra: HTMLSpanElement; enLinea: boolean }[] }
+interface Tarjeta { caja: HTMLDivElement; guia: HTMLDivElement; lineas: { clave: string; linea: HTMLDivElement; nombre: HTMLSpanElement; cifra: HTMLSpanElement; cambio: HTMLElement; enLinea: boolean }[] }
 
 // El modelo se guarda mientras dure la página: cambiar de sede y volver no lo descarga otra vez.
 const descargas = new Map<string, Promise<ArrayBuffer>>();
@@ -222,9 +224,11 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
           nombre.style.cssText = `${enLinea ? "" : "display:block;"}font-weight:600`;
           const cifra = document.createElement("span");
           cifra.style.cssText = `${enLinea ? "" : "display:block;"}font-variant-numeric:tabular-nums;color:#c3c8cf`;
-          linea.append(nombre, cifra);
+          const cambio = document.createElement("span");
+          cambio.style.cssText = `${enLinea ? "min-width:4.6em;text-align:right;" : "display:block;"}font-weight:600;font-variant-numeric:tabular-nums`;
+          linea.append(nombre, cifra, cambio);
           caja.append(linea);
-          return { clave, linea, nombre, cifra, enLinea };
+          return { clave, linea, nombre, cifra, cambio, enLinea };
         });
         const guia = document.createElement("div");
         guia.style.cssText = "position:absolute;top:100%;width:1px;background:rgba(163,169,177,.6)";
@@ -237,6 +241,8 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
       const m = porClave.get(l.clave)!;
       l.nombre.textContent = m.nombre;
       l.cifra.textContent = l.enLinea ? m.textoCorto : m.texto;
+      l.cambio.textContent = m.cambio ? (l.enLinea ? m.cambio.corto : m.cambio.texto) : "";
+      l.cambio.style.color = m.cambio?.color ?? "";
     }
   }
   const punto = new Vector3();
@@ -274,6 +280,7 @@ export function crearEscena(host: HTMLElement, op: OpcionesEscena): EscenaCampus
       t.caja.style.fontSize = ancho < 560 ? "11px" : "13px";   // en teléfono o a medio ancho caben sin encimarse
       for (const l of t.lineas) {
         l.cifra.style.display = ancho < 400 ? "none" : l.enLinea ? "" : "block";   // en teléfono solo el nombre: la cifra está en la lista, justo debajo
+        l.cambio.style.display = ancho < 400 || l.cambio.textContent === "" ? "none" : l.enLinea ? "" : "block";
         l.linea.style.background = l.enLinea && t.lineas.length > 1 && (l.clave === seleccion || l.clave === resaltada) ? "rgba(157,186,214,.28)" : "";
       }
       const w = t.caja.offsetWidth;

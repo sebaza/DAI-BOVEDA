@@ -110,13 +110,20 @@ export const tieneIngresos = (campus: ResultadoCampus): boolean => campus.unidad
 
 // ---- Ingreso, costo directo y margen ----
 /**
- * `margen.pct` siempre es `null`: un porcentaje sobre un margen pequeño o negativo no dice nada. `investigacion` solo viene al verla aparte: entonces
+ * `margen.pct` compara con el margen de la base y es `null` cuando engañaría (ver `pctMargen`). `investigacion` solo viene al verla aparte: entonces
  * `costo` y `margen` ya no la incluyen.
  */
 export interface MargenCampus { ingreso: ValorCampus; costo: ValorCampus; investigacion: ValorCampus | null; margen: ValorCampus }
-const restar = (ingreso: ValorCampus, costo: ValorCampus, investigacion: ValorCampus | null): MargenCampus => ({
-  ingreso, costo, investigacion, margen: { ...comparar(ingreso.base - costo.base, ingreso.escenario - costo.escenario), pct: null },
-});
+/** Bajo esta parte del ingreso de la base, el margen es tan chico que cualquier cambio daría un porcentaje enorme. */
+export const MARGEN_MINIMO_PCT = 0.05;
+/** Cambio del margen en % de la base; `null` si alguno de los dos márgenes es negativo o si el de la base es muy chico: ahí solo se informa el monto. */
+function pctMargen(margen: ValorCampus, ingresoBase: number): number | null {
+  return margen.base > 0 && margen.escenario >= 0 && margen.base >= MARGEN_MINIMO_PCT * ingresoBase ? margen.pct : null;
+}
+const restar = (ingreso: ValorCampus, costo: ValorCampus, investigacion: ValorCampus | null): MargenCampus => {
+  const margen = comparar(ingreso.base - costo.base, ingreso.escenario - costo.escenario);
+  return { ingreso, costo, investigacion, margen: { ...margen, pct: pctMargen(margen, ingreso.base) } };
+};
 
 /** Margen = ingreso por arancel facturado − costo directo de docencia; `null` si falta una serie o el año. La investigación es parte del costo: `aparte` la saca de él. */
 export function margenEn(s: Series, i: number, aparte = false): MargenCampus | null {

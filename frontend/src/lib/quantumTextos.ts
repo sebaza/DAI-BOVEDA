@@ -644,8 +644,8 @@ export const QUANTUM_TEXTOS = {
     nota: "Solo recorre los años ya calculados.",
   },
   campus: {
-    titulo: "Estudiantes e ingresos por unidad",
-    tituloCostos: "Estudiantes, ingresos y costos por unidad",
+    titulo: "Ingresos y estudiantes por unidad",
+    tituloCostos: "Ingresos, costos y estudiantes por unidad",
     sinDatos: "Este resultado no trae cifras por unidad. El servidor puede tener una versión anterior.",
     sinCostos: "Los costos por unidad aún no están cargados.",
     sub: "Cada columna es una facultad o una unidad. Mueva una variable o avance el año para ver cómo cambia.",
@@ -689,9 +689,11 @@ export const QUANTUM_TEXTOS = {
     margen: {
       marca: { junto: "Margen {valor}", aparte: "Margen sin investigación {valor}", aparteMapa: "Margen sin inv. {valor}" },
       ingreso: "Ingreso", costo: "Costo", margen: "Margen",
+      /** Cambio frente a la base: monto y porcentaje. */
+      sinCambio: "Sin cambio frente a la base", cambio: "Cambio del margen", cambioSin: "Cambio del margen sin investigación", enMonto: "En M$", enPct: "En %", frenteBase: "frente a la base",
+      cambioNota: "El cambio compara el escenario con la base del mismo año. El porcentaje se calcula sobre el margen de la base. No se muestra si algún margen es negativo o si el de la base es menor que {minimo} % del ingreso.",
       investigacion: "Investigación", costoSin: "Costo sin investigación", costoSinLargo: "Costo directo sin investigación", margenSin: "Margen sin investigación",
       ingresoLargo: "Ingreso por arancel", costoLargo: "Costo directo de docencia", margenLargo: "Margen de docencia",
-      diferencia: "Diferencia de margen",
       nota: "Es el costo directo de {anio} de las carreras de cada unidad, repartido según los ramos que toman sus estudiantes. No es el gasto propio de la unidad: si dicta ramos para otras carreras, ese costo aparece en ellas. No incluye rectoría ni vicerrectorías.",
       sinDatos: "Sin costo propio en {anio}; usan el costo por estudiante de su facultad: {carreras}.",
       porCarrera: "Ver costo y margen por carrera",
@@ -700,6 +702,7 @@ export const QUANTUM_TEXTOS = {
       estimadoAyuda: "Sin costo propio: usa el costo por estudiante de su facultad.",
     },
     unidades: "Facultades y unidades de {sede}",
+    unidadesSede: "Unidades de {sede}",
     elegir: "Elija una columna en el mapa o en la lista para ver su detalle.",
     ficha: { base: "Base", escenario: "Escenario", diferencia: "Diferencia", carreras: "Carreras", cerrar: "Cerrar", sinCarreras: "Sin carreras con estudiantes proyectados en {anio}." },
     referencial: "Ubicación referencial",

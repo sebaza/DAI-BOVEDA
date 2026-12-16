@@ -1,6 +1,6 @@
 "use client";
 
-// «Las dos sedes» de la vista «Campus»: los dos mapas en un solo recuadro y, debajo, el total y las unidades de cada una.
+// «Las dos sedes» de la vista «Campus»: el total de las dos, un recuadro por sede (nombre, total y mapa) y, debajo, las unidades de cada una.
 // Los dos mapas tienen el mismo alto y la misma distancia de cámara, así una altura significa lo mismo en los dos.
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 
@@ -26,24 +26,27 @@ export function QuantumCampusDoble({ campus, facultad, apilado, marcas, medida, 
   const enMapa = useMemo(() => ({ Antofagasta: paraMapa(marcas.Antofagasta, medida, aparte), Coquimbo: paraMapa(marcas.Coquimbo, medida, aparte) }), [marcas, medida, aparte]);
   const distancia = Math.max(0, ...Object.values(propias));
   return (
-    <div className="min-w-0 space-y-4">
+    <div className="min-w-0 space-y-5">
+      <Total campus={campus} sedes={SEDES_CAMPUS} nombre={facultad ?? TX.deLasDos} medida={medida} aparte={aparte} i={i} anio={anio} />
+      <div className={`grid min-w-0 gap-8 ${apilado ? "" : "lg:grid-cols-2 lg:gap-6"}`}>
+        {SEDES_CAMPUS.map((s) => (
+          <section key={s} aria-label={TX.sedesLargas[s]} className="flex min-w-0 flex-col overflow-hidden rounded-lg border-2 border-[var(--ucn-azul-borde)]">
+            <header className="flex-1 space-y-2 border-b-2 border-[var(--ucn-azul-borde)] bg-[var(--ucn-azul-suave)] px-4 py-3">
+              <h4 className="text-lg font-semibold text-[var(--portal-fg)]">{TX.sedesLargas[s]}</h4>
+              <Total sinMarco campus={campus} sedes={s} nombre={facultad ? `${facultad}, ${TX.sedes[s]}` : TX.sedes[s]} medida={medida} aparte={aparte} i={i} anio={anio} />
+            </header>
+            <QuantumCampusMapa sede={s} compacto ancho={apilado} marcas={enMapa[s]} seleccion={seleccion} onSeleccion={onSeleccion} aria={aria(s)} distancia={distancia} onDistancia={anotar} />
+          </section>
+        ))}
+      </div>
       <div className="space-y-2">
-        <div className={`grid min-w-0 divide-y divide-[var(--boveda-linea)] overflow-hidden rounded-md border border-[var(--boveda-linea)] ${apilado ? "" : "lg:grid-cols-2 lg:divide-x lg:divide-y-0"}`}>
-          {SEDES_CAMPUS.map((s) => (
-            <section key={s} aria-label={TX.sedesLargas[s]} className="min-w-0">
-              <h4 className="border-b border-[var(--boveda-linea)] px-3 py-2 text-base font-semibold text-[var(--portal-fg)]">{TX.sedesLargas[s]}</h4>
-              <QuantumCampusMapa sede={s} compacto ancho={apilado} marcas={enMapa[s]} seleccion={seleccion} onSeleccion={onSeleccion} aria={aria(s)} distancia={distancia} onDistancia={anotar} />
-            </section>
-          ))}
-        </div>
         <p className="text-sm text-[var(--portal-muted)]">{TX.ayuda}</p>
         {leyenda}
       </div>
-      <Total campus={campus} sedes={SEDES_CAMPUS} nombre={facultad ?? TX.deLasDos} medida={medida} aparte={aparte} i={i} anio={anio} />
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         {SEDES_CAMPUS.map((s) => (
-          <div key={s} className="min-w-0 space-y-3">
-            <Total campus={campus} sedes={s} nombre={facultad ? `${facultad}, ${TX.sedes[s]}` : TX.sedes[s]} medida={medida} aparte={aparte} i={i} anio={anio} />
+          <div key={s} className="min-w-0 space-y-2">
+            <h4 className="text-base font-semibold text-[var(--portal-fg)]">{TX.unidadesSede.replace("{sede}", TX.sedesLargas[s])}</h4>
             <ListaUnidades marcas={marcas[s]} sede={TX.sedes[s]} medida={medida} seleccion={seleccion} onSeleccion={onSeleccion} />
           </div>
         ))}

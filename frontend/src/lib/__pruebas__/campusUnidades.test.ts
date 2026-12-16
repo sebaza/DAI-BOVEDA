@@ -137,15 +137,23 @@ const MAR = conCosto(unidad("Coquimbo", "Facultad de Ciencias del Mar", [80, 80]
 const conCostos: ResultadoCampus = { unidades: [DERECHO, ARQUITECTURA, EDUCACION, MAR], costos };
 
 describe("income, direct cost and margin", () => {
-  it("is income minus cost in base and scenario, without a percentage", () => {
+  it("is income minus cost in base and scenario, with its change over the base margin", () => {
     const m = margenEn(DERECHO, 1);
     assert.equal(m?.ingreso.escenario, 12e8);
     assert.equal(m?.costo.escenario, 7e8);
-    assert.deepEqual(m?.margen, { base: 4e8, escenario: 5e8, diferencia: 1e8, pct: null });
+    assert.deepEqual(m?.margen, { base: 4e8, escenario: 5e8, diferencia: 1e8, pct: 25 });
   });
   it("keeps a negative margin and a negative cost", () => {
     assert.deepEqual(margenEn(ARQUITECTURA, 1)?.margen, { base: 1e8, escenario: -1e8, diferencia: -2e8, pct: null });
     assert.equal(margenEn(conCosto(DERECHO, [-1e8, -1e8], [-1e8, -1e8]), 0)?.margen.base, 11e8);
+  });
+  it("has no percentage when a margin is negative or the base margin is too small to compare with", () => {
+    const pct = (ingresos: [number, number], costos: [number, number]) => margenEn(conCosto(unidad("Coquimbo", "X", [1], [1], [[ingresos[0]], [ingresos[1]]]), [costos[0]], [costos[1]]), 0)?.margen.pct;
+    assert.equal(pct([100, 110], [60, 60]), 25);
+    assert.equal(pct([100, 60], [60, 60]), -100);      // down to zero still reads well
+    assert.equal(pct([100, 50], [60, 60]), null);      // turns negative
+    assert.equal(pct([50, 100], [60, 60]), null);      // was negative
+    assert.equal(pct([100, 110], [96, 96]), null);     // base margin under 5 % of the income
   });
   it("has no margin when either series or the year is missing", () => {
     assert.equal(margenEn(EDUCACION, 0), null);
@@ -163,7 +171,7 @@ describe("income, direct cost and margin", () => {
     const t = totalMargen(conCostos, "Antofagasta", 1);
     assert.equal(t?.ingreso.escenario, 14e8);
     assert.equal(t?.costo.escenario, 10e8);
-    assert.deepEqual(t?.margen, { base: 5e8, escenario: 4e8, diferencia: -1e8, pct: null });
+    assert.deepEqual(t?.margen, { base: 5e8, escenario: 4e8, diferencia: -1e8, pct: -20 });
     assert.equal(totalMargen(campus, "Antofagasta", 1), null);
   });
   it("uses one scale for income and cost over both campuses, all years, base and scenario", () => {
@@ -235,7 +243,7 @@ describe("research seen apart", () => {
     const m = margenEn(separable.unidades[0], 1, true);
     assert.equal(m?.costo.escenario, 6e8);
     assert.equal(m?.investigacion?.escenario, 1e8);
-    assert.deepEqual(m?.margen, { base: 5e8, escenario: 6e8, diferencia: 1e8, pct: null });
+    assert.deepEqual(m?.margen, { base: 5e8, escenario: 6e8, diferencia: 1e8, pct: 20 });
   });
   it("changes nothing while it is not asked for, and has no margin when the research is unknown", () => {
     const m = margenEn(separable.unidades[0], 1);

@@ -1,12 +1,13 @@
 "use client";
 
 // Partes de la vista «Campus» que se repiten por sede (una sola o las dos juntas): total, lista de unidades y los textos que las acompañan en el mapa.
+import { cambioMargen } from "../lib/campusCambio";
 import type { MarcaEscena } from "../lib/campusEscena";
 import { ordenarPorMargen, totalMargen, totalSede, type MarcaCampus, type MedidaCampus, type ValorCampus } from "../lib/campusUnidades";
 import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones, formatoMillones, type ResultadoCampus } from "../lib/quantum";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { Metrica } from "./NeuralUI";
-import { IngresoYCosto, millonesConSigno, textoMargen } from "./QuantumCampusMargen";
+import { CambioMargen, IngresoYCosto, TarjetaMargen, textoMargen } from "./QuantumCampusMargen";
 
 const TX = QUANTUM_TEXTOS.campus;
 /** Las medidas de una sola columna; «margen» tiene sus propias piezas. */
@@ -24,26 +25,18 @@ const textoSimple = (v: ValorCampus, m: MedidaSimple): string => {
 export const paraMapa = (marcas: readonly MarcaCampus[], medida: MedidaCampus, aparte: boolean): MarcaEscena[] => marcas.map((m) => ({
   clave: m.clave, nombre: m.ubicacion.corto, texto: medida === "margen" ? textoMargen(m.valor.escenario, aparte ? "aparteMapa" : "junto") : textoSimple(m.valor, medida),
   textoCorto: medida === "margen" ? `${formatoDiferencia(Math.round(m.valor.escenario / 1e6), null)} M$` : textoSimple(m.valor, medida),
+  cambio: medida === "margen" ? cambioMargen(m.valor, true) : null,
   ancla: m.ubicacion.ancla, edificios: m.ubicacion.edificios, columnas: m.columnas, tinte: m.tinte,
 }));
 
 /** `nombre` completa «Total …»: el de una sede o «de las dos sedes». */
-export function Total({ campus, sedes, nombre, medida, aparte, i, anio }: {
-  campus: ResultadoCampus; sedes: string | readonly string[]; nombre: string; medida: MedidaCampus; aparte: boolean; i: number; anio: number;
+export function Total({ campus, sedes, nombre, medida, aparte, i, anio, sinMarco }: {
+  campus: ResultadoCampus; sedes: string | readonly string[]; nombre: string; medida: MedidaCampus; aparte: boolean; i: number; anio: number; sinMarco?: boolean;
 }) {
   const etiqueta = (medida !== "margen" ? TX.total : aparte ? TX.totalMargenAparte : TX.totalMargen).replace("{sede}", nombre).replace("{anio}", String(anio));
   if (medida === "margen") {
     const t = totalMargen(campus, sedes, i, aparte);
-    if (!t) return null;
-    return (
-      <Metrica etiqueta={etiqueta} valor={millonesConSigno(t.margen.escenario)} detalle={<>
-        <span className="block">{TX.ficha.base}: {millonesConSigno(t.margen.base)} · {TX.ficha.diferencia}: {millonesConSigno(t.margen.diferencia)}</span>
-        <span className="block">
-          {TX.margen.ingreso}: {formatoMillones(t.ingreso.escenario)} · {aparte ? TX.margen.costoSin : TX.margen.costo}: {formatoMillones(t.costo.escenario)}
-          {t.investigacion ? ` · ${TX.margen.investigacion}: ${formatoMillones(t.investigacion.escenario)}` : null}
-        </span>
-      </>} />
-    );
+    return t ? <TarjetaMargen etiqueta={etiqueta} m={t} aparte={aparte} sinMarco={sinMarco} /> : null;
   }
   const t = totalSede(campus, sedes, medida, i);
   return t ? <Metrica etiqueta={etiqueta} valor={cifra(t.escenario, medida)} detalle={`${TX.ficha.base}: ${cifra(t.base, medida)} · ${cambio(t, medida)}`} /> : null;
@@ -63,7 +56,7 @@ export function ListaUnidades({ marcas, sede, medida, seleccion, onSeleccion, an
             {m.margen ? null : <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm" style={{ background: m.tinte }} />}
             <span className="min-w-0 flex-1 text-[var(--portal-fg)]">{m.unidad.facultad}{m.unidad.depende ? <span className="block text-xs text-[var(--portal-muted)]">{m.unidad.depende}</span> : null}{m.margen ? <IngresoYCosto m={m.margen} /> : null}</span>
             <span className={`${medida === "margen" ? `max-w-[7rem] sm:max-w-[11.5rem] ${angosta ? "xl:max-w-[7rem]" : ""}` : ""} text-right tabular-nums text-[var(--portal-fg)]`}>
-              {medida === "margen" ? textoMargen(m.valor.escenario, m.margen?.investigacion ? "aparte" : "junto") : textoSimple(m.valor, medida)}
+              {medida === "margen" ? <>{textoMargen(m.valor.escenario, m.margen?.investigacion ? "aparte" : "junto")}{cambioMargen(m.valor, true) ? <CambioMargen v={m.valor} entero className="block text-xs" /> : null}</> : textoSimple(m.valor, medida)}
             </span>
           </button>
         </li>
