@@ -436,10 +436,10 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
                   </section>
                 ) : null}
                 <section aria-label={TX.tablero.segunda} className="grid items-stretch gap-4 xl:grid-cols-2">
-                  <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} /></div>
+                  <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} alcance={alcanceVista} /></div>
                   {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
                 </section>
-                {hayDetalle ? <QuantumDetalle r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} aparte={aparte} /> : null}
+                {hayDetalle ? <QuantumDetalle alcance={alcanceVista} r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} aparte={aparte} /> : null}
               </div>
             </div>
           ) : <Esqueleto filas={8} alto="h-10" />}

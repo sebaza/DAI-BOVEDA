@@ -230,6 +230,8 @@ La pestaña «Escenarios» funciona en Pages con las palancas en vivo, sin servi
 
 **CSP.** Se agregaron `'wasm-unsafe-eval'` en `script-src` (WebAssembly de Pyodide), `https://cdn.jsdelivr.net` en `connect-src` (`.wasm`, índice y ruedas de numpy/pydantic) y `worker-src 'self'` (el worker es un archivo propio del build). Detalle en `cspPages()` de `frontend/src/app/layout.tsx`.
 
+**Referencia con crecimiento y total oficial (D149).** Subir solo el frontend muestra la referencia con crecimiento de ingresos y las frases nuevas de los gráficos (el motor sigue en 1.9.0 y calcula la referencia en el navegador). El total oficial de la UCN exige datos nuevos: ejecute `python -m evaluation.quantum_documento --solo-oficial <versión>` (en `Redes/`) y después, con la rama ya integrada en `main` (el publicador rechaza un motor distinto del de `main`), vuelva a publicar el paquete del Simulador; mientras tanto la página avisa que los rombos oficiales no son el total.
+
 **Orden de despliegue.** (1) Publicar los datos con `scripts/publicar_warehouse_simulador.py` (guarda también el paquete de Quantum); (2) desplegar wh-api con la ruta `/simulador/quantum/paquete`; (3) subir el frontend. Con el frontend antes que wh-api, «Escenarios» muestra «Los datos de DAI Quantum aún no están publicados para este módulo.» (404) o «Tu cuenta no tiene acceso a DAI Simulador.» (403).
 
 **Costo, margen e investigación (D142 y D145).** La DAI autorizó el 15-12-2026 mostrarlos en Pages. El publicador los incluye **solo con `--con-costos`**; sin esa opción el paquete no los lleva y el sitio los oculta.

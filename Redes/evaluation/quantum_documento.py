@@ -7,6 +7,7 @@ the entrants, the destinations, the graduation lags, the yearly series and the b
 
 The document also carries the yearly history aggregate (D139, row ``historia``). ``--solo-historia VERSION`` computes only that aggregate and adds
 or replaces its row in an existing version (the one write of this module; the rates of the version are not touched).
+``--solo-oficial VERSION`` does the same for the official UCN total (D149, ``meta.oficial_ucn``), from ``artefactos/oficial_sies.json``.
 """
 from __future__ import annotations
 
@@ -98,6 +99,11 @@ def oficial_ucn(doc: Optional[Mapping[str, Any]]) -> Dict[int, int]:
     return {int(a): int(v["denominador"]) for a, v in anios.items() if v.get("denominador") is not None}
 
 
+def oficial_ucn_anual(doc: Optional[Mapping[str, Any]], desde: int = ANIO_DESDE, hasta: int = ANIO_HASTA) -> List[Dict[str, Any]]:
+    """``[{"anio", "matricula_oficial"}]`` of the official UCN total (``oficial_ucn``) between ``desde`` and ``hasta`` (``[]`` without the document)."""
+    return [{"anio": a, "matricula_oficial": v} for a, v in sorted(oficial_ucn(doc).items()) if desde <= a <= hasta]
+
+
 def acotar_cambio_programa(t3: pd.DataFrame, traslados: pd.DataFrame) -> pd.DataFrame:
     """``t3`` with ``cambio_programa`` checked against ``traslados`` bounded at ``CORTE`` (``primer_periodo_destino <= CORTE``, applied here as well
     as in the query): true only when the origin episode, or its specialty episode, has a ``cuenta_abandono`` transfer there (the flag of
@@ -147,6 +153,15 @@ def reemplazar_historia(conn, version_datos: str, entradas: Mapping[str, Any]) -
     return MQ.reemplazar_historia(conn, version_datos, historia)
 
 
+def reemplazar_oficial(conn, version_datos: str, oficial: Optional[Mapping[str, Any]]) -> Dict[str, int]:
+    """Adds or replaces ONLY ``oficial_ucn`` inside the ``meta`` row of the existing ``version_datos`` (``MQ.reemplazar_oficial_ucn``) from the
+    official document; nothing else of the version is recomputed nor touched. ``ValueError`` without official UCN figures."""
+    cifras = oficial_ucn_anual(oficial)
+    if not cifras:
+        raise ValueError("artefactos/oficial_sies.json is missing or has no UCN total (run python -m evaluation.vista_oficial first)")
+    return MQ.reemplazar_oficial_ucn(conn, version_datos, cifras)
+
+
 # ------------------------------------------------------------------------------------------------------ document
 def _origen(e: Mapping[str, Any]) -> Dict[str, Any]:
     """One backtest origin in the shape of the document (``observado`` keeps the active enrollment, the egresses and the sum of the exits)."""
@@ -187,6 +202,8 @@ def construir_con(entradas: Mapping[str, Any], oficial: Optional[Mapping[str, An
     meta = {"version_datos": version_datos(ahora), "corte": QT.CORTE, "ventana": list(QT.VENTANA), "causa_hasta": QT.CAUSA_HASTA,
             "m": QT.M_CONTRACCION, "min_riesgo": QT.MIN_RIESGO, "huella": MQ.huella(programas),
             "definiciones": DEFINICIONES, "supuestos": SUPUESTOS}
+    if oficial_ucn_anual(oficial):  # D149: the institution total, which the sum of the programs with their own SIES figure does not give
+        meta["oficial_ucn"] = oficial_ucn_anual(oficial)
     doc = {"meta": meta, "programas": programas, "backtest": {"origenes": origenes}, "historia": historia_de(t3)}
     prohibidas = sorted(set(MQ.claves_de_persona(doc)))
     if prohibidas:
@@ -230,6 +247,10 @@ def leer_argumentos(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--solo-historia", metavar="VERSION_DATOS", default=None,
                         help="adds or replaces only the yearly history row (D139) of an existing version of neural_mart.quantum_tasas "
                              "(reads the dev database, writes one row, does not recompute the rates nor write the JSON)")
+    parser.add_argument("--solo-oficial", metavar="VERSION_DATOS", default=None,
+                        help="adds or replaces only the official UCN total (oficial_ucn, D149) inside the meta row of an existing version of "
+                             "neural_mart.quantum_tasas, from artefactos/oficial_sies.json (writes one row, recomputes nothing; restart the local "
+                             "backend afterwards, it caches the version)")
     return parser.parse_args(argv)
 
 
@@ -243,6 +264,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             with dev_connection() as conn:
                 cuentas = reemplazar_historia(conn, args.solo_historia, cargar_entradas(conn))
             print(f"historia de {args.solo_historia}: {cuentas['quantum_tasas_historia']} fila reemplazada")
+            return 0
+        if args.solo_oficial:
+            with dev_connection() as conn:
+                cuentas = reemplazar_oficial(conn, args.solo_oficial, cargar_oficial(args.artefactos))
+            print(f"oficial_ucn de {args.solo_oficial}: {cuentas['quantum_tasas_oficial_ucn']} años en la fila meta")
             return 0
         t0 = time.perf_counter()
         oficial = cargar_oficial(args.artefactos)

@@ -34,8 +34,8 @@ describe("opcionMatricula", () => {
     const historico = por("Histórico");
     assert.equal(historico.lineStyle?.type ?? "solid", "solid");
     assert.deepEqual(historico.data, [900, 950, null, null]);
-    assert.equal(por("Base").lineStyle?.type, "dashed");
-    assert.deepEqual(por("Base").data, [null, 950, 960, 970]);
+    assert.equal(por("Base (ingresos constantes)").lineStyle?.type, "dashed");
+    assert.deepEqual(por("Base (ingresos constantes)").data, [null, 950, 960, 970]);
     assert.deepEqual(por("Escenario").data, [null, 950, 1000, 1100]);
     assert.notEqual(por("Escenario").lineStyle?.type, "dashed");
   });
@@ -54,8 +54,8 @@ describe("opcionMatricula", () => {
   const icono = (n: string) => ley.legend.data.find((d) => d.name === n)?.icon;
   it("legend icons show the line style itself: solid, dashed, diamond", () => {
     assert.equal(icono("Histórico"), icono("Escenario"));
-    assert.notEqual(icono("Base"), icono("Escenario"));
-    assert.match(icono("Base") ?? "", /^path:/);
+    assert.notEqual(icono("Base (ingresos constantes)"), icono("Escenario"));
+    assert.match(icono("Base (ingresos constantes)") ?? "", /^path:/);
     assert.equal(icono("Cifra oficial (SIES)"), "diamond");
   });
   it("the band legend swatch uses the band colour", () => {
@@ -63,6 +63,28 @@ describe("opcionMatricula", () => {
     assert.equal(ancho.itemStyle?.color, (ancho.areaStyle as { color?: string }).color);
   });
   it("leaves room for a legend that wraps to two rows", () => assert.ok(ley.grid.top >= 56));
+
+  describe("reference with intake growth (D149)", () => {
+    const ref = { pct: 8, desde: 2024, hasta: 2041, ingresos: [100, 101, 102], matricula_activa: [950, 975, 990] };
+    const con = opcionMatricula(h, serie([950, 960, 970]), serie([950, 1000, 1100]), [2024, 2025, 2026], [], ref) as unknown as Leyenda & { tooltip: unknown };
+    const linea = con.series.find((s) => s.name === "Con crecimiento de ingresos") as S & { itemStyle?: { color?: string }; showSymbol?: boolean };
+    it("draws a dotted line from the first projected year (the cut year is not plotted twice), with its own colour and legend entry", () => {
+      assert.deepEqual(linea.data, [null, null, 975, 990]);
+      assert.equal(linea.lineStyle?.type, "dotted");
+      assert.equal(linea.showSymbol, false);
+      const colores = con.series.filter((s) => s.name !== linea.name).map((s) => s.lineStyle?.color);
+      assert.ok(!colores.includes(linea.lineStyle?.color));
+      const entrada = con.legend.data.find((d) => d.name === "Con crecimiento de ingresos");
+      assert.ok(entrada && /^path:/.test(entrada.icon ?? ""));
+      assert.notEqual(entrada?.icon, con.legend.data.find((d) => d.name === "Base (ingresos constantes)")?.icon);
+    });
+    it("is left out, with its legend entry, when the result has none (older packages)", () => {
+      for (const sin of [undefined, null]) {
+        const o = opcionMatricula(h, serie([950, 960, 970]), serie([950, 1000, 1100]), [2024, 2025, 2026], [], sin) as unknown as Leyenda;
+        assert.ok(!o.series.some((s) => s.name === "Con crecimiento de ingresos") && !o.legend.data.some((d) => d.name === "Con crecimiento de ingresos"));
+      }
+    });
+  });
 });
 
 const cerca = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
@@ -70,6 +92,9 @@ const cerca = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} 
 type Op = { series: { type: string; data: { name: string }[]; links: { source: string; target: string; value: number }[] }[] };
 
 describe("opcionSankey", () => {
+  it("names the centre node for what it adds up: everybody who goes through the year", () => {
+    assert.equal(NODOS_SANKEY.matricula, "Personas que pasan en el año");
+  });
   // previo + entradas − salidas = siguen (880 + 340 − 220 = 1000), como lo sirve el backend.
   const flujo: Flujo = { anio: 2027, previo: 880, ingresos: 300, traslados_entrantes: 40, egresos: 120, cambio_programa: 30, eliminacion: 50, dejo_ucn: 20, siguen: 1000 };
   const op = opcionSankey(flujo) as Op;

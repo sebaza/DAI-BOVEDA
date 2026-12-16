@@ -143,3 +143,83 @@ describe("rango de cada indicador", () => {
     assert.deepEqual(rangosPorSerie({ rangos: { matricula_activa: "monte_carlo" } }).map((f) => f.serie), ["matricula_activa"]);
   });
 });
+
+// ---- D149: reference with intake growth, people going through the year, official figure note ----
+import type { Flujo } from "../quantum";
+import { filasTablaFlujo, columnasTablaMatricula, oficialIncompleto, textoPasanEnElAnio, textoReferenciaCrecimiento, totalPasanEnElAnio } from "../quantumVista";
+
+describe("referencia con crecimiento de ingresos", () => {
+  const ref = { pct: 8, desde: 2026, hasta: 2041, ingresos: [2686, 2700, 2900], matricula_activa: [12143, 12500, 13431] };
+  const r = { anios: [2026, 2027, 2036], base: serie([12143, 12300, 12918.4]), escenario: serie([12143, 12300, 12918.4]), diferencia: serie([0, 0, 0]),
+              referencia_crecimiento: ref } as unknown as ResultadoEjecucion;
+  r.base.ingresos = r.base.ingresos.map((b) => ({ ...b, esperado: 2686 }));
+  it("says both figures of the last year, built from the data and flagged as an illustration", () => {
+    assert.equal(textoReferenciaCrecimiento(r),
+      "En 2036: 12.918 estudiantes si cada año ingresan los mismos 2.686 de 2026, o 13.431 si los ingresos suben de a poco hasta un 8 % más en 2041. La referencia con crecimiento es una ilustración, no un pronóstico.");
+    const otra = { ...r, base: serie([1, 2, 3000]), referencia_crecimiento: { ...ref, matricula_activa: [1, 2, 3300], ingresos: [1, 2, 3], hasta: 2030, pct: 5.5 } } as unknown as ResultadoEjecucion;
+    assert.match(textoReferenciaCrecimiento(otra) ?? "", /3\.000 estudiantes .*3\.300 .*5,5 % más en 2030/);
+  });
+  it("is null without a reference or when it does not line up with the years", () => {
+    assert.equal(textoReferenciaCrecimiento({ ...r, referencia_crecimiento: null } as ResultadoEjecucion), null);
+    assert.equal(textoReferenciaCrecimiento({ ...r, referencia_crecimiento: undefined } as ResultadoEjecucion), null);
+    assert.equal(textoReferenciaCrecimiento({ ...r, referencia_crecimiento: { ...ref, matricula_activa: [1] } } as ResultadoEjecucion), null);
+  });
+  it("adds its column to the table only when the reference exists, and leaves the cut year empty like the chart", () => {
+    const con = filasTablaMatricula([hist(2026, 12143)], r);
+    assert.equal(columnasTablaMatricula(r).length, con[0].length);
+    assert.deepEqual(columnasTablaMatricula(r).slice(3, 6), ["Base (ingresos constantes)", "Con crecimiento de ingresos", "Escenario"]);
+    assert.deepEqual(con.map((f) => f[4]), ["—", "12.500", "13.431"]);
+    const sin = { ...r, referencia_crecimiento: null } as ResultadoEjecucion;
+    assert.equal(columnasTablaMatricula(sin).length, 7);
+    assert.equal(filasTablaMatricula([hist(2026, 1)], sin)[0].length, 7);
+  });
+});
+
+describe("personas que pasan por el año", () => {
+  const flujo = { anio: 2039, previo: 11500, ingresos: 2686, traslados_entrantes: 84, egresos: 0, cambio_programa: 0, eliminacion: 0, dejo_ucn: 0, siguen: 12000 } as Flujo;
+  const r = { anios: [2026, 2039], flujos: [flujo], escenario: serie([12000, 12923.2]) } as unknown as ResultadoEjecucion;
+  it("adds up what comes in and says how many stay active after the first semester", () => {
+    assert.equal(totalPasanEnElAnio(flujo), 14270);
+    assert.equal(textoPasanEnElAnio(r, 2039, { tipo: "ucn", valores: [] }),
+      "De las 14.270 personas que pasan por la UCN en 2039, 12.923 siguen activas al terminar el primer semestre: esa es la matrícula activa del otro gráfico.");
+  });
+  it("names the unit of the scope", () => {
+    assert.match(textoPasanEnElAnio(r, 2039, { tipo: "facultad", valores: ["Ingeniería"] }) ?? "", /pasan por la facultad en 2039/);
+    assert.match(textoPasanEnElAnio(r, 2039, { tipo: "sede", valores: ["Coquimbo"] }) ?? "", /pasan por la sede en 2039/);
+    assert.match(textoPasanEnElAnio(r, 2039, { tipo: "facultad", valores: ["Ingeniería", "Ciencias"] }) ?? "", /pasan por las facultades elegidas en 2039/);
+    assert.match(textoPasanEnElAnio(r, 2039, { tipo: "sede", valores: ["Coquimbo", "Antofagasta"] }) ?? "", /pasan por las sedes elegidas en 2039/);
+    assert.match(textoPasanEnElAnio(r, 2039, { tipo: "carreras", valores: ["A"] }) ?? "", /pasan por la carrera en 2039/);
+    assert.match(textoPasanEnElAnio(r, 2039, { tipo: "carreras", valores: ["A", "B"] }) ?? "", /pasan por las carreras elegidas en 2039/);
+    assert.match(textoPasanEnElAnio(r, 2039) ?? "", /pasan por la UCN/);
+  });
+  it("is null for a year without flows (the cut year)", () => {
+    assert.equal(textoPasanEnElAnio(r, 2026), null);
+  });
+  it("tabulates the total and the active enrolment next to the flows", () => {
+    const filas = filasTablaFlujo(flujo, 12923.2);
+    assert.deepEqual(filas[0], ["Personas que pasan en el año", "14.270"]);
+    assert.deepEqual(filas[filas.length - 1], ["Matrícula activa al terminar el primer semestre", "12.923,2"]);
+    assert.ok(filas.some((f) => f[0] === "Vienen del año anterior" && f[1] === "11.500"));
+  });
+});
+
+describe("nota de la cifra oficial", () => {
+  const punto = (completo?: boolean, programas = 45) => ({ anio: 2026, matricula_oficial: 10900, programas, ...(completo === undefined ? {} : { completo }) });
+  const ucn = { tipo: "ucn" as const, valores: [] };
+  it("flags a partial sum when any visible point says it is not complete", () => {
+    assert.equal(oficialIncompleto([punto(true), punto(false)], ucn, 61), true);
+    assert.equal(oficialIncompleto([punto(true, 61)], ucn, 61), false);
+    assert.equal(oficialIncompleto([punto(false)], { tipo: "carreras", valores: ["A"] }, 61), true);
+  });
+  it("an older package (no flag) counts as partial only for the whole UCN with fewer official programs than catalogued", () => {
+    assert.equal(oficialIncompleto([punto(undefined, 45)], ucn, 61), true);
+    assert.equal(oficialIncompleto([punto(undefined, 61)], ucn, 61), false);
+    assert.equal(oficialIncompleto([punto(undefined, 3)], { tipo: "sede", valores: ["Coquimbo"] }, 61), false);
+    assert.equal(oficialIncompleto([], ucn, 61), false);
+  });
+  it("the note says the diamonds add only the programs with their own SIES figure when they are partial", () => {
+    const T = QUANTUM_TEXTOS.resultados;
+    assert.match(T.oficialParcialNota, /solo las carreras que tienen cifra oficial \(SIES\) propia/);
+    assert.match(T.oficialParcialNota, /no son el total/);
+  });
+});

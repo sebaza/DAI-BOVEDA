@@ -5,10 +5,10 @@
 import { useMemo, useState } from "react";
 import { QuantumNotaCorta } from "./QuantumNotaCorta";
 
-import { formatoCifra, formatoDiferencia, textoAviso, type BaseQuantum, type MedidaCohorte, type ResultadoEjecucion } from "../lib/quantum";
-import { opcionCohortes, opcionMatricula, opcionSankey, NODOS_SANKEY } from "../lib/quantumGraficos";
+import { formatoCifra, formatoDiferencia, textoAviso, type Alcance, type BaseQuantum, type MedidaCohorte, type ResultadoEjecucion } from "../lib/quantum";
+import { opcionCohortes, opcionMatricula, opcionSankey } from "../lib/quantumGraficos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { etiquetaAnio, filasTablaMatricula, rangoFirmado, repartirAvisos, textoAcumulado, textoInterrupcion } from "../lib/quantumVista";
+import { columnasTablaMatricula, etiquetaAnio, filasTablaFlujo, filasTablaMatricula, oficialIncompleto, rangoFirmado, repartirAvisos, textoAcumulado, textoInterrupcion, textoPasanEnElAnio, textoReferenciaCrecimiento } from "../lib/quantumVista";
 import { PALETA } from "../lib/paleta";
 import { EChartsChart } from "./EChartsChart";
 import { CARD, MarcoGrafico, Metrica, Segmentado, Titulo, type DatosGrafico } from "./NeuralUI";
@@ -20,21 +20,24 @@ export const ALTO_GRAFICO = 300;
 /** Rampa de opacidad al recalcular (sin salto); se detiene con movimiento reducido. */
 export const opacidadCarga = (cargando: boolean): string => `${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`;
 
-/** Matrícula activa por año: histórico, base, escenario y rango de 5 a 95 %. */
-export function QuantumMatricula({ base, r, cargando }: { base: BaseQuantum; r: ResultadoEjecucion; cargando: boolean }) {
-  const opcion = useMemo(() => opcionMatricula(base.historico, r.base, r.escenario, r.anios, base.oficial), [base.historico, base.oficial, r]);
+/** Matrícula activa por año: histórico, base (ingresos constantes), referencia con crecimiento de ingresos, escenario y rango de 5 a 95 %. */
+export function QuantumMatricula({ base, r, cargando, alcance }: { base: BaseQuantum; r: ResultadoEjecucion; cargando: boolean; alcance?: Alcance }) {
+  const opcion = useMemo(() => opcionMatricula(base.historico, r.base, r.escenario, r.anios, base.oficial, r.referencia_crecimiento ?? null), [base.historico, base.oficial, r]);
   const tabla: DatosGrafico = useMemo(() => ({
-    columnas: [TX.columnas.anio, TX.columnas.historico, TX.columnas.oficial, TX.columnas.base, TX.columnas.escenario, TX.columnas.rango, TX.columnas.diferencia],
+    columnas: columnasTablaMatricula(r),
     filas: filasTablaMatricula(base.historico, r, base.oficial),
   }), [base.historico, base.oficial, r]);
   const interrupcion = textoInterrupcion(base.interrupcion_pct);
+  const referencia = textoReferenciaCrecimiento(r);
+  const parcial = oficialIncompleto(base.oficial, alcance, base.catalogo.length);
   return (
     <section className={`${CARD} h-full min-w-0 space-y-3 ${opacidadCarga(cargando)}`} aria-label={TX.graficoTitulo} aria-busy={cargando}>
       {/* The chart legend already draws each line type; only the official figure needs a word. */}
-      <Titulo sub={base.oficial.length > 0 ? <QuantumNotaCorta texto={TX.oficialCorta} detalle={TX.oficialNota} /> : undefined}>{TX.graficoTitulo}</Titulo>
+      <Titulo sub={base.oficial.length > 0 ? <QuantumNotaCorta texto={parcial ? TX.oficialParcialCorta : TX.oficialCorta} detalle={parcial ? TX.oficialParcialNota : TX.oficialNota} /> : undefined}>{TX.graficoTitulo}</Titulo>
       <MarcoGrafico descripcion={TX.graficoAria} datos={tabla}>
         <EChartsChart option={opcion} height={ALTO_GRAFICO} ariaLabel={TX.graficoAria} />
       </MarcoGrafico>
+      {referencia ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{referencia}</p> : null}
       {interrupcion ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{interrupcion}</p> : null}
     </section>
   );
@@ -61,20 +64,15 @@ export function QuantumImpacto({ r, cargando, avisos }: { r: ResultadoEjecucion;
 }
 
 /** Sankey de los flujos del año elegido. */
-export function QuantumFlujos({ r, anio, cargando }: { r: ResultadoEjecucion; anio: number; cargando: boolean }) {
+export function QuantumFlujos({ r, anio, cargando, alcance }: { r: ResultadoEjecucion; anio: number; cargando: boolean; alcance?: Alcance }) {
   const flujo = r.flujos.find((f) => f.anio === anio) ?? null;
   const sankey = useMemo(() => {
     if (!flujo) return null;
     const opcion = opcionSankey(flujo);
-    const nombre = (k: keyof typeof NODOS_SANKEY) => NODOS_SANKEY[k];
-    const filas: (string | number)[][] = [
-      [nombre("previo"), formatoCifra(flujo.previo)], [nombre("ingresos"), formatoCifra(flujo.ingresos)],
-      [nombre("traslados"), formatoCifra(flujo.traslados_entrantes)], [nombre("egresos"), formatoCifra(flujo.egresos)],
-      [nombre("cambio_programa"), formatoCifra(flujo.cambio_programa)], [nombre("eliminacion"), formatoCifra(flujo.eliminacion)],
-      [nombre("dejo_ucn"), formatoCifra(flujo.dejo_ucn)], [nombre("siguen"), formatoCifra(flujo.siguen)],
-    ];
+    const filas = filasTablaFlujo(flujo, r.escenario.matricula_activa[r.anios.indexOf(anio)]?.esperado ?? null);
     return { opcion, tabla: { columnas: [TF.columnas.flujo, TF.columnas.personas], filas } satisfies DatosGrafico };
-  }, [flujo]);
+  }, [flujo, r, anio]);
+  const pasan = textoPasanEnElAnio(r, anio, alcance);
   const titulo = TF.titulo.replace("{anio}", etiquetaAnio(anio, r.periodos_por_anio[r.anios.indexOf(anio)]));
   return (
     <section className={`min-w-0 space-y-3 ${opacidadCarga(cargando)}`} aria-label={titulo} aria-busy={cargando}>
@@ -84,6 +82,7 @@ export function QuantumFlujos({ r, anio, cargando }: { r: ResultadoEjecucion; an
           <EChartsChart option={sankey.opcion} height={360} ariaLabel={TF.sankeyAria.replace("{anio}", String(anio))} />
         </MarcoGrafico>
       ) : <p className="text-sm text-[var(--portal-muted)]">{TF.sinFlujos}</p>}
+      {pasan ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{pasan}</p> : null}
     </section>
   );
 }

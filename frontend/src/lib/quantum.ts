@@ -251,6 +251,8 @@ export interface ResultadoEjecucion {
   radiografia?: ResultadoRadiografia | null;
   /** Matrícula e ingreso esperados por unidad y carrera de toda la universidad; ausente en respuestas antiguas. */
   campus?: ResultadoCampus | null;
+  /** Base con el ingreso creciendo de a poco (D149); `null` (o ausente en respuestas y paquetes antiguos) cuando el alcance no tiene ingresos base. */
+  referencia_crecimiento?: ReferenciaCrecimiento | null;
 }
 export interface CatalogoPrograma { cod_programa: string; nombre: string | null; facultad: string | null; sede: string | null; duracion_nominal_sem: number | null; fuente: string | null }
 export interface PalancaDescriptor {
@@ -298,7 +300,10 @@ export interface PuntoHistorico {
   eliminacion: number | null;
   dejo_ucn: number | null;
 }
-export interface PuntoOficial { anio: number; matricula_oficial: number; programas: number }
+/** `completo`: la cifra es el total; `false` si suma solo las carreras que tienen cifra oficial propia (ausente en un paquete anterior a D149). */
+export interface PuntoOficial { anio: number; matricula_oficial: number; programas: number; completo?: boolean }
+/** D149: matrícula activa e ingresos esperados si el ingreso anual sube de a poco (`pct` %, hasta el año `hasta`) desde el año de corte `desde`; en el orden de `anios`, sin rango. Una ilustración, no un pronóstico. */
+export interface ReferenciaCrecimiento { pct: number; desde: number; hasta: number; ingresos: number[]; matricula_activa: number[] }
 export interface BaseQuantum {
   version_datos: string;
   catalogo: CatalogoPrograma[];

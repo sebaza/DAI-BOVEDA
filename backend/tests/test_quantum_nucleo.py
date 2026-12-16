@@ -239,3 +239,125 @@ def test_package_has_no_identity_keys_and_reports_its_size():
     texto = json.dumps(serializacion.insumos_a_json(ins), allow_nan=False, separators=(",", ":"))
     assert revisar_identidad(json.loads(texto)) == []
     print(f"synthetic package: {len(texto.encode()) / 1e6:.3f} MB")
+
+
+# --------------------------------------------------------------------------- #
+# Reference projection with intake growth (D149)
+# --------------------------------------------------------------------------- #
+def _gradual_8(desde=2027, hasta=2041) -> dict:
+    p = palanca("matricula_nueva", 8.0, "porcentaje")
+    p["aplicacion"] = {"modo": "gradual", "desde": desde, "hasta": hasta}
+    return p
+
+
+def test_reference_growth_equals_the_gradual_intake_lever_run():
+    """The reference is the expected row of «+8 % gradual 2027-2041» at horizon 15, for the whole UCN and for a single program view."""
+    ins = insumos()
+    for vista in (None, {"tipo": "carreras", "valores": ["A"]}):
+        ref = nucleo.ejecutar(ins, esc(horizonte=15, vista=vista)).referencia_crecimiento
+        palanca_ = _gradual_8()
+        con = nucleo.ejecutar(ins, esc([palanca_], horizonte=15, vista=vista))
+        assert ref is not None and (ref.pct, ref.desde, ref.hasta) == (8.0, 2026, 2041)
+        assert len(ref.matricula_activa) == len(ref.ingresos) == 16
+        np.testing.assert_allclose(ref.matricula_activa, [b.esperado for b in con.escenario.matricula_activa], atol=1e-6)
+        np.testing.assert_allclose(ref.ingresos, [b.esperado for b in con.escenario.ingresos], atol=1e-6)
+
+
+def test_reference_growth_does_not_depend_on_the_horizon_nor_on_the_levers():
+    ins = insumos()
+    largo = nucleo.ejecutar(ins, esc(horizonte=15)).referencia_crecimiento
+    corto = nucleo.ejecutar(ins, esc(horizonte=10)).referencia_crecimiento
+    assert corto.matricula_activa == pytest.approx(largo.matricula_activa[:11], abs=1e-9)
+    assert corto.ingresos == pytest.approx(largo.ingresos[:11], abs=1e-9)
+    con_palancas = nucleo.ejecutar(ins, esc([palanca("matricula_nueva", -20.0, "porcentaje")], horizonte=15)).referencia_crecimiento
+    assert con_palancas.matricula_activa == largo.matricula_activa and con_palancas.ingresos == largo.ingresos
+
+
+def test_reference_growth_leaves_the_base_untouched_and_grows_with_the_factor():
+    ins = insumos()
+    r = nucleo.ejecutar(ins, esc(horizonte=15))
+    ref = r.referencia_crecimiento
+    assert [b.esperado for b in r.base.ingresos][1:] == pytest.approx([1200.0] * 15)  # the base keeps repeating the 2026 intake
+    assert ref.ingresos[0] == pytest.approx(r.base.ingresos[0].esperado)
+    for i, anio in enumerate(r.anios[1:], start=1):
+        assert ref.ingresos[i] == pytest.approx(1200.0 * (1 + 0.08 * min(anio - 2026, 15) / 15))
+    assert ref.matricula_activa[-1] > r.base.matricula_activa[-1].esperado
+    # nothing else of the result moved: same figures as before the reference existed
+    sin = r.model_dump(exclude={"referencia_crecimiento"})
+    nucleo.limpiar_caches()
+    assert nucleo.ejecutar(ins, esc(horizonte=15)).model_dump(exclude={"referencia_crecimiento"}) == sin
+
+
+def test_reference_growth_aggregates_like_the_view_scope():
+    ins = insumos()
+    total = nucleo.ejecutar(ins, esc(horizonte=5)).referencia_crecimiento
+    partes = [nucleo.ejecutar(ins, esc(horizonte=5, vista={"tipo": "carreras", "valores": [c]})).referencia_crecimiento for c in "ABC"]
+    assert total.matricula_activa == pytest.approx(np.sum([p.matricula_activa for p in partes], axis=0))
+    assert total.ingresos == pytest.approx(np.sum([p.ingresos for p in partes], axis=0))
+
+
+def test_reference_growth_survives_the_json_package_and_is_none_without_base_intake():
+    ins = insumos()
+    esperado = nucleo.ejecutar(ins, esc(horizonte=5)).referencia_crecimiento
+    otro = serializacion.insumos_de_json(json.loads(json.dumps(serializacion.insumos_a_json(ins), allow_nan=False)))
+    nucleo.limpiar_caches()
+    assert nucleo.ejecutar(otro, esc(horizonte=5)).referencia_crecimiento == esperado
+    sin = Insumos(version_datos="v0", paquete=hacer_paquete(ingresos=0.0), vacantes={}, fin=None, bt=backtest_falso())
+    assert nucleo.ejecutar(sin, esc(horizonte=5)).referencia_crecimiento is None
+
+
+def test_reference_growth_respects_cancellation_and_stays_out_of_the_projection_cache():
+    ins = insumos()
+    nucleo.ejecutar(ins, esc(horizonte=3))
+    claves = len(nucleo._PROYECCIONES._datos)
+    assert claves == 1  # only the base run: the reference does not take a slot
+    with pytest.raises(nucleo.EjecucionCancelada):
+        nucleo.ejecutar(ins, esc(horizonte=5), cancelada=lambda: True)
+
+
+def test_assumptions_say_what_active_enrolment_counts_and_that_the_base_has_no_growth():
+    r = nucleo.ejecutar(insumos(), esc())
+    texto = " ".join(r.supuestos)
+    assert "después de las salidas del primer semestre" in texto
+    assert "no proyecta crecimiento" in texto and "ilustración" in texto
+
+
+# --------------------------------------------------------------------------- #
+# Official total (D149)
+# --------------------------------------------------------------------------- #
+def _con_oficial(oficial=None, meta_extra=None) -> Insumos:
+    from dataclasses import replace
+
+    p = hacer_paquete()
+    p = replace(p, meta={**p.meta, **(meta_extra or {})}, oficial=oficial if oficial is not None else p.oficial)
+    return Insumos(version_datos="v1", paquete=p, vacantes={}, fin=None, bt=backtest_falso())
+
+
+def test_official_ucn_uses_the_institution_total_of_the_meta_row_from_the_historic_years():
+    ins = _con_oficial(meta_extra={"oficial_ucn": [{"anio": 2010, "matricula_oficial": 9000}, {"anio": 2022, "matricula_oficial": 12000},
+                                                   {"anio": 2026, "matricula_oficial": 12139}]})
+    puntos = nucleo.base(ins, "ucn", "").oficial
+    assert [(o.anio, o.matricula_oficial, o.completo) for o in puntos] == [(2022, 12000, True), (2026, 12139, True)]
+    assert [o.programas for o in puntos] == [1, 0]  # programs with their own figure, as before
+
+
+def test_official_without_the_total_is_the_partial_sum_flagged_incomplete_when_a_program_lacks_its_figure():
+    ins = _con_oficial()
+    ucn = nucleo.base(ins, "ucn", "").oficial
+    assert [(o.anio, o.matricula_oficial, o.programas, o.completo) for o in ucn] == [(2022, 1100, 1, False)]  # B and C have students but no figure
+    assert [o.completo for o in nucleo.base(ins, "carreras", "A").oficial] == [True]
+    assert [o.completo for o in nucleo.base(ins, "carreras", "A,B").oficial] == [False]
+    assert [o.completo for o in nucleo.base(ins, "facultad", "Ingenieria").oficial] == [False]
+    # the institution total is for the whole UCN only: other scopes keep summing their own programs
+    con_total = _con_oficial(meta_extra={"oficial_ucn": [{"anio": 2022, "matricula_oficial": 12000}]})
+    assert [(o.matricula_oficial, o.completo) for o in nucleo.base(con_total, "carreras", "A").oficial] == [(1100, True)]
+
+
+def test_a_program_without_students_that_year_does_not_make_the_official_sum_incomplete():
+    from dataclasses import replace
+
+    ins = _con_oficial()
+    p = ins.paquete
+    serie = {**p.serie, "B": [{**f, "matricula_activa": 0.0} for f in p.serie["B"]], "C": [{**f, "matricula_activa": 0} for f in p.serie["C"]]}
+    solo = Insumos(version_datos="v1", paquete=replace(p, serie=serie), vacantes={}, fin=None, bt=backtest_falso())
+    assert [o.completo for o in nucleo.base(solo, "ucn", "").oficial] == [True]

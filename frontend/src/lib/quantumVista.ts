@@ -1,6 +1,7 @@
 // Lógica pura de la vista de DAI Quantum: línea de tiempo, reparto de avisos y filas de las tablas de datos. Sin React ni DOM.
-import type { EscenarioGuardado, PuntoHistorico, PuntoOficial, ResultadoEjecucion, Serie } from "./quantum";
+import type { Alcance, EscenarioGuardado, Flujo, PuntoHistorico, PuntoOficial, ResultadoEjecucion, Serie } from "./quantum";
 import { formatoCifra, formatoDiferencia } from "./quantum";
+import { NODOS_SANKEY } from "./quantumGraficos";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 // ---- Línea de tiempo: solo se mueve entre años ya calculados ----
@@ -53,8 +54,21 @@ export function rangosPorSerie(r: Pick<ResultadoEjecucion, "rangos">): { serie: 
 // ---- Tabla de datos del gráfico de matrícula ----
 const firmado = (n: number): string => formatoDiferencia(n, null);
 
-/** Una fila por año (histórico y proyectado): lo mismo que dibuja el gráfico, en texto, con la cifra oficial (SIES) junto al histórico. */
+/** La referencia con crecimiento (D149) cuando viene alineada con los años del resultado; `null` si no (resultados y paquetes antiguos). */
+function referenciaAlineada(r: Pick<ResultadoEjecucion, "anios" | "referencia_crecimiento">) {
+  const ref = r.referencia_crecimiento;
+  return ref && ref.matricula_activa.length === r.anios.length && ref.ingresos.length === r.anios.length ? ref : null;
+}
+
+/** Encabezados de la tabla de matrícula: la columna de la referencia con crecimiento solo existe cuando el resultado la trae. */
+export function columnasTablaMatricula(r: Pick<ResultadoEjecucion, "anios" | "referencia_crecimiento">): string[] {
+  const C = QUANTUM_TEXTOS.resultados.columnas;
+  return [C.anio, C.historico, C.oficial, C.base, ...(referenciaAlineada(r) ? [C.conCrecimiento] : []), C.escenario, C.rango, C.diferencia];
+}
+
+/** Una fila por año (histórico y proyectado): lo mismo que dibuja el gráfico, en texto, con la cifra oficial (SIES) junto al histórico y, si existe, la referencia con crecimiento (vacía en el año de corte, como en el gráfico). */
 export function filasTablaMatricula(historico: readonly PuntoHistorico[], r: ResultadoEjecucion, oficial: readonly PuntoOficial[] = []): string[][] {
+  const ref = referenciaAlineada(r);
   const T = QUANTUM_TEXTOS.flujos.sinDato;
   const hist = new Map(historico.map((h) => [h.anio, h.matricula_activa]));
   const sies = new Map(oficial.map((o) => [o.anio, o.matricula_oficial]));
@@ -65,11 +79,67 @@ export function filasTablaMatricula(historico: readonly PuntoHistorico[], r: Res
     const o = sies.get(anio);
     const historicoTxt = h == null ? T : formatoCifra(h);
     const oficialTxt = o == null ? T : formatoCifra(o);
-    if (i < 0) return [String(anio), historicoTxt, oficialTxt, T, T, T, T];
+    const conCrecimiento = ref ? [i > 0 ? formatoCifra(ref.matricula_activa[i]) : T] : [];
+    if (i < 0) return [String(anio), historicoTxt, oficialTxt, T, ...conCrecimiento.map(() => T), T, T, T];
     const e = r.escenario.matricula_activa[i];
     const d = r.diferencia.matricula_activa[i];
-    return [String(anio), historicoTxt, oficialTxt, formatoCifra(r.base.matricula_activa[i].esperado), formatoCifra(e.esperado), `${formatoCifra(e.p5)} a ${formatoCifra(e.p95)}`, firmado(d.esperado)];
+    return [String(anio), historicoTxt, oficialTxt, formatoCifra(r.base.matricula_activa[i].esperado), ...conCrecimiento, formatoCifra(e.esperado), `${formatoCifra(e.p5)} a ${formatoCifra(e.p95)}`, firmado(d.esperado)];
   });
+}
+
+const entero = (n: number): string => formatoCifra(Math.round(n));
+
+/**
+ * Frase bajo el gráfico de matrícula (D149): el último año calculado con la base (ingresos constantes) y con la referencia de crecimiento, armada con los
+ * datos del resultado. `null` sin referencia. Es una ilustración: la base no proyecta crecimiento.
+ */
+export function textoReferenciaCrecimiento(r: Pick<ResultadoEjecucion, "anios" | "base" | "referencia_crecimiento">): string | null {
+  const ref = referenciaAlineada(r);
+  const i = r.anios.length - 1;
+  if (!ref || i < 1 || !r.base.matricula_activa[i] || !r.base.ingresos[i]) return null;
+  return QUANTUM_TEXTOS.resultados.referenciaCrecimiento
+    .replace("{anio}", String(r.anios[i])).replace("{base}", entero(r.base.matricula_activa[i].esperado)).replace("{ingresos}", entero(r.base.ingresos[i].esperado))
+    .replace("{desde}", String(ref.desde)).replace("{con}", entero(ref.matricula_activa[i])).replace("{pct}", formatoCifra(ref.pct)).replace("{hasta}", String(ref.hasta));
+}
+
+// ---- Gráfico de flujos: el centro cuenta a todas las personas que pasan por el año, no solo a quienes siguen activas ----
+/** Quienes pasan por el año: los que vienen del año anterior más los ingresos y los traslados entrantes (el nodo central del Sankey). */
+export const totalPasanEnElAnio = (f: Pick<Flujo, "previo" | "ingresos" | "traslados_entrantes">): number => f.previo + f.ingresos + f.traslados_entrantes;
+
+const UNIDAD_ALCANCE = (a: Alcance | undefined): string => {
+  const U = QUANTUM_TEXTOS.flujos.unidades;
+  if (!a || a.tipo === "ucn") return U.ucn;
+  if (a.valores.length === 1) return a.tipo === "carreras" ? U.carrera : U[a.tipo];
+  return { sede: U.sedes, facultad: U.facultades, carreras: U.carreras }[a.tipo];
+};
+
+/** «De las 14.270 personas que pasan por la UCN en 2039, 12.923 siguen activas…»: `null` en un año sin flujos (el de corte) o sin su matrícula. */
+export function textoPasanEnElAnio(r: Pick<ResultadoEjecucion, "anios" | "flujos" | "escenario">, anio: number, alcance?: Alcance): string | null {
+  const flujo = r.flujos.find((f) => f.anio === anio);
+  const activa = r.escenario.matricula_activa[r.anios.indexOf(anio)];
+  if (!flujo || !activa) return null;
+  return QUANTUM_TEXTOS.flujos.pasanTexto.replace("{pasan}", entero(totalPasanEnElAnio(flujo))).replace("{unidad}", UNIDAD_ALCANCE(alcance))
+    .replace("{anio}", String(anio)).replace("{activas}", entero(activa.esperado));
+}
+
+/** Tabla de datos del Sankey: el total que pasa por el año, cada flujo y, al final, la matrícula activa que se mide tras las salidas del primer semestre. */
+export function filasTablaFlujo(f: Flujo, matriculaActiva: number | null): string[][] {
+  const N = NODOS_SANKEY;
+  const filas: [string, number][] = [
+    [N.matricula, totalPasanEnElAnio(f)], [N.previo, f.previo], [N.ingresos, f.ingresos], [N.traslados, f.traslados_entrantes], [N.egresos, f.egresos],
+    [N.cambio_programa, f.cambio_programa], [N.eliminacion, f.eliminacion], [N.dejo_ucn, f.dejo_ucn], [N.siguen, f.siguen],
+  ];
+  return [...filas.map(([nombre, v]) => [nombre, formatoCifra(v)]),
+    ...(matriculaActiva === null ? [] : [[QUANTUM_TEXTOS.flujos.filaMatriculaActiva, formatoCifra(matriculaActiva)]])];
+}
+
+// ---- Cifra oficial (SIES): total o suma parcial ----
+/**
+ * Los rombos son una suma parcial (solo las carreras con cifra oficial propia) y no el total. Un punto dice `completo === false`; un paquete anterior
+ * no trae la marca: solo en la UCN completa se deduce, cuando suma menos carreras que las del catálogo.
+ */
+export function oficialIncompleto(oficial: readonly PuntoOficial[], alcance: Alcance | undefined, nCatalogo: number): boolean {
+  return oficial.some((o) => (o.completo === undefined ? (alcance?.tipo ?? "ucn") === "ucn" && o.programas < nCatalogo : !o.completo));
 }
 
 /** «2026 (solo 2.º semestre)» cuando los flujos del año cubren un solo semestre proyectado: solo el año de corte (los años proyectados suman sus dos semestres). */

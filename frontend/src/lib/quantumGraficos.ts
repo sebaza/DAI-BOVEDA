@@ -1,5 +1,5 @@
 // Opciones de ECharts de DAI Quantum (funciones puras: datos -> opción). Sin DOM; los datos ya vienen calculados por el backend.
-import type { FilaCohorte, Flujo, MedidaCohorte, PuntoHistorico, PuntoOficial, ResultadoFinanzas, Serie } from "./quantum";
+import type { FilaCohorte, Flujo, MedidaCohorte, PuntoHistorico, PuntoOficial, ReferenciaCrecimiento, ResultadoFinanzas, Serie } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 import { formatoCifra } from "./quantum";
 import { PALETA, SUPERFICIE } from "./paleta";
@@ -8,9 +8,10 @@ const unir = (a: readonly number[], b: readonly number[]): number[] => [...new S
 
 /**
  * Matrícula activa: histórico sólido, línea base punteada, escenario con su banda 5–95 % (dos áreas apiladas: piso invisible + ancho) y la cifra
- * oficial (SIES) como puntos sueltos en los años en que existe (otra definición: no se une con la proyección).
+ * oficial (SIES) como puntos sueltos en los años en que existe (otra definición: no se une con la proyección). Con `referencia` (D149) suma una línea
+ * punteada fina: la base con el ingreso creciendo; arranca en el primer año proyectado para no repetir el punto del año de corte, que es el de la base.
  */
-export function opcionMatricula(historico: readonly PuntoHistorico[], base: Serie, esc: Serie, anios: readonly number[], oficial: readonly PuntoOficial[] = []): Record<string, unknown> {
+export function opcionMatricula(historico: readonly PuntoHistorico[], base: Serie, esc: Serie, anios: readonly number[], oficial: readonly PuntoOficial[] = [], referencia: ReferenciaCrecimiento | null = null): Record<string, unknown> {
   const eje = unir(historico.map((h) => h.anio), anios);
   const nulos = (): (number | null)[] => eje.map(() => null);
   const proyectada = (bandas: Serie["matricula_activa"], campo: (b: Serie["matricula_activa"][number]) => number): (number | null)[] => {
@@ -23,16 +24,23 @@ export function opcionMatricula(historico: readonly PuntoHistorico[], base: Seri
   const dOficial = nulos();
   for (const o of oficial) { const i = eje.indexOf(o.anio); if (i >= 0) dOficial[i] = o.matricula_oficial; }
   const nombreOficial = QUANTUM_TEXTOS.resultados.oficial;
+  const nombreBase = QUANTUM_TEXTOS.resultados.base;
+  const nombreReferencia = QUANTUM_TEXTOS.resultados.conCrecimiento;
+  const conReferencia = referencia != null && referencia.matricula_activa.length === anios.length;
+  const dReferencia = nulos();
+  if (conReferencia) anios.forEach((a, i) => { if (i > 0) dReferencia[eje.indexOf(a)] = referencia.matricula_activa[i]; });
   const piso = proyectada(esc.matricula_activa, (b) => b.p5);
   const ancho = proyectada(esc.matricula_activa, (b) => b.p95 - b.p5);
   const sinSimbolo = { showSymbol: false, silent: true, tooltip: { show: false } };
   // The legend draws each line as it is (solid, dashed, diamond), so the chart needs no separate key in text.
   const LINEA = "path://M0,0h16v2h-16z";
   const PUNTEADA = "path://M0,0h4v2h-4zM6,0h4v2h-4zM12,0h4v2h-4z";
+  const PUNTOS = "path://M0,0h2v2h-2zM4,0h2v2h-2zM8,0h2v2h-2zM12,0h2v2h-2z";
   const leyenda = [
     { name: "Histórico", icon: LINEA },
     ...(oficial.length > 0 ? [{ name: nombreOficial, icon: "diamond" }] : []),
-    { name: "Base", icon: PUNTEADA },
+    { name: nombreBase, icon: PUNTEADA },
+    ...(conReferencia ? [{ name: nombreReferencia, icon: PUNTOS }] : []),
     { name: "Escenario", icon: LINEA },
     { name: "Banda 5–95 %", icon: "roundRect" },
   ];
@@ -48,7 +56,8 @@ export function opcionMatricula(historico: readonly PuntoHistorico[], base: Seri
       { name: "Banda 5–95 %", type: "line", stack: "banda", data: ancho, lineStyle: { opacity: 0 }, itemStyle: { color: PALETA.azul, opacity: 0.4 }, areaStyle: { color: PALETA.azul, opacity: 0.22 }, ...sinSimbolo },
       { name: "Histórico", type: "line", data: dHistorico, itemStyle: { color: PALETA.fg }, lineStyle: { color: PALETA.fg, width: 2.5, type: "solid" }, symbolSize: 6, z: 3 },
       ...(oficial.length > 0 ? [{ name: nombreOficial, type: "scatter", data: dOficial, symbol: "diamond", symbolSize: 10, itemStyle: { color: PALETA.serie3 }, z: 5 }] : []),
-      { name: "Base", type: "line", data: proyectada(base.matricula_activa, (b) => b.esperado), itemStyle: { color: PALETA.neutro }, lineStyle: { color: PALETA.neutro, width: 2, type: "dashed" }, showSymbol: false, z: 2 },
+      { name: nombreBase, type: "line", data: proyectada(base.matricula_activa, (b) => b.esperado), itemStyle: { color: PALETA.neutro }, lineStyle: { color: PALETA.neutro, width: 2, type: "dashed" }, showSymbol: false, z: 2 },
+      ...(conReferencia ? [{ name: nombreReferencia, type: "line", data: dReferencia, itemStyle: { color: PALETA.tierraClara }, lineStyle: { color: PALETA.tierraClara, width: 2, type: "dotted" }, showSymbol: false, z: 2 }] : []),
       { name: "Escenario", type: "line", data: proyectada(esc.matricula_activa, (b) => b.esperado), itemStyle: { color: PALETA.azul }, lineStyle: { color: PALETA.azul, width: 2.5, type: "solid" }, symbolSize: 6, z: 4 },
     ],
   };
@@ -59,7 +68,7 @@ export const NODOS_SANKEY = {
   previo: "Vienen del año anterior",
   ingresos: "Ingresos",
   traslados: "Traslados entrantes",
-  matricula: "Matrícula del año",
+  matricula: "Personas que pasan en el año",
   siguen: "Siguen estudiando",
   egresos: "Egresos",
   dejo_ucn: "Dejó la UCN",
@@ -68,7 +77,7 @@ export const NODOS_SANKEY = {
 } as const;
 
 /**
- * Sankey de un año proyectado con un nodo central «Matrícula del año»: quienes vienen del año anterior + ingresos + traslados entrantes entran
+ * Sankey de un año proyectado con un nodo central «Personas que pasan en el año» (no es la matrícula activa, que se mide después de las salidas del primer semestre): quienes vienen del año anterior + ingresos + traslados entrantes entran
  * al nodo y egresos, cambio de programa, eliminación, dejó la UCN y quienes siguen salen de él. Cada vínculo es un valor servido por el backend
  * (que cuadra: previo + entradas − salidas = siguen); no se reparte ni se inventa ningún flujo entre pares.
  */

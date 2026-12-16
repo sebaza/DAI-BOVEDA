@@ -4,7 +4,7 @@
 // facultad y carrera, y datos y avisos (impacto frente a la base, cifras de ingreso y metodología). Solo se dibuja la pestaña elegida. Presentacional.
 import { useState } from "react";
 
-import type { FilaIngresoUnidad, ResultadoEjecucion } from "../lib/quantum";
+import type { Alcance, FilaIngresoUnidad, ResultadoEjecucion } from "../lib/quantum";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { repartirAvisos } from "../lib/quantumVista";
 import { CARD, Pestanas, type PestanaDef } from "./NeuralUI";
@@ -18,7 +18,7 @@ const TX = QUANTUM_TEXTOS.tablero;
 const PREFIJO = "quantum-detalle";
 type Id = "flujos" | "cohortes" | "unidades" | "datos";
 
-export function QuantumDetalle({ r, anio, onAnio, cargando, ajustesDeUnidad, hayAjustes, aparte = false }: { r: ResultadoEjecucion; anio: number; onAnio: (a: number) => void; cargando: boolean; ajustesDeUnidad?: (u: FilaIngresoUnidad) => string[]; hayAjustes?: boolean; aparte?: boolean }) {
+export function QuantumDetalle({ r, anio, onAnio, cargando, ajustesDeUnidad, hayAjustes, aparte = false, alcance }: { alcance?: Alcance; r: ResultadoEjecucion; anio: number; onAnio: (a: number) => void; cargando: boolean; ajustesDeUnidad?: (u: FilaIngresoUnidad) => string[]; hayAjustes?: boolean; aparte?: boolean }) {
   const [elegida, setElegida] = useState<Id>("flujos");
   const pestanas: PestanaDef<Id>[] = [
     { id: "flujos", label: TX.detalle.pestanas.flujos },
@@ -36,7 +36,7 @@ export function QuantumDetalle({ r, anio, onAnio, cargando, ajustesDeUnidad, hay
           <>
             <QuantumLineaTiempo anios={r.anios} anio={anio} onAnio={onAnio} sinMarco />
             <p className="text-sm text-[var(--portal-muted)]">{TX.tiempoNota}</p>
-            {activa === "flujos" ? <QuantumFlujos r={r} anio={anio} cargando={cargando} /> : <QuantumCohortes r={r} anio={anio} cargando={cargando} />}
+            {activa === "flujos" ? <QuantumFlujos r={r} anio={anio} cargando={cargando} alcance={alcance} /> : <QuantumCohortes r={r} anio={anio} cargando={cargando} />}
           </>
         ) : null}
         {activa === "unidades" && r.finanzas ? <QuantumIngresosUnidades fin={r.finanzas} anios={r.anios} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={hayAjustes} aparte={aparte} /> : null}
