@@ -16,7 +16,7 @@ import { EChartsChart } from "./EChartsChart";
 import { Aviso, BOTON, CARD, ETIQUETA_CAMPO, FILA, MarcoGrafico, Segmentado, TablaScroll, TD, TH, type DatosGrafico } from "./NeuralUI";
 import { QuantumGraficoAncho } from "./QuantumGraficoAncho";
 import { QuantumLineaTiempo } from "./QuantumLineaTiempo";
-import { opacidadCarga } from "./QuantumResultados";
+import { opacidadCarga, PAR_GRAFICOS } from "./QuantumResultados";
 import { QuantumSalud } from "./QuantumSalud";
 
 const TX = QUANTUM_TEXTOS.finanzas;
@@ -137,7 +137,7 @@ export function QuantumFinanzas({ r, cargando, anios, anio, onAnio, aparte, refe
                   </div>
                   {!cambios.hay ? <p className={`text-sm leading-6 text-[var(--portal-fg)] ${opacidadCarga(cargando)}`}>{TXV.sinCambio}</p> : (
                     // Two columns of equal height from `xl` (stacked below); each puts its chart at the bottom of its column.
-                    <div className={`grid items-stretch gap-5 xl:grid-cols-2 ${opacidadCarga(cargando)}`}>
+                    <div className={`${PAR_GRAFICOS} gap-5 ${opacidadCarga(cargando)}`}>
                       <div className="flex min-w-0 flex-col gap-3">
                         <h4 className="text-sm font-semibold text-[var(--portal-fg)]">{TXV.anual.titulo}</h4>
                         {cambios.anual.frase ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{cambios.anual.frase}</p> : null}

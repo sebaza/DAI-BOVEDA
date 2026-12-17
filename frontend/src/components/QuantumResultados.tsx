@@ -18,6 +18,8 @@ const TX = QUANTUM_TEXTOS.resultados;
 const TF = QUANTUM_TEXTOS.flujos;
 /** Alto del área de dibujo de los dos gráficos del tablero (matrícula e ingreso por pagador), el mismo para que queden iguales lado a lado (la leyenda y el eje van aparte): crece el gráfico, no se achica el área, cuando la leyenda ocupa más filas. */
 export const ALTO_PLOT_TABLERO = 230;
+/** Dos gráficos lado a lado desde `xl`, con la misma altura para que sus ejes queden alineados. Con una tabla «Ver los datos» abierta cada uno toma su propia altura: si no, el de al lado se estira y deja un hueco vacío. */
+export const PAR_GRAFICOS = "grid items-stretch xl:grid-cols-2 xl:has-[details[open]]:items-start";
 /** Rampa de opacidad al recalcular (sin salto); se detiene con movimiento reducido. */
 export const opacidadCarga = (cargando: boolean): string => `${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`;
 

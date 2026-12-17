@@ -9,6 +9,7 @@ import { introRecorrido, type ModoCohorte } from "../lib/quantumRadiografia";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { QuantumRadiografia, SelectorCohorte } from "./QuantumRadiografia";
 import { QuantumRadiografiaIngresos } from "./QuantumRadiografiaIngresos";
+import { PAR_GRAFICOS } from "./QuantumResultados";
 
 const TX = QUANTUM_TEXTOS.recorrido;
 
@@ -21,7 +22,7 @@ export function QuantumRecorrido({ rad, versionDatos, cargando, modo, onModo }: 
         <SelectorCohorte modo={modo} onModo={onModo} />
       </div>
       <p className="max-w-4xl text-sm leading-6 text-[var(--portal-fg)]">{introRecorrido(rad, modo)}</p>
-      <div className="grid items-stretch gap-4 xl:grid-cols-2">
+      <div className={`${PAR_GRAFICOS} gap-4`}>
         <div className={`min-w-0 ${rad.ingresos ? "" : "xl:col-span-2"}`}>
           <QuantumRadiografia rad={rad} versionDatos={versionDatos} cargando={cargando} modo={modo} />
         </div>

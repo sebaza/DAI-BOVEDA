@@ -14,7 +14,7 @@ import { fraseIngresosCostos, fraseLider, haySalud, notaEstimacion, referenciaEl
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { CARD, MarcoGrafico, Metrica, type DatosGrafico } from "./NeuralUI";
 import { QuantumGraficoAncho } from "./QuantumGraficoAncho";
-import { opacidadCarga } from "./QuantumResultados";
+import { opacidadCarga, PAR_GRAFICOS } from "./QuantumResultados";
 
 const TX = QUANTUM_TEXTOS.salud;
 /** Alto del área de dibujo de los dos gráficos (la leyenda y el eje van aparte): el mismo en ambos, para que queden iguales lado a lado. */
@@ -51,7 +51,7 @@ export function QuantumSalud({ r, cargando, referencia }: { r: ResultadoEjecucio
           {vista.tarjetas.map((t) => <div key={t.id} className="min-w-0" title={t.ayuda}><Metrica etiqueta={t.etiqueta} valor={t.valor} detalle={t.detalle} /></div>)}
         </div>
         {/* Two charts side by side from `xl` (stacked below): each column puts its chart at the bottom (`mt-auto`) so both x axes line up whatever the text above. */}
-        <div className="grid items-stretch gap-4 xl:grid-cols-2">
+        <div className={`${PAR_GRAFICOS} gap-4`}>
           <div className="flex min-w-0 flex-col">
             <div className="space-y-2">
               <h4 className="text-sm font-semibold text-[var(--portal-fg)]">{TX.grafico.ingresosCostos.titulo}</h4>
