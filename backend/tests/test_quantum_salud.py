@@ -71,7 +71,8 @@ def test_without_institutional_totals_there_is_no_health_and_the_rest_is_identic
     assert sin.salud is None and con.salud is not None
     a, b = sin.model_dump(mode="json"), con.model_dump(mode="json")
     b.pop("salud"), a.pop("salud")
-    assert all(c.pop("resultado") is None for c in a["contribuciones"]) and all(c.pop("resultado") is not None for c in b["contribuciones"])
+    for campo in ("resultado", "resultado_por_referencia"):
+        assert all(c.pop(campo) is None for c in a["contribuciones"]) and all(c.pop(campo) is not None for c in b["contribuciones"])
     b["supuestos"] = [s for s in b["supuestos"] if s not in nucleo.SUPUESTO_SALUD]
     assert a == b
 
@@ -262,6 +263,16 @@ def test_the_text_assistant_offers_them_only_where_the_core_does():
 
 
 # ------------------------------------------------------------------------------------------------------ why it changes
+def test_contributions_carry_the_ucn_result_change_at_every_reference_and_the_last_one_is_resultado():
+    r = correr(mundo(), [pct("afd", 10)])
+    c = r.contribuciones[0]
+    assert len(c.resultado_por_referencia) == len(r.salud.referencias) == 2 and c.resultado_por_referencia[-1] == c.resultado
+    for serie_ref, ref in zip(c.resultado_por_referencia, r.salud.referencias):
+        assert serie_ref == pytest.approx(serie(ref.escenario, "resultado") - serie(ref.base, "resultado"))
+    assert c.resultado_por_referencia[0] != pytest.approx(c.resultado)  # the AFD of each planilla year is different
+    assert correr(mundo(inst=None), [pct("arancel", 5)]).contribuciones[0].resultado_por_referencia is None
+
+
 def test_contributions_carry_the_ucn_result_change_of_each_type_with_the_last_reference():
     r = correr(mundo(), [pct("afd", 10), pct("fbd", 20), pct("arancel", 5)])
     por_tipo = {c.tipo: c for c in r.contribuciones}

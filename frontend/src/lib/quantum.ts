@@ -236,6 +236,8 @@ export interface ContribucionVariable {
   margen?: number[] | null;
   /** D151: cambio del resultado de TODA la UCN (nunca limitado a la vista), con el último año de referencia; `null` o ausente sin `salud`. */
   resultado?: number[] | null;
+  /** D152: el mismo cambio con cada año de referencia, en el orden de `salud.referencias`. */
+  resultado_por_referencia?: number[][] | null;
 }
 /** Un año de la planilla «Análisis de Ingresos y Costos» sumada sobre toda la UCN (pesos de ese año). */
 export interface FilaHistoriaSalud { anio: number; aranceles_pregrado: number; aranceles_postgrado: number; afd: number; fbd: number; otros_ingresos: number; ingresos: number; costos: number; resultado: number }

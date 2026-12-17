@@ -3,6 +3,7 @@ import type { FilaCohorte, FilaHistoriaSalud, Flujo, MedidaCohorte, PuntoHistori
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 import { formatoCifra } from "./quantum";
 import { PALETA, SUPERFICIE } from "./paleta";
+import { diferenciaMillones, igualEnMillones, montoPaso, nombreCortoPaso, nombrePaso, type Cadena, type PasoCadena } from "./quantumCadena";
 
 const unir = (a: readonly number[], b: readonly number[]): number[] => [...new Set([...a, ...b])].sort((x, y) => x - y);
 
@@ -210,5 +211,107 @@ export function opcionSalud(historia: readonly FilaHistoriaSalud[], ref: Referen
         markLine: { silent: true, symbol: "none", label: { show: true, formatter: T.cero, color: PALETA.muted, position: "insideEndTop" }, lineStyle: { color: PALETA.tierraClara, width: 1.5, type: "solid" }, data: [{ yAxis: 0 }] },
       },
     ],
+  };
+}
+
+// ---- «Finanzas» (D152): cascada del ingreso por arancel al resultado de la UCN ----
+export interface BarraPartida { piso: number | null; positivo: number | null; negativo: number | null }
+
+/**
+ * Una barra de `desde` a `hasta` en las piezas que ECharts sabe apilar: por omisión solo apila valores del mismo signo. Una barra que cruza el cero se parte en
+ * su parte positiva y su parte negativa, sin piso; las demás llevan un piso transparente con signo (el extremo más cercano al cero) y una sola parte visible.
+ */
+export function partirBarra(desde: number, hasta: number): BarraPartida {
+  const lo = Math.min(desde, hasta);
+  const hi = Math.max(desde, hasta);
+  if (lo < 0 && hi > 0) return { piso: null, positivo: hi, negativo: lo };
+  if (lo >= 0) return { piso: lo === 0 ? null : lo, positivo: hi - lo, negativo: null };
+  return { piso: hi === 0 ? null : hi, positivo: null, negativo: lo - hi };
+}
+
+/** Cada paso como tramo `desde`–`hasta` en M$: los totales y subtotales parten del cero; los que suman o restan, del nivel corriente. */
+export function barrasCadena(pasos: readonly PasoCadena[], lado: "base" | "escenario"): { desde: number; hasta: number }[] {
+  let nivel = 0;
+  return pasos.map((p) => {
+    const v = p[lado] / 1e6;
+    if (p.tipo !== "cambio") { nivel = v; return { desde: 0, hasta: v }; }
+    const desde = nivel;
+    nivel += v;
+    return { desde, hasta: nivel };
+  });
+}
+
+const OPACIDAD_PASO = 0.55;
+/** Alto del gráfico en px: una fila por paso (dos barras si hay escenario) más la leyenda. */
+export const altoCadena = (pasos: number, dosBarras: boolean): number => 48 + pasos * (dosBarras ? 46 : 32);
+
+/** Hay algo que distinguir entre la base y el escenario: en algún paso difieren a más de una decimal de M$. */
+export const hayDosBarras = (c: Cadena): boolean => !c.pasos.every((p) => igualEnMillones(p.base, p.escenario));
+
+type DatoBarra = { value: number; itemStyle: { opacity: number }; label?: Record<string, unknown> } | null;
+
+/**
+ * Cascada horizontal: los pasos en el eje vertical, de arriba abajo, y los M$ en el horizontal. Dos barras por paso (base gris y escenario azul); si en todos los
+ * pasos son iguales a una decimal de M$, solo la base. Cada lado es una pila con su piso transparente y sus partes positiva y negativa (ver `partirBarra`). Solo
+ * el lado principal lleva el monto al extremo de la barra: con dos monto por fila en 390 px los rótulos se pisarían; el otro lado está en la información emergente
+ * y en la tabla de datos. Los totales van con color pleno y los pasos que suman o restan, más tenues.
+ */
+export function opcionCadena(c: Cadena): Record<string, unknown> {
+  const T = QUANTUM_TEXTOS.finanzas.cadena;
+  const hayEscenario = hayDosBarras(c);
+  const lados = (hayEscenario
+    ? [{ lado: "base" as const, nombre: T.base, color: PALETA.neutro }, { lado: "escenario" as const, nombre: T.escenario, color: PALETA.azul }]
+    : [{ lado: "base" as const, nombre: T.igual, color: PALETA.neutro }]);
+  const principal = lados[lados.length - 1].lado;
+  const series: Record<string, unknown>[] = [];
+  lados.forEach(({ lado, nombre, color }, k) => {
+    const partes = barrasCadena(c.pasos, lado).map((b) => partirBarra(b.desde, b.hasta));
+    const dato = (v: number | null, p: PasoCadena, rotulo: "right" | null): DatoBarra => {
+      if (v === null) return null;
+      const etiqueta = rotulo && lado === principal
+        ? { show: true, position: rotulo, formatter: montoPaso(p, p[lado]), color: PALETA.fg, fontSize: 13 }
+        : undefined;
+      return { value: v / 1e6 === 0 ? 0 : v, itemStyle: { opacity: p.tipo === "cambio" ? OPACIDAD_PASO : 1 }, ...(etiqueta ? { label: etiqueta } : {}) };
+    };
+    const comun = { type: "bar", stack: lado, barGap: "12%", barCategoryGap: "26%", label: { show: false }, emphasis: { disabled: true } };
+    series.push({
+      ...comun, name: `${nombre} (piso)`, silent: true, itemStyle: { color: "transparent", borderWidth: 0 }, tooltip: { show: false },
+      data: partes.map((q) => q.piso),
+      // La línea del cero va una sola vez, en el primer piso.
+      ...(k === 0 ? { markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: PALETA.tierraClara, width: 1.5, type: "solid" }, data: [{ xAxis: 0 }] } } : {}),
+    });
+    series.push({ ...comun, name: nombre, itemStyle: { color }, data: partes.map((q, i) => dato(q.positivo, c.pasos[i], "right")) });
+    // El rótulo va en la parte positiva; solo una barra que no la tiene lo lleva en la negativa, también a la derecha: a la izquierda pisaría el nombre del paso.
+    series.push({ ...comun, name: nombre, itemStyle: { color }, data: partes.map((q, i) => dato(q.negativo, c.pasos[i], q.positivo === null ? "right" : null)) });
+  });
+  const fuerte = c.pasos.map((p) => p.tipo !== "cambio");
+  const extremos = lados.flatMap(({ lado }) => barrasCadena(c.pasos, lado).flatMap((b) => [b.desde, b.hasta]));
+  return {
+    animation: false,
+    // El margen derecho es el lugar del monto de la barra más larga: en 390 px no cabría dentro del eje.
+    grid: { left: 8, right: 64, top: 40, bottom: 8, containLabel: true },
+    legend: { top: 0, data: lados.map((l) => l.nombre), itemWidth: 14, itemHeight: 12, itemGap: 16, textStyle: { color: PALETA.muted, fontSize: 13 } },
+    tooltip: {
+      trigger: "axis", axisPointer: { type: "shadow" }, confine: true,
+      formatter: (params: unknown) => {
+        const i = (params as { dataIndex: number }[])[0]?.dataIndex ?? 0;
+        const p = c.pasos[i];
+        if (!p) return "";
+        const X = T.tooltip;
+        const lineas = [`<strong>${nombrePaso(p.id)}</strong>`, `${hayEscenario ? X.base : T.igual}: ${montoPaso(p, p.base)} M$`];
+        if (hayEscenario) lineas.push(`${X.escenario}: ${montoPaso(p, p.escenario)} M$`, `${X.diferencia}: ${diferenciaMillones(p.base, p.escenario)} M$`);
+        return lineas.join("<br/>");
+      },
+    },
+    // Sin rótulos de eje: cada barra lleva su monto y en pantallas angostas se pisarían.
+    xAxis: { type: "value", min: Math.min(0, ...extremos), max: Math.max(0, ...extremos), axisLabel: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: PALETA.linea } } },
+    yAxis: {
+      type: "category", inverse: true, data: c.pasos.map((p) => nombreCortoPaso(p.id)), axisTick: { show: false }, axisLine: { show: false, onZero: false },
+      axisLabel: {
+        interval: 0, width: 112, overflow: "break", lineHeight: 16, fontSize: 13, color: PALETA.muted,
+        formatter: (v: string, i: number) => (fuerte[i] ? `{t|${v}}` : v), rich: { t: { fontWeight: 700, color: PALETA.fg, fontSize: 13, lineHeight: 16 } },
+      },
+    },
+    series,
   };
 }

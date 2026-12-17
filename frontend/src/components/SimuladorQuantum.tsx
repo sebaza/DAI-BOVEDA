@@ -40,7 +40,7 @@ import { QuantumRadiografia } from "./QuantumRadiografia";
 import { QuantumRadiografiaIngresos } from "./QuantumRadiografiaIngresos";
 import { QuantumMatricula } from "./QuantumResultados";
 import { QuantumPorQue } from "./QuantumPorQue";
-import { QuantumSalud } from "./QuantumSalud";
+import { QuantumFinanzas } from "./QuantumFinanzas";
 import { QuantumResumen } from "./QuantumResumen";
 
 const TX = QUANTUM_TEXTOS;
@@ -49,9 +49,14 @@ const ESPERA_MS = 400;
 /** Tope del archivo de escenarios que se importa (cada escenario pesa pocos KB). */
 const MAX_ARCHIVO_BYTES = 5_000_000;
 type Alcance = { tipo: TipoAlcance; valores: string[] };
-/** «Campus» muestra el mismo escenario sobre el mapa de las sedes: solo cambia la columna de resultados. */
-export type VistaSimulador = "escenarios" | "campus";
-export function SimuladorQuantum({ vista }: { vista: VistaSimulador }) {
+/** «Campus» y «Finanzas» muestran el mismo escenario (sobre el mapa de las sedes y como cadena del ingreso al resultado de la UCN): solo cambia la columna de resultados. */
+export type VistaSimulador = "escenarios" | "campus" | "finanzas";
+const TITULOS: Record<VistaSimulador, { titulo: string; intro: string }> = {
+  escenarios: { titulo: TX.pagina.titulo, intro: TX.pagina.intro },
+  campus: { titulo: TX.pagina.tituloCampus, intro: TX.pagina.introCampus },
+  finanzas: { titulo: TX.pagina.tituloFinanzas, intro: TX.pagina.introFinanzas },
+};
+export function SimuladorQuantum({ vista, onVista }: { vista: VistaSimulador; onVista: (v: VistaSimulador) => void }) {
   const [intento, setIntento] = useState(0);
   const [ranuraAvisos, setRanuraAvisos] = useState<HTMLElement | null>(null);
   const [inicial, setInicial] = useState<{ fase: "cargando" } | { fase: "ok"; base: BaseQuantum } | { fase: "error"; fallo: Fallo }>({ fase: "cargando" });
@@ -67,23 +72,40 @@ export function SimuladorQuantum({ vista }: { vista: VistaSimulador }) {
     <div className="space-y-3">
       {/* Los avisos plegables de la pestaña (Escenarios) se dibujan aquí, a la derecha del título; abiertos, ocupan todo el ancho bajo él. */}
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <h2 className="portal-title mr-auto text-2xl font-bold text-[var(--portal-fg)]">{vista === "campus" ? TX.pagina.tituloCampus : TX.pagina.titulo}</h2>
+        <h2 className="portal-title mr-auto text-2xl font-bold text-[var(--portal-fg)]">{TITULOS[vista].titulo}</h2>
         <div ref={setRanuraAvisos} className="contents" />
-        <p className="basis-full text-base leading-7 text-[var(--portal-fg)]">{vista === "campus" ? TX.pagina.introCampus : TX.pagina.intro}</p>
+        <p className="basis-full text-base leading-7 text-[var(--portal-fg)]">{TITULOS[vista].intro}</p>
       </header>
       {inicial.fase === "cargando" && USA_MOTOR_NAVEGADOR ? <QuantumPreparandoMotor /> : null}
       {inicial.fase === "cargando" ? <Esqueleto filas={6} alto="h-10" /> : null}
       {inicial.fase === "error" ? <ErrorCarga mensaje={inicial.fallo.mensaje} status={inicial.fallo.status} onReintentar={() => setIntento((n) => n + 1)} /> : null}
-      {inicial.fase === "ok" ? <Escenarios inicial={inicial.base} ranuraAvisos={ranuraAvisos} vista={vista} /> : null}
+      {inicial.fase === "ok" ? <Escenarios inicial={inicial.base} ranuraAvisos={ranuraAvisos} vista={vista} onVista={onVista} /> : null}
     </div>
   );
 }
 
-function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ranuraAvisos: HTMLElement | null; vista: VistaSimulador }) {
+function Escenarios({ inicial, ranuraAvisos, vista, onVista }: { inicial: BaseQuantum; ranuraAvisos: HTMLElement | null; vista: VistaSimulador; onVista: (v: VistaSimulador) => void }) {
   const enCampus = vista === "campus";
-  // El mapa se monta al abrir su pestaña por primera vez; después las dos vistas se ocultan sin desmontarse y conservan lo elegido en ellas.
+  const enFinanzas = vista === "finanzas";
+  const enEscenarios = vista === "escenarios";
+  // El mapa y las finanzas se montan al abrir su pestaña por primera vez; después las tres vistas se ocultan sin desmontarse y conservan lo elegido en ellas.
   const [campusVisto, setCampusVisto] = useState(enCampus);
   if (enCampus && !campusVisto) setCampusVisto(true);
+  const [finanzasVisto, setFinanzasVisto] = useState(enFinanzas);
+  if (enFinanzas && !finanzasVisto) setFinanzasVisto(true);
+  // Año de referencia de la planilla (D152): lo elige «Finanzas» y lo usan su cadena, la salud financiera y la tarjeta «Resultado UCN».
+  const [anioReferencia, setAnioReferencia] = useState<number | null>(null);
+  // Facultad que «Finanzas» pide ver en «Campus»; `n` crece en cada petición para que repetirla vuelva a aplicarse.
+  const [pedidaCampus, setPedidaCampus] = useState<{ facultad: string; n: number } | null>(null);
+  // Un botón que lleva a otra pestaña deja a la persona en su contenido, que empieza bajo el resumen: si no, vería solo la parte de arriba, igual en las tres.
+  const [salto, setSalto] = useState<{ id: string; n: number } | null>(null);
+  useEffect(() => {
+    const destino = salto ? document.getElementById(salto.id) : null;
+    destino?.scrollIntoView({ block: "start" });
+    destino?.focus({ preventScroll: true });
+  }, [salto]);
+  const irA = (v: "campus" | "finanzas") => { setSalto((s) => ({ id: `quantum-vista-${v}`, n: (s?.n ?? 0) + 1 })); onVista(v); };
+  const verEnCampus = (facultad: string) => { setPedidaCampus((p) => ({ facultad, n: (p?.n ?? 0) + 1 })); irA("campus"); };
   const [alcance, setAlcance] = useState<Alcance>({ tipo: "ucn", valores: [] });
   const [horizonte, setHorizonte] = useState(10);
   const [nombre, setNombre] = useState<string>(TX.filtros.nombreInicial);
@@ -425,16 +447,23 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
           ) : falloBaseActual ? <ErrorCarga mensaje={falloBaseActual.mensaje} status={falloBaseActual.status} onReintentar={() => setReintentoBase((n) => n + 1)} />
           : resultado && baseVigente ? (
             <div className="min-w-0 space-y-4">
-              <QuantumResumen r={resultado} cargando={cargando} titulados={activos.some((e) => e.tipo === "titulacion")} aparte={aparte} onAparte={setAparte} />
-              <QuantumPorQue r={resultado} cargando={cargando} ultima={ultimaMovida} />
+              <QuantumResumen r={resultado} cargando={cargando} titulados={activos.some((e) => e.tipo === "titulacion")} aparte={aparte} onAparte={setAparte} referencia={anioReferencia} />
+              <QuantumPorQue r={resultado} cargando={cargando} ultima={ultimaMovida} referencia={anioReferencia} onVerFinanzas={resultado.salud ? () => irA("finanzas") : undefined} />
               {campusVisto ? (
-                <div hidden={!enCampus}>
+                <div id="quantum-vista-campus" tabIndex={-1} className="scroll-mt-20 outline-none" hidden={!enCampus}>
                   {resultado.campus && anio !== null
-                    ? <QuantumCampus campus={resultado.campus} anios={resultado.anios} anio={anio} onAnio={setAnioLinea} cargando={cargando} anioPesos={resultado.finanzas?.anio_base ?? null} alcanceParcial={alcanceVista.tipo !== "ucn"} avisarSinCostos={!USA_MOTOR_NAVEGADOR} pideAparte={aparte} soloTitulacion={activos.length > 0 && activos.every((e) => e.tipo === "titulacion")} />
+                    ? <QuantumCampus campus={resultado.campus} anios={resultado.anios} anio={anio} onAnio={setAnioLinea} cargando={cargando} anioPesos={resultado.finanzas?.anio_base ?? null} alcanceParcial={alcanceVista.tipo !== "ucn"} avisarSinCostos={!USA_MOTOR_NAVEGADOR} pideAparte={aparte} soloTitulacion={activos.length > 0 && activos.every((e) => e.tipo === "titulacion")} facultadPedida={pedidaCampus} />
                     : <Aviso tono="tierra">{TX.campus.sinDatos}</Aviso>}
                 </div>
               ) : null}
-              <div hidden={enCampus} className="min-w-0 space-y-4">
+              {finanzasVisto ? (
+                <div id="quantum-vista-finanzas" tabIndex={-1} className="scroll-mt-20 outline-none" hidden={!enFinanzas}>
+                  {anio !== null
+                    ? <QuantumFinanzas r={resultado} cargando={cargando} anios={resultado.anios} anio={anio} onAnio={setAnioLinea} aparte={aparte} referencia={anioReferencia} onReferencia={setAnioReferencia} alcanceParcial={alcanceVista.tipo !== "ucn"} onVerEnCampus={verEnCampus} />
+                    : null}
+                </div>
+              ) : null}
+              <div hidden={!enEscenarios} className="min-w-0 space-y-4">
                 {radiografia ? (
                   <section aria-label={TX.tablero.principales} className="grid items-stretch gap-4 xl:grid-cols-2">
                     <div className={`min-w-0 ${radiografia.ingresos ? "" : "xl:col-span-2"}`}>
@@ -449,20 +478,19 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
                   <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} alcance={alcanceVista} /></div>
                   {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
                 </section>
-                <QuantumSalud r={resultado} cargando={cargando} />
                 {hayDetalle ? <QuantumDetalle alcance={alcanceVista} r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} aparte={aparte} /> : null}
               </div>
             </div>
           ) : <Esqueleto filas={8} alto="h-10" />}
           {baseVigente && vistaCompleta ? (
-            <div className="mt-4" hidden={enCampus}>
+            <div className="mt-4" hidden={!enEscenarios}>
               <QuantumComparar descriptores={inicial.palancas} descriptoresAlcance={baseVigente.palancas} estados={estados} alcance={alcanceVista} horizonte={horizonte} semilla={escenario.semilla}
                 catalogo={inicial.catalogo} anios={anios} deshabilitado={!editable} onAgregar={agregarProbado} />
             </div>
           ) : null}
         </div>
       </div>
-      {hayDetalle || enCampus ? null : <QuantumMetodologia r={ejec.fase === "error" ? null : resultado} />}
+      {hayDetalle || !enEscenarios ? null : <QuantumMetodologia r={ejec.fase === "error" ? null : resultado} />}
     </div>
   );
 }

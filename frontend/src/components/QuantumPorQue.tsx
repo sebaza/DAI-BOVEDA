@@ -8,14 +8,17 @@ import { useEffect, useMemo, useState } from "react";
 import type { ResultadoEjecucion } from "../lib/quantum";
 import { porQue } from "../lib/quantumPorQue";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { CARD, FILA, TD, TH, TablaScroll } from "./NeuralUI";
+import { BOTON, CARD, FILA, TD, TH, TablaScroll } from "./NeuralUI";
 
 const TX = QUANTUM_TEXTOS.porQue;
 const SUMMARY = "min-h-11 cursor-pointer py-2 text-sm font-semibold text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]";
 
-/** `ultima`: el tipo de la última variable que movió la persona; su bloque va abierto (si no está entre los aportes, el primero). */
-export function QuantumPorQue({ r, cargando, ultima }: { r: ResultadoEjecucion; cargando: boolean; ultima: string | null }) {
-  const p = useMemo(() => porQue(r, ultima), [r, ultima]);
+/**
+ * `ultima`: el tipo de la última variable que movió la persona; su bloque va abierto (si no está entre los aportes, el primero). `referencia`: el año de referencia
+ * elegido en «Finanzas», con el que se leen los aportes al resultado de la UCN. `onVerFinanzas`: abre esa pestaña.
+ */
+export function QuantumPorQue({ r, cargando, ultima, referencia = null, onVerFinanzas }: { r: ResultadoEjecucion; cargando: boolean; ultima: string | null; referencia?: number | null; onVerFinanzas?: () => void }) {
+  const p = useMemo(() => porQue(r, ultima, referencia), [r, ultima, referencia]);
   // The block of the last moved variable opens when that changes; the person can open or close any of them afterwards.
   const [abiertos, setAbiertos] = useState<Record<string, boolean>>(() => (p.abierto ? { [p.abierto]: true } : {}));
   useEffect(() => { setAbiertos(p.abierto ? { [p.abierto]: true } : {}); }, [p.abierto]);
@@ -67,7 +70,12 @@ export function QuantumPorQue({ r, cargando, ultima }: { r: ResultadoEjecucion; 
             ))}
           </div>
         ) : null}
-        {p.notaResultado ? <p className="text-sm text-[var(--portal-muted)]">{p.notaResultado}</p> : null}
+        {p.notaResultado ? (
+          <div className="space-y-1">
+            <p className="text-sm text-[var(--portal-muted)]">{p.notaResultado}</p>
+            {onVerFinanzas ? <button type="button" className={`${BOTON} min-h-11`} onClick={onVerFinanzas}>{TX.verFinanzas}</button> : null}
+          </div>
+        ) : null}
         <details className="rounded-md border border-[var(--boveda-linea)] px-3">
           <summary className={SUMMARY}>{TX.comoCalcula.titulo}</summary>
           <div className="space-y-2 pb-3 text-sm leading-6 text-[var(--portal-fg)]">

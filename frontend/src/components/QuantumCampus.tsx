@@ -2,7 +2,7 @@
 
 // Vista «Campus» de DAI Quantum (D143): estudiantes, ingreso por arancel y (si hay datos) costo directo de docencia de cada unidad sobre el modelo 3D de su sede, año a año, de la base al escenario.
 // El mapa es una forma de mirar: la lista de unidades (teclado), la ficha y la tabla entregan las mismas cifras sin él. Solo agregados por unidad y carrera.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { cuantasUnidades, facultadesElegibles, sedesDeFacultad, verCampus, type NivelCampus } from "../lib/campusNiveles";
 import {
@@ -22,7 +22,7 @@ import { opacidadCarga } from "./QuantumResultados";
 const TX = QUANTUM_TEXTOS.campus;
 type VistaSede = "ambas" | SedeCampus;
 
-export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando, anioPesos, alcanceParcial, avisarSinCostos, pideAparte, soloTitulacion }: {
+export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando, anioPesos, alcanceParcial, avisarSinCostos, pideAparte, soloTitulacion, facultadPedida = null }: {
   campus: ResultadoCampus; anios: readonly number[]; anio: number; onAnio: (a: number) => void; cargando: boolean; anioPesos: number | null; alcanceParcial: boolean;
   /** Solo en la Bóveda local: en Pages los costos se omiten a propósito y no se anuncia. */
   avisarSinCostos: boolean;
@@ -30,10 +30,18 @@ export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando,
   pideAparte: boolean;
   /** La única variable activa es Titulación, que no mueve nada de lo que muestra el mapa: se avisa. */
   soloTitulacion: boolean;
+  /** Una facultad que otra pestaña pide ver aquí (D152). `n` crece con cada petición: pedir la misma otra vez, tras cambiar el filtro, vuelve a aplicarla. */
+  facultadPedida?: { facultad: string; n: number } | null;
 }) {
   const [pideSede, setSede] = useState<VistaSede>("ambas");
   const [nivel, setNivel] = useState<NivelCampus>("facultades");
-  const [pideFacultad, setFacultad] = useState<string | null>(null);
+  const [pideFacultad, setFacultad] = useState<string | null>(facultadPedida?.facultad ?? null);
+  const [seleccion, setSeleccion] = useState<string | null>(null);
+  const pedidaN = facultadPedida?.n ?? 0;
+  // Cada petición nueva pone esa facultad en el filtro (y deja la unidad elegida, que ya no sería de ella).
+  useEffect(() => { if (facultadPedida) { setFacultad(facultadPedida.facultad); setSeleccion(null); } },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pedidaN]);
   const facultades = useMemo(() => facultadesElegibles(completo), [completo]);
   const facultad = pideFacultad !== null && facultades.includes(pideFacultad) ? pideFacultad : null;
   // Una facultad de una sola sede lleva el mapa a esa sede; al quitarla vuelve la vista que había.
@@ -42,7 +50,6 @@ export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando,
   const campus = useMemo(() => verCampus(completo, nivel, facultad), [completo, nivel, facultad]);
   // Abre en ingreso y costo (o solo ingreso, si no hay costos).
   const [pideDinero, setPideDinero] = useState(true);
-  const [seleccion, setSeleccion] = useState<string | null>(null);
   const conIngresos = tieneIngresos(campus) && anioPesos !== null;
   const costos = conIngresos && tieneCostos(campus) ? campus.costos ?? null : null;
   const dinero: MedidaCampus = costos ? "margen" : "ingresos";

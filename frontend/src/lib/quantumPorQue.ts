@@ -308,18 +308,31 @@ export function tipoAbierto(tipos: readonly string[], ultima: string | null): st
 }
 
 // ---- Todo junto ----
+/**
+ * El mismo resultado leído con el año de referencia elegido en «Finanzas» (D152): ese año queda como el último de `salud.referencias` y el aporte de cada variable
+ * al resultado de la UCN es el de ese año. Sin año elegido, o si la respuesta no trae los aportes por referencia, queda el más reciente (la nota dice cuál se usó).
+ */
+export function conReferencia(r: ResultadoEjecucion, referencia: number | null): ResultadoEjecucion {
+  const j = r.salud?.referencias.findIndex((x) => x.anio === referencia) ?? -1;
+  if (!r.salud || j < 0 || !r.contribuciones?.every((k) => k.resultado_por_referencia?.[j])) return r;
+  return {
+    ...r, salud: { ...r.salud, referencias: r.salud.referencias.slice(0, j + 1) },
+    contribuciones: r.contribuciones.map((k) => ({ ...k, resultado: k.resultado_por_referencia![j] })),
+  };
+}
+
 export interface PorQue { frase: string | null; sinVariables: boolean; tabla: TablaAportes | null; bloques: BloqueVariable[]; abierto: string | null; notaResultado: string | null }
 
 /**
  * Lo que muestra la sección. Sin aportes (sin variables o una respuesta antigua): solo la frase principal si hay diferencias y, si no, el aviso de que
  * se mueva una variable. Con aportes: frase, tabla (2 o más tipos) y un bloque por tipo.
  */
-export function porQue(r: ResultadoEjecucion, ultima: string | null): PorQue {
+export function porQue(completo: ResultadoEjecucion, ultima: string | null, referencia: number | null = null): PorQue {
+  const r = conReferencia(completo, referencia);
   const frase = frasePrincipal(r);
   const bloques = bloquesPorQue(r);
   if (bloques.length === 0) return { frase, sinVariables: frase === null, tabla: null, bloques, abierto: null, notaResultado: null };
   const minimo = bloques.some((b) => !b.sinEfecto) ? poner(TX.efectoMinimo, { anio: String(contexto(r).anio) }) : TX.sinEfectoTotal;
-  // El año de referencia de «resultado de la UCN» es siempre el último, aunque en «Salud financiera» se elija otro: se dice.
   const ref = r.salud?.referencias[r.salud.referencias.length - 1];
   const conResultado = !!ref && !!r.contribuciones?.some((k) => k.resultado?.some((v) => !esCeroDinero(v)));
   return { notaResultado: conResultado ? poner(TX.notaResultado, { anio: String(ref.anio) }) : null, frase: frase ?? minimo, sinVariables: false, tabla: tablaAportes(r), bloques, abierto: tipoAbierto(bloques.map((b) => b.tipo), ultima) };
