@@ -257,6 +257,8 @@ La pestaña «Escenarios» funciona en Pages con las palancas en vivo, sin servi
 
 **Carreras nuevas (D147, motor 1.9.0).** El paquete cambia de versión: hay que volver a publicarlo, con `--con-costos` si los costos ya están en Pages, y subir el frontend. Mientras solo esté una de las dos partes, Pages muestra «El paquete de datos no corresponde a esta versión del motor.», así que conviene hacerlas seguidas. Se publica desde una carpeta que ya tenga el motor 1.9.0.
 
+**Matrícula registrada (D157, motor 1.10.0).** Cambian el motor y los datos. Orden: (1) cargar la versión nueva en la base local (`python -m evaluation.quantum_matricula --cargar VERSION`, en `Redes/`) y reiniciar el backend local; (2) fusionar a `main` y esperar a que Pages termine; (3) publicar el paquete enseguida desde una carpeta con el motor 1.10.0, con `--con-costos`. Entre (2) y (3) Pages muestra «El paquete de datos no corresponde a esta versión del motor.». No hay que desplegar `wh-api`. Verificación: matrícula 2026 = 12.159 en la UCN, 712 en Derecho Antofagasta y 761 en Derecho Coquimbo.
+
 **Escenario desde texto (D144).** El cuadro «Describir un escenario» funciona en Pages con `wh-api` como intermediario: la clave de la IA vive solo en ese servidor.
 
 | Paso | Dónde | Qué ocurre |

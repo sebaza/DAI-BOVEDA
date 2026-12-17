@@ -53,7 +53,7 @@ MOTIVO_TITULACION = ("Los titulados no se pueden medir en este alcance (menos de
 SUPUESTOS = [
     "Las tasas de egreso, cambio de programa y salida se estiman con los últimos cinco años cerrados y se suponen estables durante todo el horizonte.",
     "Las tasas de egreso dan más peso a los años recientes (vida media de 2 años) y dejan fuera el último periodo de la ventana, cuyo registro de egresos aún está incompleto.",
-    "La matrícula activa de cada año cuenta a quienes siguen después de las salidas del primer semestre (AAAA10) y sigue las definiciones de DAI Neural; no es la cifra oficial.",
+    "La matrícula activa de cada año cuenta a las personas matriculadas en el primer semestre (AAAA10), incluidas las que ya egresaron y siguen matriculadas, y no cuenta las interrupciones; se supone que esas proporciones siguen como en los tres últimos años. No es la cifra oficial.",
     "Los ingresos de cada año repiten los de la última cohorte observada, salvo que una variable los modifique: la base no proyecta crecimiento de ingresos y la referencia con crecimiento es solo una ilustración.",
     "Los egresos anteriores al corte no se convierten en titulados, así que la titulación de los primeros años proyectados queda subestimada.",
     "Una carrera nueva, sin datos hasta su plazo de egreso, usa desde ahí las tasas de las carreras con historia de su facultad (o de igual duración en la UCN).",

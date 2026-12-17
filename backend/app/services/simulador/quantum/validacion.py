@@ -106,7 +106,7 @@ def _filas_programa(entrada: Mapping[str, Any], cod: str, motor_fac: Optional[st
     return {"cod_programa": cod, "facultad": entrada.get("facultad") or motor_fac or "", "sede": "",
             "duracion_nominal_sem": entrada.get("duracion_nominal_sem"), "tasas": entrada.get("tasas"),
             "stock_inicial": entrada.get("stock_inicial") or [], "destinos": entrada.get("destinos") or {},
-            "titulacion": entrada.get("titulacion")}
+            "titulacion": entrada.get("titulacion"), "matriculados": entrada.get("matriculados")}
 
 
 def _origen(paquete: Paquete, o: Mapping[str, Any], realizaciones: int, semilla: int) -> Optional[Dict[str, Any]]:

@@ -376,7 +376,7 @@ export const QUANTUM_TEXTOS = {
     avisos: "Avisos de estas cifras",
     oficial: "Oficial (SIES)",
     oficialNota: "Rombos: cifra oficial (SIES) de matrícula, que usa otra definición; la proyección no la reemplaza.",
-    interrupcion: "En el corte, el {pct} % de la matrícula del alcance está en interrupción de estudios: se cuenta como matrícula (la interrupción no es salida).",
+    interrupcion: "En el corte, el {pct} % de quienes tienen estudios abiertos en el alcance está en interrupción: no cuenta como matrícula. Quien ya egresó y sigue matriculado (por ejemplo, en Derecho antes del examen de grado) sí cuenta.",
     columnas: { anio: "Año", historico: "Histórico", oficial: "Oficial (SIES)", base: "Base", conCrecimiento: "Con más matrícula nueva", escenario: "Escenario", rango: "Rango probable", diferencia: "Diferencia" },
   },
   ingresos: {
@@ -669,9 +669,9 @@ export const QUANTUM_TEXTOS = {
   flujos: {
     titulo: "Flujos de {anio}",
     sankeyAria: "Personas que pasan por el año {anio}: quienes vienen del año anterior, los ingresos y los traslados entran; egresos, cambios de programa, salidas y quienes siguen salen",
-    pasanTexto: "De las {pasan} personas que pasan por {unidad} en {anio}, {activas} siguen activas al terminar el primer semestre: esa es la matrícula activa del otro gráfico.",
+    pasanTexto: "{pasan} personas pasan por {unidad} en {anio}. La matrícula activa del otro gráfico es {activas}: cuenta a quienes están matriculados en el primer semestre, incluidos egresados que siguen matriculados, y no cuenta las interrupciones de estudios.",
     unidades: { ucn: "la UCN", sede: "la sede", facultad: "la facultad", carrera: "la carrera", sedes: "las sedes elegidas", facultades: "las facultades elegidas", carreras: "las carreras elegidas" },
-    filaMatriculaActiva: "Matrícula activa al terminar el primer semestre",
+    filaMatriculaActiva: "Matrícula activa en el primer semestre",
     sinFlujos: "El año de corte no tiene flujos proyectados: elija un año posterior en la línea de tiempo.",
     columnas: { flujo: "Flujo", personas: "Personas" },
     cohortesAria: "Matriz de cohortes: {medida} de cada cohorte de ingreso por año",

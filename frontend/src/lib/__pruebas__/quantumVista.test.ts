@@ -180,10 +180,10 @@ describe("referencia con crecimiento de ingresos", () => {
 describe("personas que pasan por el año", () => {
   const flujo = { anio: 2039, previo: 11500, ingresos: 2686, traslados_entrantes: 84, egresos: 0, cambio_programa: 0, eliminacion: 0, dejo_ucn: 0, siguen: 12000 } as Flujo;
   const r = { anios: [2026, 2039], flujos: [flujo], escenario: serie([12000, 12923.2]) } as unknown as ResultadoEjecucion;
-  it("adds up what comes in and says how many stay active after the first semester", () => {
+  it("adds up what comes in and says what the active enrolment counts", () => {
     assert.equal(totalPasanEnElAnio(flujo), 14270);
     assert.equal(textoPasanEnElAnio(r, 2039, { tipo: "ucn", valores: [] }),
-      "De las 14.270 personas que pasan por la UCN en 2039, 12.923 siguen activas al terminar el primer semestre: esa es la matrícula activa del otro gráfico.");
+      "14.270 personas pasan por la UCN en 2039. La matrícula activa del otro gráfico es 12.923: cuenta a quienes están matriculados en el primer semestre, incluidos egresados que siguen matriculados, y no cuenta las interrupciones de estudios.");
   });
   it("names the unit of the scope", () => {
     assert.match(textoPasanEnElAnio(r, 2039, { tipo: "facultad", valores: ["Ingeniería"] }) ?? "", /pasan por la facultad en 2039/);
@@ -200,7 +200,7 @@ describe("personas que pasan por el año", () => {
   it("tabulates the total and the active enrolment next to the flows", () => {
     const filas = filasTablaFlujo(flujo, 12923.2);
     assert.deepEqual(filas[0], ["Personas que pasan en el año", "14.270"]);
-    assert.deepEqual(filas[filas.length - 1], ["Matrícula activa al terminar el primer semestre", "12.923,2"]);
+    assert.deepEqual(filas[filas.length - 1], ["Matrícula activa en el primer semestre", "12.923,2"]);
     assert.ok(filas.some((f) => f[0] === "Vienen del año anterior" && f[1] === "11.500"));
   });
 });

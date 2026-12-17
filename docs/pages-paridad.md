@@ -73,7 +73,7 @@ Publicar datos antes que `wh-api` no causa problemas; el frontend antes que `wh-
 
 - [ ] El workflow de Pages terminó en verde. Antes de publicar corre las pruebas del backend y del frontend (`pruebas.yml`); si fallan, el sitio no cambia.
 - [ ] Con la clave, la función carga sin mensajes de error.
-- [ ] Las cifras de Pages coinciden con las de local para el mismo escenario (en Quantum: matrícula 2036 = 12.918,4 en la base UCN a 10 años de la versión q202612031430 con el motor 1.9.0).
+- [ ] Las cifras de Pages coinciden con las de local para el mismo escenario (en Quantum: matrícula 2036 = 12.909,6 en la base UCN a 10 años de la versión q202612171722 con el motor 1.10.0).
 - [ ] En la pestaña de red, la página no llama a rutas que solo existen en el backend local.
 
 ## Trampas conocidas
