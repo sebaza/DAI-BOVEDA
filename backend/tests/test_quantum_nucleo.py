@@ -318,7 +318,7 @@ def test_reference_growth_respects_cancellation_and_stays_out_of_the_projection_
 def test_assumptions_say_what_active_enrolment_counts_and_that_the_base_has_no_growth():
     r = nucleo.ejecutar(insumos(), esc())
     texto = " ".join(r.supuestos)
-    assert "después de las salidas del primer semestre" in texto
+    assert "personas matriculadas en el primer semestre" in texto and "no cuenta las interrupciones" in texto
     assert "no proyecta crecimiento" in texto and "ilustración" in texto
 
 
@@ -380,7 +380,7 @@ def _esperado(serie) -> list:
 
 
 def test_contributions_are_none_without_levers_and_keep_the_engine_version():
-    assert VERSION_MOTOR == "1.9.0"
+    assert VERSION_MOTOR == "1.10.0"
     assert nucleo.ejecutar(insumos(), esc()).contribuciones is None
 
 

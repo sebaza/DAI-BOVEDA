@@ -216,11 +216,17 @@ def test_widening_applies_only_when_coverage_below_80():
     r = V.ensanchar(bandas({1: 0.9, 2: 0.5, 3: 0.8}), {1: 0.5, 2: 0.1, 3: 1.0}, esperado)
     assert r["p5"][0] == 80.0 and r["p95"][0] == 120.0  # coverage 0.9: untouched
     assert r["p5"][1] == pytest.approx(90.0 - 1.96 * 0.1 * 100.0) and r["p95"][1] == pytest.approx(110.0 + 1.96 * 0.1 * 100.0)
-    assert r["p5"][2] == 5.0 and r["p95"][2] == 15.0  # exactly 0.80 is not below the threshold
-    assert r["ensanchado"] == [False, True, False] and r["rango"] == "ensanchado_backtest"
+    assert r["p95"][2] == pytest.approx(15.0 + 1.96 * 0.1 * 10.0)  # its own coverage is enough, but the one of a shorter horizon was not
+    assert r["ensanchado"] == [False, True, True] and r["rango"] == "ensanchado_backtest"
     assert list(r["p50"]) == [100.0, 100.0, 10.0]
-    sin = V.ensanchar(bandas({1: 0.9, 2: 0.95, 3: 1.0}), {1: 0.5, 2: 0.1, 3: 1.0}, esperado)
+    sin = V.ensanchar(bandas({1: 0.9, 2: 0.95, 3: 0.8}), {1: 0.5, 2: 0.1, 3: 1.0}, esperado)
     assert sin["rango"] == "monte_carlo" and list(sin["p5"]) == [80.0, 90.0, 5.0]
+
+
+def test_widening_never_shrinks_with_the_horizon():
+    r = V.ensanchar(bandas({1: 0.0, 2: 0.0, 3: 1.0}), {1: 0.05, 2: 0.04, 3: 0.01}, np.array([100.0, 100.0, 100.0]))
+    anadido = r["p95"] - np.array([120.0, 110.0, 15.0])
+    assert anadido == pytest.approx([1.96 * 0.05 * 100.0] * 3)
 
 
 def test_widening_clips_lower_side_at_zero():
@@ -312,7 +318,7 @@ def test_load_builds_package_and_caches_by_version():
     assert [r["anio"] for r in p.serie["A"]] == list(range(2022, 2027))  # earlier years are not served
     assert [r["anio"] for r in p.serie_completa["A"]][0] == 2016
     assert [r["anio"] for r in p.oficial["A"]] == [2023]
-    assert list(p.ingresos_base) == [400.0] and p.interrupcion == {"A": 0.05} and p.backtest == {"origenes": []}
+    assert list(p.ingresos_base) == [400.0] and p.interrupcion == {"A": 5.0} and p.backtest == {"origenes": []}
     n = conn.consultas
     assert cargar(ConexionFalsa(), "q1") is p and conn.consultas == n  # cached: a different connection is not queried
 

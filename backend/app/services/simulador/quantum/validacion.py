@@ -106,7 +106,7 @@ def _filas_programa(entrada: Mapping[str, Any], cod: str, motor_fac: Optional[st
     return {"cod_programa": cod, "facultad": entrada.get("facultad") or motor_fac or "", "sede": "",
             "duracion_nominal_sem": entrada.get("duracion_nominal_sem"), "tasas": entrada.get("tasas"),
             "stock_inicial": entrada.get("stock_inicial") or [], "destinos": entrada.get("destinos") or {},
-            "titulacion": entrada.get("titulacion")}
+            "titulacion": entrada.get("titulacion"), "matriculados": entrada.get("matriculados")}
 
 
 def _origen(paquete: Paquete, o: Mapping[str, Any], realizaciones: int, semilla: int) -> Optional[Dict[str, Any]]:
@@ -260,6 +260,8 @@ def _mas_cercano(h: int, medidos: Sequence[int]) -> int:
 def ensanchar(bandas: Mapping[str, Any], escala: Mapping[int, float], esperado: np.ndarray) -> Dict[str, Any]:
     """Widens the bands ``p5`` / ``p50`` / ``p95`` (arrays over horizons 1..H) where the UCN backtest coverage at that horizon
     (``bandas["cobertura"][h]``) is below 0.80: ``1.96 * escala[h] * esperado`` is added linearly to both sides (lower side clipped at 0).
+    The widening never shrinks with the horizon (D157): once the coverage fails at a horizon, every longer one is widened too, with the largest
+    scale that failed up to it. The longest horizons are measured with a single origin, so a small error there is luck, not certainty.
     Horizons beyond the measured ones use the nearest measured one and are flagged in ``extrapolado``. ``rango`` is ``"ensanchado_backtest"``
     when any horizon was widened, else ``"monte_carlo"``."""
     p5, p50, p95 = (np.asarray(bandas[k], dtype=float).copy() for k in ("p5", "p50", "p95"))
@@ -273,8 +275,9 @@ def ensanchar(bandas: Mapping[str, Any], escala: Mapping[int, float], esperado: 
             h = i + 1
             h_med = h if h in medidos else _mas_cercano(h, medidos)
             extrapolado[i] = h_med != h
-            if cobertura[h_med] < UMBRAL_COBERTURA:
-                ancho = Z90 * escala[h_med] * esperado[i]
+            fallidos = [escala[k] for k in medidos if k <= h_med and cobertura[k] < UMBRAL_COBERTURA]
+            if fallidos:
+                ancho = Z90 * max(fallidos) * esperado[i]
                 p5[i], p95[i] = max(p5[i] - ancho, 0.0), p95[i] + ancho
                 ensanchado[i] = True
     return {"p5": p5, "p50": p50, "p95": p95, "ensanchado": ensanchado.tolist(), "extrapolado": extrapolado.tolist(),

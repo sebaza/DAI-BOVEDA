@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { LadoSalud, ReferenciaSalud, ResultadoCampus, ResultadoEjecucion, UnidadCampus } from "../quantum";
-import { barrasCadena, opcionCadena, partirBarra } from "../quantumGraficos";
+import { altoCadena, barrasCadena, opcionCadena, tramosCadena, tramosCambio } from "../quantumGraficos";
 import { cadena, fraseCadena, fraseCambio, hayCambioFacultades, tablaCadena, tablaFacultades, type Cadena } from "../quantumCadena";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 import { margenEn } from "../campusUnidades";
@@ -210,33 +210,22 @@ describe("the data table of the chart", () => {
   });
 });
 
-describe("splitting a bar for the waterfall (ECharts only stacks values of the same sign)", () => {
-  it("floats a positive bar over a positive floor, either direction", () => {
-    assert.deepEqual(partirBarra(100, 300), { piso: 100, positivo: 200, negativo: null });
-    assert.deepEqual(partirBarra(300, 100), { piso: 100, positivo: 200, negativo: null });
+describe("the change drawn against its own base bar (D156)", () => {
+  it("adds beyond the end of the base bar when the step grows, whatever its direction", () => {
+    assert.deepEqual(tramosCambio(0, 100, 130), { agrega: [100, 130], quita: null });
+    assert.deepEqual(tramosCambio(100, 40, 25), { agrega: [40, 25], quita: null });
+    assert.deepEqual(tramosCambio(0, -30, -50), { agrega: [-30, -50], quita: null });
   });
-  it("starts at zero with no floor", () => {
-    assert.deepEqual(partirBarra(0, 250), { piso: null, positivo: 250, negativo: null });
-    assert.deepEqual(partirBarra(0, -250), { piso: null, positivo: null, negativo: -250 });
+  it("takes away from the end of the base bar when the step shrinks", () => {
+    assert.deepEqual(tramosCambio(0, 100, 80), { agrega: null, quita: [100, 80] });
+    assert.deepEqual(tramosCambio(100, 40, 60), { agrega: null, quita: [40, 60] });
   });
-  it("floats a negative bar under a negative floor, either direction", () => {
-    assert.deepEqual(partirBarra(-50, -200), { piso: -50, positivo: null, negativo: -150 });
-    assert.deepEqual(partirBarra(-200, -50), { piso: -50, positivo: null, negativo: -150 });
+  it("takes the whole base bar away and adds on the other side when the step changes sign", () => {
+    assert.deepEqual(tramosCambio(0, -30, 20), { agrega: [0, 20], quita: [-30, 0] });
+    assert.deepEqual(tramosCambio(0, 30, -20), { agrega: [0, -20], quita: [30, 0] });
   });
-  it("splits a bar that crosses zero in its two parts with no floor, going up or going down", () => {
-    assert.deepEqual(partirBarra(-100, 200), { piso: null, positivo: 200, negativo: -100 });
-    assert.deepEqual(partirBarra(200, -100), { piso: null, positivo: 200, negativo: -100 });
-  });
-  it("keeps a zero-length bar as a mark", () => {
-    assert.deepEqual(partirBarra(0, 0), { piso: null, positivo: 0, negativo: null });
-  });
-  it("always rebuilds a..b: floor + parts reach the two ends", () => {
-    for (const [a, b] of [[10, 90], [90, 10], [-10, -90], [-90, -10], [-30, 70], [70, -30], [0, 5], [5, 0], [0, -5], [-5, 0]]) {
-      const p = partirBarra(a, b);
-      const piso = p.piso ?? 0;
-      const extremos = [piso, piso + (p.positivo ?? 0) + (p.negativo ?? 0), p.positivo ?? piso, p.negativo ?? piso].filter((v, k, t) => t.indexOf(v) === k);
-      assert.ok(Math.min(a, b) >= Math.min(...extremos) - 1e-9 && Math.max(a, b) <= Math.max(...extremos) + 1e-9, `${a}..${b}`);
-    }
+  it("only adds when the base is zero", () => {
+    assert.deepEqual(tramosCambio(50, 50, 70), { agrega: [50, 70], quita: null });
   });
 });
 
@@ -253,11 +242,15 @@ describe("the waterfall bars of a chain", () => {
 });
 
 describe("the chart option", () => {
-  type Dato = number | null | { value: number | null; label?: { show?: boolean; position?: string } };
-  type Serie = { name: string; type: string; stack: string; data: Dato[]; itemStyle?: { color?: string; opacity?: number }; markLine?: { data: { xAxis: number }[] } };
+  type Serie = { name: string; type: string; data: number[][]; itemStyle?: { color?: string }; markLine?: { data: { xAxis: number }[] } };
+  type Opcion = { yAxis: { inverse: boolean; data: string[] }; xAxis: { min: number; max: number }; series: Serie[]; legend: { data: string[] }; tooltip: { formatter: (p: unknown) => string } };
   const c = cadena(R(campusDe(UNIDADES())), REF(), 1, false)!;
-  const op = (x: Cadena) => opcionCadena(x) as { yAxis: { inverse: boolean; data: string[] }; series: Serie[]; legend: { data: string[] } };
-  const valor = (d: Dato) => (d !== null && typeof d === "object" ? d.value : d);
+  const op = (x: Cadena, ancho?: number) => opcionCadena(x, ancho) as unknown as Opcion;
+  const T = TX.cadena;
+  const igual = (): Cadena => {
+    const x = cadena(R(campusDe(UNIDADES())), { ...REF(), escenario: REF().base }, 1, false)!;
+    return { ...x, pasos: x.pasos.map((p) => ({ ...p, escenario: p.base + 0.04 * M })) };
+  };
   it("draws the steps on the vertical axis in reading order, top to bottom", () => {
     const o = op(c);
     assert.equal(o.yAxis.inverse, true);
@@ -265,47 +258,58 @@ describe("the chart option", () => {
     assert.equal(o.yAxis.data[o.yAxis.data.length - 1], "Resultado UCN");
     assert.equal(o.yAxis.data.length, 9);
   });
-  it("draws base and scenario as two stacks, each with a transparent floor and its positive and negative parts", () => {
+  it("draws one base bar per step, and the change apart by its effect on the result", () => {
     const o = op(c);
-    assert.equal(new Set(o.series.map((s) => s.stack)).size, 2);
-    assert.equal(o.series.every((s) => s.type === "bar"), true);
-    assert.deepEqual(o.legend.data, ["Base", "Escenario"]);
+    assert.deepEqual(o.legend.data, [T.base, T.mejora, T.empeora]);
+    const base = o.series.find((s) => s.name === T.base)!;
+    assert.equal(base.data.length, 9);
+    assert.deepEqual(base.data[0], [0, 0, 1600]);
+    assert.deepEqual(base.data[1], [1, 1600, 540]);
+    // More income is good (blue, beyond the base bar); more cost is bad (orange, beyond the end of its bar).
+    assert.deepEqual(o.series.find((s) => s.name === T.mejora)!.data.find((d) => d[0] === 0), [0, 1600, 1720, 0]);
+    assert.deepEqual(o.series.find((s) => s.name === T.empeora)!.data.find((d) => d[0] === 1), [1, 540, 480, 0]);
+  });
+  it("flags what is taken away from the base bar", () => {
+    // The FBD of the fixture falls from 500 to 450.
+    const i = c.pasos.findIndex((p) => p.id === "fbd");
+    const d = op(c).series.find((s) => s.name === T.empeora)!.data.find((x) => x[0] === i)!;
+    assert.equal(d[3], 1);
+    assert.ok(Math.abs(Math.abs(d[2] - d[1]) - 50) < 1e-6);
   });
   it("draws only the base when base and scenario are equal at one decimal", () => {
-    const igual = cadena(R(campusDe(UNIDADES())), { ...REF(), escenario: REF().base }, 1, false)!;
-    const sinCambio = { ...igual, pasos: igual.pasos.map((p) => ({ ...p, escenario: p.base + 0.04 * M })) };
-    const o = op(sinCambio);
-    assert.equal(new Set(o.series.map((s) => s.stack)).size, 1);
-    assert.deepEqual(o.legend.data, [TX.cadena.igual]);
+    const o = op(igual());
+    assert.deepEqual(o.legend.data, [T.igual]);
+    assert.equal(o.series.length, 1);
   });
-  it("puts the pieces where the bars are, in M$: a crossing bar has no floor and both parts", () => {
-    // Running level 20 -> −30: the AFD-like step crosses zero.
+  it("writes the sum next to each bar: base, change and scenario, and it adds up", () => {
+    const t = tramosCadena(c);
+    assert.deepEqual(t[0].rotulo, { base: "1.600", cambio: "+120", escenario: "1.720" });
+    assert.deepEqual(t[1].rotulo, { base: "−1.060", cambio: "−60", escenario: "−1.120" });
+    const fijo = t[c.pasos.findIndex((p) => p.id === "postgrado")];
+    assert.equal(fijo.rotulo.cambio, null);
+  });
+  it("shows one decimal when the change is too small for whole M$", () => {
+    const pasos = igual().pasos.map((p) => (p.id === "ingreso" ? { ...p, base: 100 * M, escenario: 100.3 * M } : p));
+    assert.equal(tramosCadena({ ...c, pasos })[0].rotulo.cambio, "+0,3");
+  });
+  it("keeps every bar and every change inside the axis, also below zero", () => {
     const pasos: Cadena["pasos"] = [
-      { id: "ingreso", tipo: "total", base: 20 * M, escenario: 25 * M }, { id: "centrales", tipo: "cambio", base: -50 * M, escenario: -50 * M }, { id: "resultado", tipo: "total", base: -30 * M, escenario: -30 * M },
+      { id: "ingreso", tipo: "total", base: 20 * M, escenario: 25 * M }, { id: "centrales", tipo: "cambio", base: -50 * M, escenario: -60 * M }, { id: "resultado", tipo: "total", base: -30 * M, escenario: -35 * M },
     ];
-    const o = op({ aparte: false, pasos, ingreso: { base: 0, escenario: 0 }, costo: { base: 0, escenario: 0 }, margen: { base: 0, escenario: 0 }, resultado: { base: 0, escenario: 0 } });
-    const por = (n: string) => o.series.filter((s) => s.name === n);
-    const piso = o.series.find((s) => s.name.endsWith("(piso)"))!;
-    assert.deepEqual(piso.data.map(valor), [null, null, null]);
-    assert.deepEqual(por("Base").find((s) => s.data.some((d) => valor(d) === 20))!.data.map(valor), [20, 20, null]);
-    assert.deepEqual(por("Base").find((s) => s.data.some((d) => valor(d) === -30))!.data.map(valor), [null, -30, -30]);
+    const o = op({ ...c, pasos });
+    assert.equal(o.xAxis.min, -40);
+    assert.equal(o.xAxis.max, 25);
   });
-  it("with two bars each one carries its own amount at its end, the base one muted; with one bar, just that one", () => {
-    type Rotulo = { label?: { show?: boolean; color?: string } };
-    const rotulos = (x: Cadena, nombre: string): (Rotulo["label"])[] => op(x).series.filter((s) => s.name === nombre).flatMap((s) => s.data.map((d) => (d !== null && typeof d === "object" ? (d as Rotulo).label : undefined))).filter((l) => l?.show);
-    const [base, esc] = [rotulos(c, "Base"), rotulos(c, "Escenario")];
-    assert.ok(base.length > 0 && esc.length > 0);
-    assert.ok(base.every((l) => l?.color !== esc[0]?.color));
-    const igual = cadena(R(campusDe(UNIDADES())), { ...REF(), escenario: REF().base }, 1, false)!;
-    assert.ok(rotulos({ ...igual, pasos: igual.pasos.map((p) => ({ ...p, escenario: p.base })) }, TX.cadena.igual).length > 0);
-  });
-  it("marks the zero and makes the totals stronger than the moving steps", () => {
+  it("marks the zero and describes the hovered step, not its neighbour", () => {
     const o = op(c);
     assert.deepEqual(o.series[0].markLine?.data, [{ xAxis: 0 }]);
-    const pos = o.series.filter((s) => s.name === "Escenario")[0];
-    const op0 = (pos.data[0] as { itemStyle?: { opacity?: number } }).itemStyle?.opacity;
-    const op1 = (pos.data[1] as { itemStyle?: { opacity?: number } }).itemStyle?.opacity;
-    assert.ok(op0 !== undefined && (op1 === undefined || op0 > op1));
+    const texto = o.tooltip.formatter([{ dataIndex: 0, value: [2, 0, 540] }]);
+    assert.match(texto, /Margen de docencia/);
+    assert.match(texto, /Base: 540 M\$/);
+  });
+  it("needs taller rows when the sum goes in two lines on a narrow screen", () => {
+    assert.ok(altoCadena(9, true, 320) > altoCadena(9, true, 900));
+    assert.equal(altoCadena(9, false, 320), altoCadena(9, false, 900));
   });
 });
 

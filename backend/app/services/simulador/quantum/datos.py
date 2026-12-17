@@ -17,7 +17,7 @@ from app.services.simulador.quantum import costos as modulo_costos
 from app.services.simulador.quantum import finanzas as modulo_finanzas
 from app.services.simulador.quantum.costos import Costos
 from app.services.simulador.quantum.finanzas import Finanzas
-from app.services.simulador.quantum.motor import DatosMotor
+from app.services.simulador.quantum.motor import GRUPOS_SLOT, DatosMotor, Matriculados
 
 META = "meta"
 BACKTEST = "backtest"
@@ -78,7 +78,7 @@ class CacheVersiones:
 class Paquete:
     """One loaded data version. ``motor`` and ``ingresos_base`` (one entry per program of ``motor.programas``) are the engine inputs;
     ``serie`` / ``oficial`` hold the history served by the API (years >= ``historico_desde``); ``serie_completa`` keeps every stored year and is
-    used only by the backtest baselines; ``historia`` is the aggregate of the yearly history (``None`` without it); ``interrupcion[cod]`` is the share of the stock on interruption."""
+    used only by the backtest baselines; ``historia`` is the aggregate of the yearly history (``None`` without it); ``interrupcion[cod]`` is the percentage (0-100) of the stock on interruption."""
 
     meta: dict
     motor: DatosMotor
@@ -143,6 +143,7 @@ def armar_motor(programas: Sequence[Mapping[str, Any]], corte: str) -> DatosMoto
     * ``destinos``: columns in program order; ``fuera_alcance`` and codes not loaded go to the last column; rows are normalized, an empty row
       goes entirely to the last column.
     * ``rezago`` is padded to the longest lag distribution (at least 1); ``prop_titulo`` is ``proporcion_enlazada``.
+    * ``matriculados`` (D157, optional): who of the stock and of the egresses is enrolled (``_matriculados``).
     * a program without data up to its nominal length borrows the missing rates, and one without titles their share (``_prestar_*``, D147).
     """
     entradas = list(programas)
@@ -190,7 +191,31 @@ def armar_motor(programas: Sequence[Mapping[str, Any]], corte: str) -> DatosMoto
         sede=tuple(str(e.get("sede") or "") for e in entradas),
         duracion_nominal=duracion,
         alfa=alfa, stock=stock, destinos=destinos, rezago=rezago, prop_titulo=prop, corte=str(corte),
-        n_riesgo=n_riesgo, j_max=np.array(j_max, dtype=np.int64), fuente=fuente)
+        n_riesgo=n_riesgo, j_max=np.array(j_max, dtype=np.int64), fuente=fuente, matriculados=_matriculados(entradas, columna))
+
+
+def _matriculados(entradas: Sequence[Mapping[str, Any]], columna: Mapping[str, int]) -> Optional[Matriculados]:
+    """``Matriculados`` from the ``matriculados`` block of the entries; ``None`` unless every entry has it (data versions before D157). A share under
+    a program that is not loaded is dropped: that person is enrolled out of the modelled programs."""
+    bloques = [e.get("matriculados") for e in entradas]
+    if not all(isinstance(b, Mapping) for b in bloques):
+        return None
+    largo = max(len(b["permanencia_egreso"]) for b in bloques)
+    permanencia = np.zeros((len(bloques), largo))
+    pares, partes, previos = [], [], []
+    for i, b in enumerate(bloques):
+        permanencia[i, : len(b["permanencia_egreso"])] = b["permanencia_egreso"]
+        previos += [(i, int(r["cohorte"]), int(r["rezago"]), float(r["n"])) for r in b.get("egresados") or []]
+        for cod, parte in sorted((b.get("en_otra") or {}).items()):
+            if str(cod) in columna:
+                pares.append((i, columna[str(cod)]))
+                partes.append(parte)
+    grupos = len(GRUPOS_SLOT) + 1
+    return Matriculados(
+        corte=np.array([float(b["corte"]) for b in bloques]), en_carrera=np.array([b["en_carrera"] for b in bloques], dtype=float).reshape(-1, grupos),
+        otra_par=np.array(pares, dtype=np.int64).reshape(-1, 2), otra_parte=np.array(partes, dtype=float).reshape(-1, grupos),
+        permanencia=permanencia, previos=np.array(previos, dtype=float).reshape(-1, 4), fuera=np.array([float(b.get("fuera") or 0) for b in bloques]),
+        permanencia_fuera=float(bloques[0].get("permanencia_fuera") or 0.0))
 
 
 # ------------------------------------------------------------------------------------------------------ SQL
@@ -236,7 +261,7 @@ def _paquete(filas: Sequence[Mapping[str, Any]], version: str) -> Paquete:
         ingresos_base=np.array([float(d.get("ingresos_base") or 0) for d in modelables]),
         serie={str(d["cod_programa"]): _anios_desde(d.get("serie") or [], HISTORICO_DESDE) for d in docs},
         oficial={str(d["cod_programa"]): _anios_desde(d.get("oficial") or [], HISTORICO_DESDE) for d in docs},
-        interrupcion={str(d["cod_programa"]): float(d["interrupcion_pct"]) for d in docs if d.get("interrupcion_pct") is not None},
+        interrupcion={str(d["cod_programa"]): 100.0 * float(d["interrupcion_pct"]) for d in docs if d.get("interrupcion_pct") is not None},
         backtest=bt if isinstance(bt, dict) else {"origenes": []}, historico_desde=HISTORICO_DESDE,
         serie_completa={str(d["cod_programa"]): list(d.get("serie") or []) for d in docs},
         historia=historia if isinstance(historia, dict) else None)

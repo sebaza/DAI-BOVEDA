@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Mapping, Optional
 import pandas as pd
 
 from evaluation import facultades as FA
+from evaluation import quantum_matricula as QM
 from evaluation import quantum_tasas as QT
 from evaluation import vista_historica as VH
 from evaluation.grupos_facultad import poner_facultad
@@ -132,7 +133,7 @@ def cargar_entradas(conn) -> Dict[str, Any]:
     return {"programas": programas, "t3": VH.con_eliminado_academico(acotar_cambio_programa(t3, traslados)),
             "traslados": traslados,
             "titulos": VH._leer(conn, Q_TITULOS, (FECHA_LIMITE,)),
-            "matricula": VH._leer(conn, VH.Q_MATRICULA, (ANIO_DESDE, ANIO_HASTA, QT.CORTE))}
+            "matricula": VH._leer(conn, VH.Q_MATRICULA, (ANIO_DESDE, ANIO_HASTA, QT.CORTE)), **QM.cargar_enlaces(conn)}
 
 
 # ------------------------------------------------------------------------------------------------------ yearly history (D139)
@@ -205,6 +206,8 @@ def construir_con(entradas: Mapping[str, Any], oficial: Optional[Mapping[str, An
     if oficial_ucn_anual(oficial):  # D149: the institution total, which the sum of the programs with their own SIES figure does not give
         meta["oficial_ucn"] = oficial_ucn_anual(oficial)
     doc = {"meta": meta, "programas": programas, "backtest": {"origenes": origenes}, "historia": historia_de(t3)}
+    if "especialidad" in entradas:  # D157: the enrollment on record instead of the stock of open episodes
+        doc = QM.aplicar(doc, QM.conteos_de(entradas))
     prohibidas = sorted(set(MQ.claves_de_persona(doc)))
     if prohibidas:
         raise ValueError(f"the document holds person-level keys: {', '.join(prohibidas)}")

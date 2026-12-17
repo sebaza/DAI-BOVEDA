@@ -7,8 +7,8 @@
 import { useCallback, useMemo } from "react";
 
 import type { ResultadoEjecucion } from "../lib/quantum";
-import { cadena, diferenciaMillones, fraseCadena, fraseCambio, hayCambioFacultades, igualEnMillones, tablaCadena, tablaFacultades, type Lado, type TablaFacultades } from "../lib/quantumCadena";
-import { altoAportesPar, altoCadena, hayDosBarras, opcionAportes, opcionCadena, opcionVariacion } from "../lib/quantumGraficos";
+import { cadena, diferenciaMillones, fraseCadena, fraseCambio, hayCambioFacultades, igualEnMillones, tablaCadena, tablaFacultades, type Cadena, type Lado, type TablaFacultades } from "../lib/quantumCadena";
+import { altoAportesPar, altoCadena, hayCambioCadena, opcionAportes, opcionCadena, opcionVariacion } from "../lib/quantumGraficos";
 import { enMillones, fraseSensibilidad, haySalud, referenciaElegida } from "../lib/quantumSalud";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { aportesResultado, fraseAportes, fraseVariacion, notaSinEfecto, tablaAportesResultado, tablaVariacion, variacionAnual, type Variacion } from "../lib/quantumVariacion";
@@ -31,6 +31,12 @@ const ALTO_PLOT_VARIACION = 200;
 function GraficoVariacion({ v, anio, aria }: { v: Variacion; anio: number; aria: string }) {
   const construir = useCallback((ancho: number) => opcionVariacion(v, anio, ancho), [v, anio]);
   return <QuantumGraficoAncho construir={construir} plot={ALTO_PLOT_VARIACION} ariaLabel={aria} />;
+}
+
+/** La cascada: la base y, pegado a ella, lo que cambia; los montos van en una o en dos líneas según el ancho. */
+function GraficoCadena({ c, aria }: { c: Cadena; aria: string }) {
+  const construir = useCallback((ancho: number) => opcionCadena(c, ancho || undefined), [c]);
+  return <QuantumGraficoAncho construir={construir} alto={(_, ancho) => altoCadena(c.pasos.length, hayCambioCadena(c), ancho || undefined)} ariaLabel={aria} />;
 }
 
 /** «Qué variable mueve el resultado»: tan alto como el gráfico de al lado, para que no quede un hueco cuando hay pocas variables. */
@@ -59,7 +65,7 @@ export function QuantumFinanzas({ r, cargando, anios, anio, onAnio, aparte, refe
     if (!cad) return null;
     const datos = tablaCadena(cad);
     const tabla: DatosGrafico = { columnas: datos.columnas, filas: datos.filas };
-    return { lider: fraseCadena(cad, anio), cambio: fraseCambio(cad), opcion: opcionCadena(cad), tabla, alto: altoCadena(cad.pasos.length, hayDosBarras(cad)) };
+    return { lider: fraseCadena(cad, anio), cambio: fraseCambio(cad), tabla, conCambio: hayCambioCadena(cad) };
   }, [cad, anio]);
   // D153: la diferencia con la base, por año y por variable; `null` si a algún año le falta algo (entonces no se muestra la tarjeta).
   const cambios = useMemo(() => {
@@ -107,9 +113,9 @@ export function QuantumFinanzas({ r, cargando, anios, anio, onAnio, aparte, refe
                   <p className="text-sm leading-6 text-[var(--portal-fg)]">{vista.lider}</p>
                   {vista.cambio && (!cambios?.hay || !igualEnMillones(cad.margen.base, cad.margen.escenario)) ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{vista.cambio}</p> : null}
                   <MarcoGrafico descripcion={aria} datos={vista.tabla}>
-                    <EChartsChart option={vista.opcion} height={vista.alto} ariaLabel={aria} />
+                    <GraficoCadena c={cad} aria={aria} />
                   </MarcoGrafico>
-                  <p className="text-sm text-[var(--portal-muted)]">{TX.cadena.pie}</p>
+                  <p className="text-sm text-[var(--portal-muted)]">{vista.conCambio ? `${TX.cadena.pieCambio} ` : null}{TX.cadena.pie}</p>
                   <details className="rounded-md border border-[var(--boveda-linea)] px-3">
                     <summary className={SUMMARY}>{TX.cadena.pasosTitulo}</summary>
                     <dl className="space-y-2 pb-3 text-sm leading-6">
