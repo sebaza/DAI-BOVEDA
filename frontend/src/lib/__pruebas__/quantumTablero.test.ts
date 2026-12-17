@@ -26,11 +26,11 @@ describe("tarjetas KPI", () => {
     assert.equal(t[0].etiqueta, "Matrícula 2028");
     assert.equal(t[0].base, "1.020");
     assert.equal(t[0].escenario, "1.071");
-    assert.equal(t[0].diferencia, "+51 (+5,0 %)");
+    assert.equal(t[0].diferencia, "+51 (+5,0 %) frente a la base");
     assert.equal(t[1].etiqueta, "Egresos acumulados 2027–2028");
     assert.equal(t[1].base, "210");
     assert.equal(t[1].escenario, "221");
-    assert.equal(t[1].diferencia, "+11 (+5,2 %)");
+    assert.equal(t[1].diferencia, "+11 (+5,2 %) frente a la base");
   });
   it("adds accumulated titles after egresses only when asked and measurable", () => {
     const conTit = (s: Serie, xs: number[]): Serie => ({ ...s, titulados: xs.map(banda) });
@@ -49,13 +49,13 @@ describe("tarjetas KPI", () => {
     assert.equal(t[2].etiqueta, "Ingreso por arancel 2028");
     assert.equal(t[2].base, "3.000");
     assert.equal(t[2].escenario, "3.300");
-    assert.equal(t[2].diferencia, "+300 M$ (+10,0 %)");
+    assert.equal(t[2].diferencia, "+300 M$ (+10,0 %) frente a la base");
     assert.equal(t[3].base, "100");
-    assert.equal(t[3].diferencia, "−10 M$ (−10,0 %)");
+    assert.equal(t[3].diferencia, "−10 M$ (−10,0 %) frente a la base");
   });
   it("has no percentage when the base is zero and handles a single projected year", () => {
     const t = tarjetasKpi({ ...r(fin({ no_percibido_base: [0], no_percibido_escenario: [5e6] })), anios: [2026] });
-    assert.equal(t[3].diferencia, "+5 M$");
+    assert.equal(t[3].diferencia, "+5 M$ frente a la base");
   });
 });
 
@@ -205,15 +205,15 @@ describe("tarjeta de margen de docencia", () => {
     assert.equal(t[3].etiqueta, "Margen de docencia 2028");
     assert.equal(t[3].base, "100");
     assert.equal(t[3].escenario, "110");
-    assert.equal(t[3].diferencia, "+10 M$ (+10,0 %)");
+    assert.equal(t[3].diferencia, "+10 M$ (+10,0 %) frente a la base");
     assert.equal(t[3].nota, undefined);
   });
   it("has no percentage when the base margin is zero or negative", () => {
     const neg = tarjetasKpi(conMargen(mg([0, 0, -20 * M], [0, 0, -10 * M])))[3];
     assert.equal(neg.base, "−20");
     assert.equal(neg.escenario, "−10");
-    assert.equal(neg.diferencia, "+10 M$");
-    assert.equal(tarjetasKpi(conMargen(mg([0, 0, 0], [0, 0, 5 * M])))[3].diferencia, "+5 M$");
+    assert.equal(neg.diferencia, "+10 M$ frente a la base");
+    assert.equal(tarjetasKpi(conMargen(mg([0, 0, 0], [0, 0, 5 * M])))[3].diferencia, "+5 M$ frente a la base");
   });
   it("is absent without a margin block (older engine, package without costs) and keeps the earlier tiles intact", () => {
     for (const f of [fin(), fin({ margen: null })]) {
@@ -227,7 +227,7 @@ describe("tarjeta de margen de docencia", () => {
     assert.equal(t.etiqueta, "Margen sin investigación 2028");
     assert.equal(t.base, "120");
     assert.equal(t.escenario, "132");
-    assert.equal(t.diferencia, "+12 M$ (+10,0 %)");
+    assert.equal(t.diferencia, "+12 M$ (+10,0 %) frente a la base");
     assert.equal(t.nota, "investigación 22 M$ en el escenario");
   });
   it("ignores the switch when research is unknown", () => {
@@ -256,16 +256,16 @@ describe("tarjeta Resultado UCN (Finanzas)", () => {
     assert.equal(t.etiqueta, "Resultado UCN 2028");
     assert.equal(t.base, "100");
     assert.equal(t.escenario, "130");
-    assert.equal(t.diferencia, "+30 M$");
+    assert.equal(t.diferencia, "+30 M$ frente a la base");
     assert.equal(t.nota, "toda la UCN, montos de 2024");
   });
   it("uses the latest reference without a choice, and says deficit changes by sign only", () => {
     const t = tarjetasKpi(rs).find((x) => x.id === "resultadoUcn")!;
     assert.equal(t.escenario, "250");
-    assert.equal(t.diferencia, "−50 M$");
+    assert.equal(t.diferencia, "−50 M$ frente a la base");
     assert.equal(t.nota, "toda la UCN, montos de 2025");
     const neg = tarjetasKpi(conSalud([ref(2025, [0, 0, -20], [0, 0, -10])])).find((x) => x.id === "resultadoUcn")!;
-    assert.deepEqual([neg.base, neg.escenario, neg.diferencia], ["−20", "−10", "+10 M$"]);
+    assert.deepEqual([neg.base, neg.escenario, neg.diferencia], ["−20", "−10", "+10 M$ frente a la base"]);
   });
   it("goes after the margin tile and before the unreceived one, and also without finanzas", () => {
     assert.deepEqual(tarjetasKpi(rs).map((x) => x.id), ["matricula", "egresos", "ingreso", "resultadoUcn", "noPercibido"]);
@@ -304,5 +304,50 @@ describe("filtrarUnidades with a tolerance (cost and margin tables)", () => {
     const filas = [{ ...u("A", 100, 100), investigacion: 7 }, { ...u("B", 100, 140), investigacion: 9 }];
     const r2 = filtrarUnidades(filas, "", false, 10, 0.5);
     assert.deepEqual(r2.filas.map((x) => [x.codigo, x.investigacion]), [["B", 9], ["A", 7]]);
+  });
+});
+
+describe("summary cards: base vs scenario labels, the cut-year level and «sin cambio»", () => {
+  const M = 1e6;
+  it("shows people as whole numbers and the difference from the rounded figures", () => {
+    const t = tarjetasKpi({ ...r(null), base: serie([12143, 12500, 12918.4], [10, 100, 110]), escenario: serie([12143, 12500, 14200.2], [10, 100, 121]) });
+    assert.deepEqual([t[0].base, t[0].escenario, t[0].diferencia], ["12.918", "14.200", "+1.282 (+9,9 %) frente a la base"]);
+    assert.equal(t[0].sinCambio, false);
+    assert.equal(t[0].unidad, null);
+  });
+  it("adds the first year's level to the yearly-level cards and not to the accumulated ones", () => {
+    const t = tarjetasKpi(r(fin()));
+    assert.equal(t.find((x) => x.id === "matricula")!.corte, "En 2026: 1.000");
+    assert.equal(t.find((x) => x.id === "egresos")!.corte, undefined);
+    assert.equal(t.find((x) => x.id === "ingreso")!.corte, "En 2026: 1.000 M$");
+    assert.equal(t.find((x) => x.id === "noPercibido")!.corte, "En 2026: 0 M$");
+    assert.equal(t.find((x) => x.id === "ingreso")!.unidad, "M$");
+    const rt = { ...r(null), base: { ...r(null).base, titulados: [5, 80, 90].map(banda) }, escenario: { ...r(null).escenario, titulados: [5, 85, 99].map(banda) } };
+    assert.equal(tarjetasKpi(rt, { titulados: true }).find((x) => x.id === "titulados")!.corte, undefined);
+  });
+  it("the margin and the result also carry the first year's level (base series, index 0)", () => {
+    const m = { version_costos: "c", anio_costos: 2024, nota: "", rango: "solo_monte_carlo" as const, costo_base: [], costo_escenario: [], costo_diferencia: [], componentes: [], unidades: [],
+      margen_base: [40 * M, 2 * M, 100 * M].map(banda), margen_escenario: [40 * M, 2 * M, 110 * M].map(banda), margen_diferencia: [0, 0, 10 * M].map(banda), investigacion_base: null, investigacion_escenario: null };
+    assert.equal(tarjetasKpi(r(fin({ margen: m }))).find((x) => x.id === "margen")!.corte, "En 2026: 40 M$");
+    const salud = { historia: [], nota: "", referencias: [{ anio: 2025, matricula: 1, postgrado_otros: 0, base: { resultado: [-7 * M, 0, 300 * M] }, escenario: { resultado: [-7 * M, 0, 250 * M] } }] } as unknown as ResultadoSalud;
+    assert.equal(tarjetasKpi({ ...r(fin()), salud }).find((x) => x.id === "resultadoUcn")!.corte, "En 2026: −7 M$");
+  });
+  it("a single projected year has no first-year line (it would repeat the card)", () => {
+    const t = tarjetasKpi({ ...r(fin()), anios: [2026], base: serie([1000], [0]), escenario: serie([1000], [0]), finanzas: fin({ ingreso_base: [1e9].map(banda), ingreso_escenario: [1e9].map(banda), no_percibido_base: [0], no_percibido_escenario: [0] }) });
+    assert.ok(t.every((x) => x.corte === undefined));
+  });
+  it("when the scenario equals the base it says so once: same figure, «Sin cambio», no difference", () => {
+    const s = serie([1000, 1010, 1020], [10, 100, 110]);
+    const t = tarjetasKpi({ ...r(fin({ ingreso_escenario: [1e9, 2e9, 3e9].map(banda), no_percibido_escenario: [0, 0, 100e6] })), base: s, escenario: s });
+    assert.ok(t.every((x) => x.sinCambio && x.diferencia === "Sin cambio" && x.base === x.escenario));
+    assert.equal(t.find((x) => x.id === "matricula")!.corte, "En 2026: 1.000");
+  });
+  it("Resultado UCN lists the result with the other reference years, so the sign swings are visible", () => {
+    const ref = (anio: number, base: number[], esc: number[]) => ({ anio, matricula: 1, postgrado_otros: 0, base: { resultado: base.map((v) => v * M) }, escenario: { resultado: esc.map((v) => v * M) } });
+    const salud = { historia: [], nota: "", referencias: [ref(2024, [0, 0, 100], [0, 0, 130]), ref(2025, [0, 0, 300], [0, 0, 250]), ref(2026, [0, 0, -5], [0, 0, 1])] } as unknown as ResultadoSalud;
+    const t = tarjetasKpi({ ...r(fin()), salud }, { referencia: 2025 }).find((x) => x.id === "resultadoUcn")!;
+    assert.equal(t.nota, "toda la UCN, montos de 2025");
+    assert.deepEqual(t.extra, ["Con montos de 2024: 130 M$", "Con montos de 2026: 1 M$"]);
+    assert.equal(tarjetasKpi({ ...r(fin()), salud: { ...salud, referencias: [ref(2025, [0, 0, 300], [0, 0, 250])] as unknown as ResultadoSalud["referencias"] } }).find((x) => x.id === "resultadoUcn")!.extra, undefined);
   });
 });

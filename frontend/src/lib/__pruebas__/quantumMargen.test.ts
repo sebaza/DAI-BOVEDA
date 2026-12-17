@@ -78,37 +78,42 @@ describe("lecturaMargen (the margin of one year)", () => {
 });
 
 describe("filasMedida (rows of the units table)", () => {
-  it("income returns the served rows untouched", () => {
+  it("income returns the served rows of the chosen level, untouched and in the received order", () => {
     const f = fin(margen());
-    assert.equal(filasMedida(f, "ingreso", { aparte: false, carreras: false }), f.unidades);
+    assert.deepEqual(filasMedida(f, "ingreso", { aparte: false, nivel: "facultades" }), [f.unidades[0]]);
+    assert.deepEqual(filasMedida(f, "ingreso", { aparte: false, nivel: "carreras" }), [f.unidades[1]]);
   });
-  it("cost and margin list only faculties until programs are asked for, in the received order", () => {
+  it("never mixes faculties and programs in one list, for any of the three measures, in the received order", () => {
     const f = fin(margen());
-    assert.deepEqual(filasMedida(f, "costo", { aparte: false, carreras: false }).map((x) => x.codigo), ["F1", "F2"]);
-    assert.deepEqual(filasMedida(f, "margen", { aparte: false, carreras: true }).map((x) => x.codigo), ["F1", "C1", "F2", "C2"]);
+    for (const medida of ["ingreso", "costo", "margen"] as const) {
+      assert.ok(filasMedida(f, medida, { aparte: false, nivel: "facultades" }).every((x) => x.tipo === "facultad"), medida);
+      assert.ok(filasMedida(f, medida, { aparte: false, nivel: "carreras" }).every((x) => x.tipo === "carrera"), medida);
+    }
+    assert.deepEqual(filasMedida(f, "costo", { aparte: false, nivel: "facultades" }).map((x) => x.codigo), ["F1", "F2"]);
+    assert.deepEqual(filasMedida(f, "margen", { aparte: false, nivel: "carreras" }).map((x) => x.codigo), ["C1", "C2"]);
   });
   it("cost and margin use base and scenario of the cost document, with research as the scenario's figure", () => {
     const f = fin(margen());
-    const [c] = filasMedida(f, "costo", { aparte: false, carreras: false });
+    const [c] = filasMedida(f, "costo", { aparte: false, nivel: "facultades" });
     assert.equal(c.base, 60 * M);
     assert.equal(c.escenario, 66 * M);
     assert.equal(c.investigacion, 11 * M);
-    const [g] = filasMedida(f, "margen", { aparte: false, carreras: false });
+    const [g] = filasMedida(f, "margen", { aparte: false, nivel: "facultades" });
     assert.equal(g.base, 40 * M);
     assert.equal(g.escenario, 44 * M);
   });
   it("with research apart, cost drops it and margin adds it; a row without research stays as it is", () => {
     const f = fin(margen());
-    const costo = filasMedida(f, "costo", { aparte: true, carreras: false });
+    const costo = filasMedida(f, "costo", { aparte: true, nivel: "facultades" });
     assert.deepEqual([costo[0].base, costo[0].escenario], [50 * M, 55 * M]);
     assert.deepEqual([costo[1].base, costo[1].escenario], [60 * M, 66 * M]);
-    const mar = filasMedida(f, "margen", { aparte: true, carreras: false });
+    const mar = filasMedida(f, "margen", { aparte: true, nivel: "facultades" });
     assert.deepEqual([mar[0].base, mar[0].escenario], [50 * M, 55 * M]);
     assert.deepEqual([mar[1].base, mar[1].escenario], [40 * M, 44 * M]);
     assert.equal(mar[1].investigacion, null);
   });
   it("without a margin block there are no rows", () => {
-    assert.deepEqual(filasMedida(fin(null), "costo", { aparte: false, carreras: true }), []);
+    assert.deepEqual(filasMedida(fin(null), "costo", { aparte: false, nivel: "carreras" }), []);
   });
 });
 

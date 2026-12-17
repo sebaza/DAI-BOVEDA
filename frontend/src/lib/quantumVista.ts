@@ -96,17 +96,20 @@ const entero = (n: number): string => formatoCifra(Math.round(n));
 export function textoReferenciaCrecimiento(r: Pick<ResultadoEjecucion, "anios" | "base" | "referencia_crecimiento">): string | null {
   const ref = referenciaAlineada(r);
   const i = r.anios.length - 1;
-  if (!ref || i < 1 || !r.base.matricula_activa[i] || !r.base.ingresos[i]) return null;
+  if (!ref || i < 1 || !r.base.matricula_activa[i]) return null;
   return QUANTUM_TEXTOS.resultados.referenciaCrecimiento
-    .replace("{anio}", String(r.anios[i])).replace("{base}", entero(r.base.matricula_activa[i].esperado)).replace("{ingresos}", entero(r.base.ingresos[i].esperado))
-    .replace("{desde}", String(ref.desde)).replace("{con}", entero(ref.matricula_activa[i])).replace("{pct}", formatoCifra(ref.pct)).replace("{hasta}", String(ref.hasta));
+    .replace("{anio}", String(r.anios[i])).replace("{base}", entero(r.base.matricula_activa[i].esperado))
+    .replace("{con}", entero(ref.matricula_activa[i])).replace("{pct}", formatoCifra(ref.pct)).replace("{hasta}", String(ref.hasta));
 }
+
+/** Qué es la «Base» del gráfico de matrícula, siempre a la vista: cada año ingresan tantos estudiantes nuevos como en el año de corte (el primero calculado). */
+export const textoBaseSignifica = (anios: readonly number[]): string => QUANTUM_TEXTOS.resultados.baseSignifica.replace("{corte}", String(anios[0] ?? ""));
 
 // ---- Gráfico de flujos: el centro cuenta a todas las personas que pasan por el año, no solo a quienes siguen activas ----
 /** Quienes pasan por el año: los que vienen del año anterior más los ingresos y los traslados entrantes (el nodo central del Sankey). */
 export const totalPasanEnElAnio = (f: Pick<Flujo, "previo" | "ingresos" | "traslados_entrantes">): number => f.previo + f.ingresos + f.traslados_entrantes;
 
-const UNIDAD_ALCANCE = (a: Alcance | undefined): string => {
+export const UNIDAD_ALCANCE = (a: Alcance | undefined): string => {
   const U = QUANTUM_TEXTOS.flujos.unidades;
   if (!a || a.tipo === "ucn") return U.ucn;
   if (a.valores.length === 1) return a.tipo === "carreras" ? U.carrera : U[a.tipo];

@@ -1,17 +1,17 @@
 "use client";
 
-// Sección «Cómo opera el motor en este alcance»: una cohorte (como porcentaje de los ingresos base o a su tamaño real, según el selector) recorre los semestres con las tasas reales
-// de la versión de datos, base contra escenario. Presentacional: el dibujo es SVG sin animación; la misma información está en las tablas plegadas.
+// Tarjeta «Cuántos siguen y cuántos salen en cada semestre»: una sola generación (como porcentaje de los ingresos base o a su tamaño real, según el selector de la sección
+// «El recorrido de una generación») recorre los semestres con las tasas reales de la versión de datos, base contra escenario. Una frase sobre el dibujo dice qué muestra.
+// Presentacional: el dibujo es SVG sin animación; la misma información está en las tablas plegadas.
 import { useMemo, type ReactNode } from "react";
 
 import type { ResultadoRadiografia } from "../lib/quantum";
 import { formatoCifra } from "../lib/quantum";
 import { PALETA } from "../lib/paleta";
 import {
-  COLOR_DESENLACE, DESENLACES, DISENO, anchoColumna, cifraPersonas, etiquetaDesenlace, geometria, leyendaMotor, lineaCifras, listaPalancas, marcaEje, tablaPersonas, tablaTasas, tablaTotales, tarjetasTotales, textoAria, textoCola,
-  textoPie, textoSub, textoSubDetalle, textosAvisos, ubicacionEjes, type ColumnaDibujo, type ItemLeyenda, type ItemLinea, type ModoCohorte, type TablaTexto,
+  COLOR_DESENLACE, DESENLACES, DISENO, anchoColumna, cifraPersonas, etiquetaDesenlace, fraseMotor, geometria, leyendaMotor, lineaMotor, listaPalancas, marcaEje, rotuloSemestre, tablaPersonas, tablaTasas, tablaTotales, textoAria, textoCola,
+  textoPie, textosAvisos, tituloEje, ubicacionEjes, type ColumnaDibujo, type Geometria, type ItemLeyenda, type ItemLinea, type ModoCohorte, type TablaTexto,
 } from "../lib/quantumRadiografia";
-import { QuantumNotaCorta } from "./QuantumNotaCorta";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { CARD, FILA, TablaScroll, TD, TH, useAncho } from "./NeuralUI";
 
@@ -21,15 +21,15 @@ const MODOS: readonly ModoCohorte[] = ["porcentaje", "reales"];
 const opacidadCarga = (cargando: boolean): string => `${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`;
 const TEXTO = { fontFamily: "Public Sans, system-ui, sans-serif", fontSize: 13 } as const;
 
-/** Las cifras de una radiografía en una sola línea («Egresan 49,7 → 49,7 · …»); la diferencia solo aparece donde la hay, con su signo y un color por signo. */
+/** Las cifras de una radiografía en una sola línea («Semestres matriculados 600 → 630 +30 (+5,0 %)»); la diferencia solo aparece donde la hay, con su signo y un color por signo, sin paréntesis de más. */
 export function LineaCifras({ items, etiqueta }: { items: readonly ItemLinea[]; etiqueta: string }) {
   return (
     <ul aria-label={etiqueta} className="m-0 flex list-none flex-wrap items-baseline gap-x-2 gap-y-0.5 p-0 text-sm leading-6 text-[var(--portal-fg)]">
       {items.map((i, k) => (
         <li key={i.id} title={i.ayuda} className="min-w-0">
           <span className="text-[var(--portal-muted)]">{i.etiqueta}</span>{" "}
-          <span className="font-semibold tabular-nums">{i.base} {TX.flecha} {i.escenario}</span>
-          {i.diferencia ? <span className={`tabular-nums ${i.signo > 0 ? "text-[var(--ucn-azul-claro)]" : "text-ucn-tierra-clara"}`}> ({i.diferencia})</span> : null}
+          <span className="font-semibold tabular-nums">{i.signo === 0 && i.base === i.escenario ? i.base : `${i.base} ${TX.flecha} ${i.escenario}`}</span>
+          {i.diferencia ? <span className={`tabular-nums ${i.signo > 0 ? "text-[var(--ucn-azul-claro)]" : "text-ucn-tierra-clara"}`}> {i.diferencia}</span> : null}
           {i.ayuda ? <span className="sr-only">, {i.ayuda}</span> : null}
           {k < items.length - 1 ? <span aria-hidden="true" className="pl-2 text-[var(--portal-muted)]">·</span> : null}
         </li>
@@ -64,7 +64,7 @@ function Tabla({ titulo, tabla, etiqueta }: { titulo: string; tabla: TablaTexto;
 
 function Columna({ c, titulo }: { c: ColumnaDibujo; titulo: string }) {
   const a = c.arriba;
-  const conBigote = a.yP5 - a.yP95 > 0.5;
+  const conBigote = c.rango;
   return (
     <g>
       <title>{titulo}</title>
@@ -84,8 +84,7 @@ function Columna({ c, titulo }: { c: ColumnaDibujo; titulo: string }) {
   );
 }
 
-function Dibujo({ rad, ancho, modo }: { rad: ResultadoRadiografia; ancho: number; modo: ModoCohorte }) {
-  const g = useMemo(() => geometria(rad, anchoColumna(ancho, rad.filas.length)), [rad, ancho]);
+function Dibujo({ rad, g, modo }: { rad: ResultadoRadiografia; g: Geometria; modo: ModoCohorte }) {
   const ejes = ubicacionEjes(g);
   const titulos = rad.filas.map((f) => `${TX.columnas.semestre} ${f.semestre}: ${TX.columnas.siguen} ${cifraPersonas(f.siguen_base, modo)} → ${cifraPersonas(f.siguen_escenario, modo)}; `
     + DESENLACES.map((d, i) => `${etiquetaDesenlace(d)} ${cifraPersonas(f.salidas_base[i] ?? 0, modo)} → ${cifraPersonas(f.salidas_escenario[i] ?? 0, modo)}`).join("; ")
@@ -104,12 +103,13 @@ function Dibujo({ rad, ancho, modo }: { rad: ResultadoRadiografia; ancho: number
           <text x={DISENO.margenIzq - 6} y={m.y + 4} textAnchor="end" fill={PALETA.muted}>{marcaEje(m.valor, modo)}</text>
         </g>
       ))}
-      <text x={ejes.arriba.x} y={ejes.arriba.y} fill={PALETA.fg}>{TX.ejeArriba}</text>
-      <text x={ejes.abajo.x} y={ejes.abajo.y} fill={PALETA.fg}>{TX.ejeAbajo}</text>
+      <text x={ejes.arriba.x} y={ejes.arriba.y} fill={PALETA.fg}>{tituloEje("arriba", modo)}</text>
+      <text x={ejes.abajo.x} y={ejes.abajo.y} fill={PALETA.fg}>{tituloEje("abajo", modo)}</text>
       {g.columnas.map((c, i) => <Columna key={c.semestre} c={c} titulo={titulos[i]} />)}
-      {g.columnas.map((c) => (
-        <text key={`j${c.semestre}`} x={c.centro} y={g.ejeArriba + 20} textAnchor="middle" fill={c.pocos ? PALETA.adversoClaro : PALETA.muted}>{c.semestre}{c.pocos ? "*" : ""}</text>
+      {g.columnas.filter((c) => rotuloSemestre(c.semestre, g.colAncho)).map((c) => (
+        <text key={`j${c.semestre}`} x={c.centro} y={ejes.semestres.y} textAnchor="middle" fill={c.pocos ? PALETA.adversoClaro : PALETA.muted}>{c.semestre}{c.pocos ? "*" : ""}</text>
       ))}
+      <text x={(DISENO.margenIzq + g.ancho - DISENO.margenDer) / 2} y={ejes.tituloSemestre.y} textAnchor="middle" fill={PALETA.fg}>{TX.semestre}</text>
     </svg>
   );
 }
@@ -148,7 +148,7 @@ export function EncabezadoTarjeta({ titulo, leyenda, accion }: { titulo: string;
   );
 }
 
-/** Selector de dos botones «Porcentaje» / «Ingresos reales»: uno solo vale para las dos radiografías (el estado vive en el padre). */
+/** Selector de dos botones «Cantidades» / «Porcentajes»: uno solo vale para las dos tarjetas de la sección «El recorrido de una generación» (el estado vive en el padre). */
 export function SelectorCohorte({ modo, onModo }: { modo: ModoCohorte; onModo: (m: ModoCohorte) => void }) {
   const M = TX.modo;
   return (
@@ -165,33 +165,41 @@ export function SelectorCohorte({ modo, onModo }: { modo: ModoCohorte; onModo: (
   );
 }
 
-export function QuantumRadiografia({ rad, versionDatos, cargando, modo, onModo }: { rad: ResultadoRadiografia; versionDatos: string; cargando: boolean; modo: ModoCohorte; onModo: (m: ModoCohorte) => void }) {
+export function QuantumRadiografia({ rad, versionDatos, cargando, modo }: { rad: ResultadoRadiografia; versionDatos: string; cargando: boolean; modo: ModoCohorte }) {
   const [medida, ancho] = useAncho<HTMLDivElement>();
-  const linea = useMemo(() => lineaCifras(tarjetasTotales(rad, modo)), [rad, modo]);
+  const g = useMemo(() => geometria(rad, anchoColumna(ancho, rad.filas.length)), [rad, ancho]);
+  const frase = useMemo(() => fraseMotor(rad, modo), [rad, modo]);
+  const linea = useMemo(() => lineaMotor(rad, modo), [rad, modo]);
   const totales = useMemo(() => tablaTotales(rad, modo), [rad, modo]);
   const personas = useMemo(() => tablaPersonas(rad, modo), [rad, modo]);
   const tasas = useMemo(() => tablaTasas(rad), [rad]);
   const avisos = textosAvisos(rad.avisos);
   const cola = textoCola(rad, modo);
-  const leyenda = useMemo(() => leyendaMotor(rad.filas.some((f) => f.pocos_casos)), [rad]);
+  const leyenda = useMemo(() => leyendaMotor({ palanca: g.columnas.some((c) => c.accion), rango: g.columnas.some((c) => c.rango), pocos: g.columnas.some((c) => c.pocos) }), [g]);
   const cambiaTamano = Math.abs(rad.tamano_cohorte_escenario - rad.tamano_cohorte_base) > 0.05;
+  const notasCohorte = [
+    rad.duracion_nominal !== null ? TX.duracionNominal.replace("{n}", formatoCifra(rad.duracion_nominal)) : "",
+    cambiaTamano ? (modo === "reales" ? TX.tamanoEscenario : TX.tamanoEscenarioPorcentaje).replace("{n}", cifraPersonas(rad.tamano_cohorte_escenario, modo)) : "",
+    cola ?? "",
+  ].filter(Boolean).join(" ");
   return (
     <section className={`${CARD} flex h-full min-w-0 flex-col gap-2.5 ${opacidadCarga(cargando)}`} aria-label={TX.titulo} aria-busy={cargando}>
-      <EncabezadoTarjeta titulo={TX.titulo} leyenda={leyenda.map((items) => ({ items }))} accion={<SelectorCohorte modo={modo} onModo={onModo} />} />
+      <EncabezadoTarjeta titulo={TX.titulo} leyenda={leyenda.map((items) => ({ items }))} />
+      {frase ? (
+        <div className="space-y-0.5">
+          <p className="text-sm leading-6 text-[var(--portal-fg)]">{frase}</p>
+          <p className="text-sm leading-6 text-[var(--portal-muted)]">{TX.escalaAbajo}</p>
+        </div>
+      ) : null}
       <figure className="m-0 flex-1 space-y-1.5 rounded-md border border-[var(--boveda-linea)] bg-black/10 p-2">
-        <div ref={medida} className="overflow-x-auto"><Dibujo rad={rad} ancho={ancho} modo={modo} /></div>
+        <div ref={medida} className="overflow-x-auto"><Dibujo rad={rad} g={g} modo={modo} /></div>
       </figure>
       <LineaCifras items={linea} etiqueta={TX.titulo} />
       <details className="rounded-md border border-[var(--boveda-linea)] px-3 py-2">
         <summary className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--portal-fg)]">{TX.tablaTitulo}</summary>
         <div className="mt-3 space-y-4">
           <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoPie(versionDatos, rad, modo)} {TX.leyenda.banda}.</p>
-          <p className="text-sm leading-6 text-[var(--portal-muted)]">
-            <QuantumNotaCorta texto={textoSub(rad, modo)} detalle={textoSubDetalle(rad, modo)} />
-            {rad.duracion_nominal !== null ? ` ${TX.duracionNominal.replace("{n}", formatoCifra(rad.duracion_nominal))}` : ""}
-            {cambiaTamano ? ` ${(modo === "reales" ? TX.tamanoEscenario : TX.tamanoEscenarioPorcentaje).replace("{n}", cifraPersonas(rad.tamano_cohorte_escenario, modo))}` : ""}
-            {` ${TX.escalaAbajo}`}{cola ? ` ${cola}` : ""}
-          </p>
+          {notasCohorte ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{notasCohorte}</p> : null}
           {avisos.length > 0 ? <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]">{avisos.map((a) => <li key={a}>{a}</li>)}</ul> : null}
           <Tabla titulo={TX.tablaTotalesTitulo} tabla={totales} etiqueta={TX.tablaAria} />
           <Tabla titulo={TX.tablaPersonasTitulo} tabla={personas} etiqueta={TX.tablaAria} />

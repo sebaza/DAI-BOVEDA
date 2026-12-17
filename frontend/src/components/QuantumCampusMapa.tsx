@@ -92,6 +92,8 @@ export function QuantumCampusMapa({ sede, marcas, seleccion, onSeleccion, aria, 
   const deSede = (accion: string) => TX.vista.deSede.replace("{accion}", accion).replace("{sede}", TX.sedes[sede]);
   return (
     <div ref={marco} className="min-w-0 space-y-2">
+      {/* Cómo mover el mapa va antes del mapa, no después. */}
+      {fallida || compacto ? null : <p className="text-sm text-[var(--portal-muted)]">{TX.ayuda}</p>}
       <div className={`relative overflow-hidden bg-[var(--portal-bg)] ${compacto ? "" : "rounded-md border border-[var(--boveda-linea)]"} ${fallida ? "" : compacto && !ancho ? "h-[26rem] sm:h-[34rem] lg:h-[40rem]" : "h-[26rem] sm:h-[34rem]"}`}>
         <div ref={host} role="img" aria-label={aria} className={fallida ? "hidden" : "absolute inset-0"} />
         {fase === "cargando" || fase === "esperando" ? <p role="status" className="absolute inset-0 grid place-items-center text-sm text-[var(--portal-muted)]">{TX.cargando}</p> : null}
@@ -111,7 +113,6 @@ export function QuantumCampusMapa({ sede, marcas, seleccion, onSeleccion, aria, 
           </div>
         ) : null}
       </div>
-      {fallida || compacto ? null : <p className="text-sm text-[var(--portal-muted)]">{TX.ayuda}</p>}
     </div>
   );
 }

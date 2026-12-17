@@ -6,7 +6,7 @@ import type { FilaRadiografiaIngresos, RadiografiaIngresos } from "../quantum";
 import { COLOR_PAGADOR } from "../quantumGraficos";
 import { DISENO, anchoColumna } from "../quantumRadiografia";
 import {
-  apilarPagadores, geometriaIngresos, leyendaIngresos, tablaIngresos, tablaNoPercibido, tarjetasIngresos, textoAriaIngresos, textoPieIngresos, textosAvisosIngresos,
+  apilarPagadores, geometriaIngresos, leyendaIngresos, tablaIngresos, tablaNoPercibido, tarjetasIngresos, textoAriaIngresos, textoPieIngresos, textosAvisosIngresos, fraseIngresos, lineaIngresos,
 } from "../quantumRadiografiaIngresos";
 import { escalaLineal } from "../quantumRadiografia";
 
@@ -82,7 +82,7 @@ describe("ancho de columna", () => {
     assert.equal(anchoColumna(0, 8), DISENO.colAncho);
     assert.equal(anchoColumna(400, 8), (400 - DISENO.margenIzq - DISENO.margenDer) / 8);
     assert.equal(anchoColumna(3000, 4), 48);
-    assert.equal(anchoColumna(200, 20), 18);
+    assert.equal(anchoColumna(200, 20), 12);
   });
 });
 
@@ -101,6 +101,13 @@ describe("tarjetas", () => {
     assert.match(t[0].diferencia, /^\+100 M\$ \(\+10,0 %\)$/);
     assert.match(t[2].diferencia, /^−10 M\$ \(−20,0 %\)$/);
     assert.match(t[3].diferencia, /^0 M\$ \(0(,0)? %\)$/);
+  });
+  it("gives the share of who pays a visible subject: «Paga el Estado (gratuidad)»", () => {
+    assert.equal(t[1].etiqueta, "Paga el Estado (gratuidad)");
+    const otro = tarjetasIngresos(rad([fila(1)], { totales: { ...rad([]).totales, por_pagador: { ...rad([]).totales.por_pagador, saldo: { base: 900, escenario: 990 } } } }), nombre, "reales");
+    assert.equal(otro[1].etiqueta, "Paga el estudiante y su familia");
+    const raro = tarjetasIngresos(rad([fila(1)], { pagadores_ingreso: ["otro"], totales: { ...rad([]).totales, por_pagador: { otro: { base: 5, escenario: 6 } } } }), nombre, "reales");
+    assert.equal(raro[1].etiqueta, "Paga OTRO");
   });
   it("names the largest payer with its share of the income in both cases", () => {
     assert.equal(t[1].base, "60 %");
@@ -169,5 +176,33 @@ describe("textos por modo de cohorte", () => {
     assert.match(pie, /^Cohorte de 3\.215 ingresos proyectados para 2031 · M\$ de 2024, monto facturado \(no recaudado\) · año de referencia 2031/);
     assert.ok(textoAriaIngresos({ filas: [fila(1)] }, "reales", 2031, 3215).includes("cohorte de 3.215 ingresos proyectados para 2031"));
     assert.ok(textoAriaIngresos({ filas: [fila(1)] }).includes("cohorte expresada como porcentaje de los ingresos base del año de referencia"));
+  });
+});
+
+describe("fraseIngresos: una frase sobre el dibujo", () => {
+  const con = (ing: [number, number], np: [number, number]) => rad([fila(1)], { totales: { ...rad([]).totales, ingreso_total: { base: ing[0], escenario: ing[1] }, no_percibido_total: { base: np[0], escenario: np[1] } } });
+  it("says what is billed to the whole generation, what the UCN registers as income and what it stops receiving, billed and not collected", () => {
+    assert.equal(fraseIngresos(con([1000, 1000], [50, 50]), "reales"),
+      "En toda su carrera se le facturan 1.050 M$. La UCN registra como ingreso 1.000 M$ y deja de percibir 50 M$.");
+  });
+  it("adds the base figures in a short sentence only when something changes", () => {
+    assert.equal(fraseIngresos(con([1000, 1100], [50, 40]), "reales"),
+      "En toda su carrera se le facturan 1.140 M$. La UCN registra como ingreso 1.100 M$ y deja de percibir 40 M$. Con la base: 1.050 M$ facturados, 1.000 M$ de ingreso y 50 M$ que la UCN deja de percibir.");
+  });
+  it("reads in percent of what the base bills, with the base as 100 %", () => {
+    assert.equal(fraseIngresos(con([90, 99], [10, 9.6]), "porcentaje"),
+      "Si lo que la base factura a esta generación es 100 %, el escenario le factura 108,6 %. La UCN registra como ingreso 99 % y deja de percibir 9,6 %. Con la base: 100 % facturados, 90 % de ingreso y 10 % que la UCN deja de percibir.");
+  });
+  it("is null when nothing is billed", () => {
+    assert.equal(fraseIngresos(con([0, 0], [0, 0]), "reales"), null);
+  });
+});
+
+describe("lineaIngresos: solo lo que la frase no dice", () => {
+  it("keeps who pays and the income per enrolled semester", () => {
+    const l = lineaIngresos(tarjetasIngresos(rad([fila(1)]), nombre, "reales"));
+    assert.deepEqual(l.map((i) => i.id), ["quienPaga", "porSemestre"]);
+    assert.equal(l[0].etiqueta, "Paga el Estado (gratuidad)");
+    assert.equal(l[0].base, "60 %");
   });
 });

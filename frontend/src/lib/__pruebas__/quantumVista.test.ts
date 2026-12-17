@@ -146,7 +146,7 @@ describe("rango de cada indicador", () => {
 
 // ---- D149: reference with intake growth, people going through the year, official figure note ----
 import type { Flujo } from "../quantum";
-import { filasTablaFlujo, columnasTablaMatricula, oficialIncompleto, textoPasanEnElAnio, textoReferenciaCrecimiento, totalPasanEnElAnio } from "../quantumVista";
+import { filasTablaFlujo, columnasTablaMatricula, oficialIncompleto, textoPasanEnElAnio, textoBaseSignifica, textoReferenciaCrecimiento, totalPasanEnElAnio } from "../quantumVista";
 
 describe("referencia con crecimiento de ingresos", () => {
   const ref = { pct: 8, desde: 2026, hasta: 2041, ingresos: [2686, 2700, 2900], matricula_activa: [12143, 12500, 13431] };
@@ -155,9 +155,9 @@ describe("referencia con crecimiento de ingresos", () => {
   r.base.ingresos = r.base.ingresos.map((b) => ({ ...b, esperado: 2686 }));
   it("says both figures of the last year, built from the data and flagged as an illustration", () => {
     assert.equal(textoReferenciaCrecimiento(r),
-      "En 2036: 12.918 estudiantes si cada año ingresan los mismos 2.686 de 2026, o 13.431 si los ingresos suben de a poco hasta un 8 % más en 2041. La referencia con crecimiento es una ilustración, no un pronóstico.");
+      "Con más matrícula nueva: la base, pero con los estudiantes nuevos subiendo de a poco hasta un 8 % más en 2041. En 2036 serían 13.431 en vez de 12.918. Es una ilustración, no un pronóstico.");
     const otra = { ...r, base: serie([1, 2, 3000]), referencia_crecimiento: { ...ref, matricula_activa: [1, 2, 3300], ingresos: [1, 2, 3], hasta: 2030, pct: 5.5 } } as unknown as ResultadoEjecucion;
-    assert.match(textoReferenciaCrecimiento(otra) ?? "", /3\.000 estudiantes .*3\.300 .*5,5 % más en 2030/);
+    assert.match(textoReferenciaCrecimiento(otra) ?? "", /5,5 % más en 2030\. En 2036 serían 3\.300 en vez de 3\.000\./);
   });
   it("is null without a reference or when it does not line up with the years", () => {
     assert.equal(textoReferenciaCrecimiento({ ...r, referencia_crecimiento: null } as ResultadoEjecucion), null);
@@ -167,7 +167,9 @@ describe("referencia con crecimiento de ingresos", () => {
   it("adds its column to the table only when the reference exists, and leaves the cut year empty like the chart", () => {
     const con = filasTablaMatricula([hist(2026, 12143)], r);
     assert.equal(columnasTablaMatricula(r).length, con[0].length);
-    assert.deepEqual(columnasTablaMatricula(r).slice(3, 6), ["Base (ingresos constantes)", "Con crecimiento de ingresos", "Escenario"]);
+    assert.deepEqual(columnasTablaMatricula(r).slice(3, 6), ["Base", "Con más matrícula nueva", "Escenario"]);
+    assert.equal(textoBaseSignifica([2026, 2036]), "Base: cada año ingresan tantos estudiantes nuevos como en 2026, el año de corte.");
+    assert.ok(!/ingresos/.test(textoBaseSignifica([2026]) + textoReferenciaCrecimiento(r)), "«ingresos» is ambiguous: it says matrícula nueva");
     assert.deepEqual(con.map((f) => f[4]), ["—", "12.500", "13.431"]);
     const sin = { ...r, referencia_crecimiento: null } as ResultadoEjecucion;
     assert.equal(columnasTablaMatricula(sin).length, 7);

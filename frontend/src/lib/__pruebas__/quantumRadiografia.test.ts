@@ -6,6 +6,7 @@ import type { FilaRadiografia, FilaRadiografiaIngresos, ResultadoRadiografia } f
 import {
   DESENLACES, DISENO, apilar, escalaLineal, geometria, listaPalancas, maximoRedondo, porcentaje, tablaPersonas, tablaTasas, tarjetasTotales, textoAria,
   textoCola, textoPie, textosAvisos, diferenciaPersonas, marcaEje, cifraMonto, diferenciaMonto, leyendaMotor, ubicacionEjes, lineaCifras, signoDiferencia, tablaTotales, escalarRadiografia, descripcionCohorte, cifraPersonas,
+  anchoColumna, rotuloSemestre, introRecorrido, fraseMotor, lineaMotor, tituloEje,
 } from "../quantumRadiografia";
 
 const fila = (semestre: number, extra: Partial<FilaRadiografia> = {}): FilaRadiografia => ({
@@ -156,35 +157,51 @@ describe("tablas accesibles", () => {
 
 describe("tamaño del dibujo y títulos de los ejes", () => {
   const g = geometria(radiografia([fila(1), fila(2, { siguen_escenario: 60, salidas_escenario: [20, 5, 5, 10] })]));
-  it("is compact (about 250 units) so both radiography charts fit in the first screen", () => {
-    assert.ok(g.alto >= 240 && g.alto <= 260, `alto ${g.alto}`);
+  it("is compact (about 260 units) so both radiography charts fit in the first screen", () => {
+    assert.ok(g.alto >= 240 && g.alto <= 265, `alto ${g.alto}`);
   });
-  it("places the axis titles where no tick label or semester number sits", () => {
+  it("places the axis titles where no tick label, semester number or other title sits", () => {
     const e = ubicacionEjes(g);
     const caja = (y: number) => [y - 11, y + 4] as const; // box of a 13 px label with its baseline at y
     const choca = (a: readonly [number, number], b: readonly [number, number]) => a[0] < b[1] && b[0] < a[1];
     const marcas = [...g.marcasArriba, ...g.marcasAbajo].map((m) => caja(m.y + 4));
-    const semestres = caja(g.ejeArriba + 18);
-    for (const t of [e.arriba, e.abajo]) {
+    const semestres = caja(e.semestres.y);
+    for (const t of [e.arriba, e.abajo, e.tituloSemestre]) {
       assert.ok(t.y >= 11 && t.y <= g.alto, "inside the canvas");
       for (const m of marcas) assert.ok(!choca(caja(t.y), m), `title at ${t.y} overlaps a tick label`);
-      assert.ok(!choca(caja(t.y), semestres), `title at ${t.y} overlaps the semester row`);
     }
+    for (const t of [e.arriba, e.abajo]) assert.ok(!choca(caja(t.y), semestres), `title at ${t.y} overlaps the semester row`);
+    assert.ok(!choca(caja(e.tituloSemestre.y), semestres), "semester title overlaps the semester numbers");
+    assert.ok(e.tituloSemestre.y > e.semestres.y && e.tituloSemestre.y < g.inicioAbajo, "semester title sits under the numbers and above the lower chart");
+  });
+  it("titles the vertical axes with their unit: people or percent", () => {
+    assert.equal(tituloEje("arriba", "reales"), "Siguen estudiando (personas)");
+    assert.equal(tituloEje("abajo", "reales"), "Salen (personas)");
+    assert.equal(tituloEje("arriba", "porcentaje"), "Siguen estudiando (%)");
+    assert.equal(tituloEje("abajo", "porcentaje"), "Salen (%)");
   });
 });
 
 describe("leyendaMotor", () => {
+  const todo = { palanca: true, rango: true, pocos: false };
   it("fits in two rows: who stays plus the four outcomes, then base, band and lever semester", () => {
-    const l = leyendaMotor(false);
+    const l = leyendaMotor(todo);
     assert.equal(l.length, 2);
     assert.deepEqual(l[0].map((i) => i.id), ["siguen", ...DESENLACES]);
     assert.deepEqual(l[1].map((i) => i.id), ["base", "banda", "palanca"]);
   });
   it("adds the few-cases marker only when some semester has few cases", () => {
-    assert.deepEqual(leyendaMotor(true)[1].map((i) => i.id), ["base", "banda", "palanca", "pocos"]);
+    assert.deepEqual(leyendaMotor({ ...todo, pocos: true })[1].map((i) => i.id), ["base", "banda", "palanca", "pocos"]);
   });
-  it("keeps the band text short (the qualifier lives in the collapsible notes)", () => {
-    assert.equal(leyendaMotor(false)[1][1].texto, "Rango 5–95 %");
+  it("shows the lever semester and the range only when something of them is drawn", () => {
+    assert.deepEqual(leyendaMotor({ palanca: false, rango: false, pocos: false })[1].map((i) => i.id), ["base"]);
+    assert.deepEqual(leyendaMotor({ palanca: true, rango: false, pocos: false })[1].map((i) => i.id), ["base", "palanca"]);
+    assert.deepEqual(leyendaMotor({ palanca: false, rango: true, pocos: false })[1].map((i) => i.id), ["base", "banda"]);
+  });
+  it("names the dashed outline and keeps the band text short (the qualifier lives in the collapsible notes)", () => {
+    assert.equal(leyendaMotor(todo)[1][0].texto, "Base (línea punteada)");
+    assert.equal(leyendaMotor(todo)[1][1].texto, "Rango 5–95 %");
+    assert.equal(leyendaMotor(todo)[0][0].texto, "Siguen estudiando (escenario)");
   });
 });
 
@@ -360,5 +377,90 @@ describe("modo de cohorte: porcentaje o ingresos reales", () => {
     assert.equal(t[1].base, "50");
     assert.equal(t[3].escenario, "1.575");
     assert.equal(t[0].diferencia.replace(/ \(.*/, ""), "+5");
+  });
+});
+
+describe("ancho estrecho (desde 290 px sin desplazamiento)", () => {
+  const filasDe = (n: number) => Array.from({ length: n }, (_, i) => fila(i + 1));
+  it("fits every card width from 290 px up for 8 to 18 semesters", () => {
+    for (const ancho of [290, 300, 320, 360, 440, 560]) for (let n = 8; n <= 18; n++) {
+      const g = geometria(radiografia(filasDe(n)), anchoColumna(ancho, n));
+      assert.ok(g.ancho <= ancho + 1e-9, `${n} semesters at ${ancho}: ${g.ancho}`);
+    }
+  });
+  it("keeps the column between 12 and 48 units and the design width before measuring", () => {
+    assert.equal(anchoColumna(0, 8), DISENO.colAncho);
+    assert.equal(anchoColumna(3000, 4), 48);
+    assert.equal(anchoColumna(200, 40), 12);
+  });
+  it("writes every semester number when the columns are wide and every second one when they are narrow", () => {
+    assert.deepEqual([1, 2, 3, 4].map((s) => rotuloSemestre(s, 34)), [true, true, true, true]);
+    assert.deepEqual([1, 2, 3, 4].map((s) => rotuloSemestre(s, 16)), [true, false, true, false]);
+    assert.equal(rotuloSemestre(2, 24), true);
+    assert.equal(rotuloSemestre(2, 23.9), false);
+  });
+  it("flags a column whose range is drawn", () => {
+    const g = geometria(radiografia([fila(1), fila(2, { siguen_p5: 60, siguen_p95: 140 })]));
+    assert.deepEqual(g.columnas.map((c) => c.rango), [false, true]);
+  });
+});
+
+describe("introRecorrido: qué siguen los dos gráficos", () => {
+  const tam = (base: number, esc: number) => ({ anio_referencia: 2031, tamano_cohorte_base: base, tamano_cohorte_escenario: esc });
+  it("says in a visible sentence that it is one generation and not the totals of a year", () => {
+    assert.equal(introRecorrido(tam(2686, 2686), "reales"),
+      "Estos dos gráficos siguen a una sola generación, las 2.686 personas que entrarían en 2031, durante toda su carrera. No son los totales de un año: por eso sus cifras no coinciden con las tarjetas de arriba.");
+  });
+  it("adds the size with the scenario only when it changes the size", () => {
+    assert.match(introRecorrido(tam(2686, 2750), "reales"), /las 2\.686 personas que entrarían en 2031 \(2\.750 con su escenario\), durante toda su carrera\./);
+    assert.ok(!introRecorrido(tam(2686, 2686.01), "reales").includes("con su escenario"));
+  });
+  it("adapts to percentages: the generation is 100 %", () => {
+    const t = introRecorrido(tam(100, 100), "porcentaje");
+    assert.match(t, /^Estos dos gráficos siguen a una sola generación, las personas que entrarían en 2031, que aquí valen 100 %\. /);
+    assert.match(t, /No son los totales de un año: por eso sus cifras no coinciden con las tarjetas de arriba\.$/);
+    assert.match(introRecorrido(tam(100, 102.4), "porcentaje"), /valen 100 % \(102,4 % con su escenario\)\./);
+  });
+});
+
+describe("fraseMotor: una frase sobre el dibujo", () => {
+  const tot = (e: [number, number], s: [number, number], c: [number, number]) => ({
+    egresan: { base: e[0], escenario: e[1] }, salen_ucn: { base: s[0], escenario: s[1] }, cambian_programa: { base: c[0], escenario: c[1] }, semestres_matriculados: { base: 100, escenario: 100 },
+  });
+  const sin = radiografia([fila(1)], { tamano_cohorte_base: 2686, tamano_cohorte_escenario: 2686, totales: tot([1443, 1443], [962, 962], [240, 240]), restan_base: 41, restan_escenario: 41 });
+  it("reads the people who come in, graduate, leave the UCN (elimination included) and change programme, with no comparison when nothing changes", () => {
+    assert.equal(fraseMotor(sin, "reales"),
+      "De las 2.686 personas que entran, 1.443 egresan (54 %), 962 salen de la UCN (eliminación incluida) y 240 cambian de programa. Después del último semestre siguen matriculadas 41.");
+  });
+  it("compares with the base in a short second sentence when the scenario moves the figures", () => {
+    const con = radiografia([fila(1)], { tamano_cohorte_base: 2686, tamano_cohorte_escenario: 2750, totales: tot([1443, 1500], [962, 900], [240, 240]), restan_base: 41, restan_escenario: 41 });
+    assert.equal(fraseMotor(con, "reales"),
+      "De las 2.750 personas que entran, 1.500 egresan (55 %), 900 salen de la UCN (eliminación incluida) y 240 cambian de programa. Después del último semestre siguen matriculadas 41. Frente a la base: egresan 57 más, salen de la UCN 62 menos y cambian de programa lo mismo.");
+  });
+  it("omits the tail when nobody is left and never divides by an empty cohort", () => {
+    const sinCola = radiografia([fila(1)], { tamano_cohorte_base: 100, tamano_cohorte_escenario: 100, totales: tot([50, 50], [30, 30], [20, 20]), restan_base: 0.2, restan_escenario: 0.2 });
+    assert.ok(!fraseMotor(sinCola, "reales")!.includes("Después del último semestre"));
+    assert.equal(fraseMotor(radiografia([fila(1)], { tamano_cohorte_base: 0, tamano_cohorte_escenario: 0 }), "reales"), null);
+  });
+  it("reads per 100 people in percentage mode, and says so when the scenario changes how many come in", () => {
+    const p = radiografia([fila(1)], { tamano_cohorte_base: 100, tamano_cohorte_escenario: 100, totales: tot([53.7, 53.7], [35.8, 35.8], [8.9, 8.9]), restan_base: 1.5, restan_escenario: 1.5 });
+    assert.equal(fraseMotor(p, "porcentaje"),
+      "Por cada 100 personas que entran, egresan 53,7, salen de la UCN 35,8 (eliminación incluida) y cambian de programa 8,9. Después del último semestre siguen matriculadas 1,5.");
+    const q = radiografia([fila(1)], { tamano_cohorte_base: 100, tamano_cohorte_escenario: 102.4, totales: tot([53.7, 56.1], [35.8, 36.2], [8.9, 8.9]), restan_base: 1.5, restan_escenario: 1.5 });
+    assert.match(fraseMotor(q, "porcentaje")!, /^Con su escenario entran 102,4 por cada 100 de la base: egresan 56,1, salen de la UCN 36,2 \(eliminación incluida\) y cambian de programa 8,9\./);
+    assert.match(fraseMotor(q, "porcentaje")!, /Frente a la base: egresan 2,4 más, salen de la UCN 0,4 más y cambian de programa lo mismo\.$/);
+  });
+});
+
+describe("lineaMotor: solo lo que la frase no dice", () => {
+  const r = radiografia([fila(1)]);
+  it("keeps the enrolled semesters of the whole career, the figure that feeds the income", () => {
+    const l = lineaMotor(r, "reales");
+    assert.deepEqual(l.map((i) => i.id), ["semestres_matriculados"]);
+    assert.equal(l[0].etiqueta, "Semestres matriculados en toda la carrera (alimentan el ingreso por arancel)");
+  });
+  it("writes the difference without a second pair of parentheses around the percentage", () => {
+    const l = lineaMotor(r, "reales")[0];
+    assert.match(l.diferencia ?? "", /^\+[\d.,]+ \(\+[\d.,]+ %\)$/);
   });
 });

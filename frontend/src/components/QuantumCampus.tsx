@@ -104,13 +104,13 @@ export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando,
       <QuantumLineaTiempo anios={anios} anio={anio} onAnio={onAnio} sinMarco />
       {sede === "ambas" ? (
         <div className={opacidadCarga(cargando)}>
-          <QuantumCampusDoble campus={campus} facultad={facultad} apilado={nivel === "unidades" && facultad === null} marcas={marcas} medida={medida} aparte={aparte} i={i} anio={anio} seleccion={seleccion} onSeleccion={setSeleccion} aria={aria} leyenda={leyenda} />
+          <QuantumCampusDoble campus={campus} facultad={facultad} nivel={nivel} apilado={nivel === "unidades" && facultad === null} marcas={marcas} medida={medida} aparte={aparte} i={i} anio={anio} seleccion={seleccion} onSeleccion={setSeleccion} aria={aria} leyenda={leyenda} />
         </div>
       ) : (
         <div className={`grid min-w-0 gap-4 xl:grid-cols-[minmax(0,1fr)_20rem] ${opacidadCarga(cargando)}`}>
           <div className="min-w-0 space-y-2">
-            <QuantumCampusMapa sede={sede} marcas={enMapa} seleccion={seleccion} onSeleccion={setSeleccion} aria={aria(sede)} />
             {leyenda}
+            <QuantumCampusMapa sede={sede} marcas={enMapa} seleccion={seleccion} onSeleccion={setSeleccion} aria={aria(sede)} />
           </div>
           <div className="min-w-0 space-y-3">
             <Total campus={campus} sedes={sede} nombre={facultad ? `${facultad}, ${TX.sedes[sede]}` : TX.sedes[sede]} medida={medida} aparte={aparte} i={i} anio={anio} />

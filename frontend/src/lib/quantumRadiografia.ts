@@ -109,27 +109,36 @@ export const COLOR_DESENLACE: Record<Desenlace, string> = {
 };
 
 /** Medidas del dibujo en unidades del `viewBox`. */
-export const DISENO = { colAncho: 34, margenIzq: 48, margenDer: 10, margenSup: 28, altoArriba: 110, altoEtiquetas: 32, altoAbajo: 54, margenInf: 26 } as const;
+export const DISENO = { colAncho: 34, margenIzq: 52, margenDer: 10, margenSup: 28, altoArriba: 100, altoEtiquetas: 50, altoAbajo: 54, margenInf: 26 } as const;
 
 /**
- * Dónde van los títulos de los ejes: «arriba» sobre la marca máxima y «abajo» en el margen inferior, bajo la marca más baja. Ninguno comparte fila con las marcas
- * ni con los números de semestre. `x` es el borde izquierdo del texto.
+ * Dónde van los textos de los ejes: «arriba» sobre la marca máxima y «abajo» en el margen inferior, bajo la marca más baja (`x` es el borde izquierdo del texto);
+ * `semestres` es la fila de los números de semestre y `tituloSemestre` («Semestre desde el ingreso», centrado) va justo debajo, antes del gráfico de abajo.
+ * Ninguno comparte fila con las marcas ni con otro texto.
  */
-export function ubicacionEjes(g: Pick<Geometria, "alto">): { arriba: { x: number; y: number }; abajo: { x: number; y: number } } {
-  return { arriba: { x: 4, y: 12 }, abajo: { x: 4, y: g.alto - 6 } };
+export function ubicacionEjes(g: Pick<Geometria, "alto" | "ejeArriba">): { arriba: { x: number; y: number }; abajo: { x: number; y: number }; semestres: { y: number }; tituloSemestre: { y: number } } {
+  return { arriba: { x: 4, y: 12 }, abajo: { x: 4, y: g.alto - 6 }, semestres: { y: g.ejeArriba + 16 }, tituloSemestre: { y: g.ejeArriba + 34 } };
 }
+
+/** Título de un eje vertical con su unidad: personas en «reales» y porcentaje en «porcentaje». */
+export const tituloEje = (eje: "arriba" | "abajo", modo: ModoCohorte): string => (eje === "arriba" ? TX.ejeArriba : TX.ejeAbajo)[modo];
 
 // ---- Leyenda compacta (a lo más dos filas) ----
 export interface ItemLeyenda { id: string; texto: string; muestra: "relleno" | "base" | "banda" | "franja" | "marca"; color?: string }
 
-/** Fila 1: quienes siguen y los cuatro desenlaces; fila 2: base, rango, semestre de palanca y —solo si hay semestres con pocos casos— su marca. */
-export function leyendaMotor(hayPocos: boolean): ItemLeyenda[][] {
+/** Qué marcas se dibujan de verdad: la leyenda solo nombra las que el lector puede ver. */
+export interface MarcasDibujadas { palanca: boolean; rango: boolean; pocos: boolean }
+
+/** Fila 1: quienes siguen y los cuatro desenlaces; fila 2: la base y, solo si se dibujan, el rango, el semestre de una variable y los semestres con pocos casos. */
+export function leyendaMotor(m: MarcasDibujadas): ItemLeyenda[][] {
   const L = TX.leyenda;
   return [
     [{ id: "siguen", texto: L.siguen, muestra: "relleno", color: PALETA.azul }, ...DESENLACES.map((d): ItemLeyenda => ({ id: d, texto: etiquetaDesenlace(d), muestra: "relleno", color: COLOR_DESENLACE[d] }))],
     [
-      { id: "base", texto: L.base, muestra: "base" }, { id: "banda", texto: L.bandaCorta, muestra: "banda" }, { id: "palanca", texto: L.palanca, muestra: "franja", color: PALETA.alertaBaja },
-      ...(hayPocos ? [{ id: "pocos", texto: L.pocos, muestra: "marca" as const }] : []),
+      { id: "base", texto: L.base, muestra: "base" },
+      ...(m.rango ? [{ id: "banda", texto: L.bandaCorta, muestra: "banda" as const }] : []),
+      ...(m.palanca ? [{ id: "palanca", texto: L.palanca, muestra: "franja" as const, color: PALETA.alertaBaja }] : []),
+      ...(m.pocos ? [{ id: "pocos", texto: L.pocos, muestra: "marca" as const }] : []),
     ],
   ];
 }
@@ -182,6 +191,8 @@ export interface ColumnaDibujo {
   /** Salidas apiladas del escenario y contorno de la base (abajo). */
   abajo: { escenario: Segmento[]; yBase: number; altoBase: number };
   accion: boolean;
+  /** El rango 5–95 % tiene ancho y se dibuja. */
+  rango: boolean;
   pocos: boolean;
   saturada: boolean;
   palancas: string[];
@@ -189,6 +200,8 @@ export interface ColumnaDibujo {
 export interface Marca { valor: number; y: number }
 export interface Geometria {
   ancho: number;
+  /** Ancho de cada columna de semestre. */
+  colAncho: number;
   alto: number;
   ejeArriba: number;
   inicioAbajo: number;
@@ -199,11 +212,15 @@ export interface Geometria {
   columnas: ColumnaDibujo[];
 }
 
-/** Ancho de columna que llena `ancho` px con `n` semestres, entre 18 y 48 (sin medir todavía —`ancho` 0— se usa el ancho de diseño). */
+/** Ancho de columna que llena `ancho` px con `n` semestres, entre 12 y 48 (sin medir todavía —`ancho` 0— se usa el ancho de diseño). Desde 290 px de dibujo y hasta 18 semestres no hace falta desplazarse. */
 export function anchoColumna(ancho: number, n: number): number {
   if (!(ancho > 0) || n <= 0) return DISENO.colAncho;
-  return Math.min(48, Math.max(18, (ancho - DISENO.margenIzq - DISENO.margenDer) / n));
+  return Math.min(48, Math.max(12, (ancho - DISENO.margenIzq - DISENO.margenDer) / n));
 }
+
+/** Ancho de columna desde el cual se escriben todos los números de semestre; con columnas más angostas, uno de cada dos (los impares). */
+export const COLUMNA_PARA_TODOS = 24;
+export const rotuloSemestre = (semestre: number, colAncho: number): boolean => colAncho >= COLUMNA_PARA_TODOS || semestre % 2 === 1;
 
 /** Posiciones de todo lo que se dibuja; una columna por semestre `j`. Arriba y abajo tienen escalas distintas (las salidas son pocas frente a quienes siguen). */
 export function geometria(rad: Pick<ResultadoRadiografia, "filas">, colAncho: number = DISENO.colAncho): Geometria {
@@ -224,11 +241,11 @@ export function geometria(rad: Pick<ResultadoRadiografia, "filas">, colAncho: nu
       semestre: f.semestre, x, centro: x + d.colAncho / 2, xBarra: x + (d.colAncho - anchoBarra) / 2, anchoBarra,
       arriba: { yEscenario: ejeArriba - altoEsc, altoEscenario: altoEsc, yBase: ejeArriba - altoBase, altoBase, yP5: ejeArriba - arriba(f.siguen_p5), yP95: ejeArriba - arriba(f.siguen_p95) },
       abajo: { escenario: apilar(f.salidas_escenario, abajo, inicioAbajo), yBase: inicioAbajo, altoBase: abajo(suma(f.salidas_base)) },
-      accion: f.palancas.length > 0, pocos: f.pocos_casos, saturada: f.saturada, palancas: f.palancas,
+      accion: f.palancas.length > 0, rango: arriba(f.siguen_p95) - arriba(f.siguen_p5) > 0.5, pocos: f.pocos_casos, saturada: f.saturada, palancas: f.palancas,
     };
   });
   return {
-    ancho: d.margenIzq + filas.length * d.colAncho + d.margenDer,
+    ancho: d.margenIzq + filas.length * d.colAncho + d.margenDer, colAncho,
     alto: inicioAbajo + d.altoAbajo + d.margenInf,
     ejeArriba, inicioAbajo, maxArriba, maxAbajo,
     marcasArriba: [0, maxArriba / 2, maxArriba].map((valor) => ({ valor, y: ejeArriba - arriba(valor) })),
@@ -349,4 +366,57 @@ export function lineaCifras(tarjetas: readonly { id: string; etiqueta: string; b
 export function tablaTotales(rad: Pick<ResultadoRadiografia, "totales">, modo: ModoCohorte = "porcentaje"): TablaTexto {
   const C = TX.columnasTotales;
   return { columnas: [C.medida, C.base, C.escenario, C.diferencia], filas: tarjetasTotales(rad, modo).map((t) => [t.etiqueta, t.base, t.escenario, t.diferencia]) };
+}
+
+// ---- Textos de lectura de la sección «El recorrido de una generación» ----
+const poner = (plantilla: string, valores: Record<string, string>): string => plantilla.replace(/\{(\w+)\}/g, (_, k: string) => valores[k] ?? `{${k}}`);
+/** Una cantidad de personas sin el signo de porcentaje: entera en «reales» y con una decimal como máximo en «porcentaje». */
+const personas = (n: number, modo: ModoCohorte): string => formatoCifra(modo === "reales" ? Math.round(n) : n);
+
+/**
+ * Frase visible sobre la sección: los dos gráficos siguen a una sola generación (las personas que entrarían en el año de referencia) y no son los totales de un año.
+ * Si el escenario cambia cuántas personas entran, lo dice entre paréntesis. En «porcentaje» la generación vale 100 %.
+ */
+export function introRecorrido(rad: Pick<ResultadoRadiografia, "anio_referencia" | "tamano_cohorte_base" | "tamano_cohorte_escenario">, modo: ModoCohorte): string {
+  const T = QUANTUM_TEXTOS.recorrido.intro;
+  const base = personas(rad.tamano_cohorte_base, modo);
+  const esc = personas(rad.tamano_cohorte_escenario, modo);
+  const cambia = base !== esc;
+  const escenario = cambia ? poner(modo === "reales" ? T.escenarioReales : T.escenarioPorcentaje, { m: esc }) : "";
+  return poner(modo === "reales" ? T.reales : T.porcentaje, { n: base, anio: String(rad.anio_referencia), escenario });
+}
+
+/** «57 más», «62 menos» o «lo mismo», según la diferencia ya redondeada a cómo se muestra. */
+function frente(dif: number, modo: ModoCohorte): string {
+  const F = TX.frase;
+  const d = modo === "reales" ? Math.round(dif) : Math.round(dif * 10) / 10;
+  return d > 0 ? poner(F.mas, { n: formatoCifra(d) }) : d < 0 ? poner(F.menos, { n: formatoCifra(-d) }) : F.igual;
+}
+
+/**
+ * La frase de lectura de «Cuántos siguen y cuántos salen en cada semestre»: de las personas que entran (con el escenario), cuántas egresan, salen de la UCN
+ * (`salen_ucn` suma eliminación y dejan la UCN) y cambian de programa; las que siguen matriculadas tras el último semestre y, si el escenario mueve las cifras, la
+ * comparación con la base. `null` si la generación está vacía.
+ */
+export function fraseMotor(rad: Pick<ResultadoRadiografia, "tamano_cohorte_base" | "tamano_cohorte_escenario" | "totales" | "restan_escenario">, modo: ModoCohorte): string | null {
+  const F = TX.frase;
+  const n = rad.tamano_cohorte_escenario;
+  if (!(n > 0)) return null;
+  const t = rad.totales;
+  const valores = {
+    n: personas(n, modo), pct: String(Math.round((t.egresan.escenario / n) * 100)),
+    egresan: personas(t.egresan.escenario, modo), salen: personas(t.salen_ucn.escenario, modo), cambian: personas(t.cambian_programa.escenario, modo),
+  };
+  const otroTamano = modo === "porcentaje" && personas(rad.tamano_cohorte_base, modo) !== personas(n, modo);
+  const partes = [poner(modo === "reales" ? F.reales : otroTamano ? F.porcentajeOtroTamano : F.porcentaje, valores)];
+  const restan = personas(rad.restan_escenario, modo);
+  if (modo === "reales" ? Math.round(rad.restan_escenario) >= 1 : rad.restan_escenario >= 0.05) partes.push(poner(F.restan, { r: restan }));
+  const difs = [t.egresan, t.salen_ucn, t.cambian_programa].map((x) => frente(x.escenario - x.base, modo));
+  if (difs.some((d) => d !== F.igual)) partes.push(poner(F.frenteBase, { egresan: difs[0], salen: difs[1], cambian: difs[2] }));
+  return partes.join(" ");
+}
+
+/** La línea de cifras bajo el dibujo: solo lo que la frase no dice, los semestres matriculados de toda la carrera (los que alimentan el ingreso por arancel). */
+export function lineaMotor(rad: Pick<ResultadoRadiografia, "totales">, modo: ModoCohorte): ItemLinea[] {
+  return lineaCifras(tarjetasTotales(rad, modo).filter((t) => t.id === "semestres_matriculados")).map((i) => ({ ...i, etiqueta: TX.semestresLinea }));
 }

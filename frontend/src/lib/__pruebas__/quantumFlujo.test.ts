@@ -5,11 +5,14 @@ import { describe, it } from "node:test";
 import type { FilaRadiografiaIngresos, RadiografiaIngresos } from "../quantum";
 import { FONDO, PALETA } from "../paleta";
 import { COLOR_PAGADOR } from "../quantumGraficos";
-import { DISENO_FLUJO, MINIMO_CAMBIO_FLUJO, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, leyendaFlujo, composicionArancel, tablaFlujo, textoAriaComposicion, textoAriaFlujo } from "../quantumFlujo";
+import { QUANTUM_TEXTOS } from "../quantumTextos";
+import { CARACTER_FLUJO, DISENO_FLUJO, MINIMO_CAMBIO_FLUJO, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, leyendaFlujo, lineasOrigen, tituloTira, composicionArancel, tablaFlujo, textoAriaComposicion, textoAriaFlujo } from "../quantumFlujo";
 
 const PAG = ["gratuidad", "cae", "fscu", "becas_externas", "otros_beneficios", "saldo"];
 const NP = ["gratuidad_ucn", "rebaja_gratuidad", "becas_internas", "posicionamiento", "decil"];
 const nombre = (p: string): string => p.toUpperCase();
+/** Los nombres que ve el lector (los de `QUANTUM_TEXTOS.ingresos.pagadores`). */
+const nombreReal = (p: string): string => (QUANTUM_TEXTOS.ingresos.pagadores as Record<string, string>)[p] ?? p;
 const fila = (semestre: number, extra: Partial<FilaRadiografiaIngresos> = {}): FilaRadiografiaIngresos => ({
   semestre, ingreso_base: [60, 10, 0, 0, 0, 30], ingreso_escenario: [60, 10, 0, 0, 0, 30], no_percibido_base: [20, 10, 5, 0.5, 0.4], no_percibido_escenario: [20, 10, 5, 0.5, 0.4],
   ingreso_p5: 95, ingreso_p95: 105, ingreso_escenario_total: 100, ...extra,
@@ -20,7 +23,7 @@ const rad = (filas: FilaRadiografiaIngresos[]): RadiografiaIngresos => ({
   avisos: [],
 });
 const suma = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
-const ANCHOS = [440, 455, 560, 700];
+const ANCHOS = [290, 320, 360, 440, 455, 560, 700];
 
 describe("construirFlujo", () => {
   const f = construirFlujo(rad([fila(1), fila(2)]), nombre);
@@ -111,7 +114,7 @@ describe("geometriaFlujo", () => {
   it("hides nothing that is visible and keeps the label order", () => {
     const g = geometriaFlujo(f, 455);
     assert.deepEqual(g.nodos.map((n) => n.id), f.destinos.map((d) => d.id));
-    assert.deepEqual(g.etiquetas.flatMap((e) => e.ids), f.destinos.map((d) => d.id));
+    assert.deepEqual(g.etiquetas.map((e) => e.id), f.destinos.map((d) => d.id));
   });
   it("labels never overlap: at least 14 px between them, for every width and many tiny destinations", () => {
     const muchos = construirFlujo(rad([fila(1, {
@@ -129,38 +132,25 @@ describe("geometriaFlujo", () => {
       });
     }
   });
-  it("merges colliding small labels into «Otros (n)» and still lists every destination", () => {
+  it("every destination has its own label, never merged, and the drawing grows when they do not fit", () => {
     const muchos = construirFlujo(rad([fila(1, {
       ingreso_base: [50, 1.2, 1.1, 1, 1.3, 40], ingreso_escenario: [50, 1.4, 1.0, 1.2, 1.1, 40],
       no_percibido_base: [1, 1, 0.9, 0.8, 0.7], no_percibido_escenario: [1.1, 0.9, 1, 0.8, 0.6],
     })]), nombre);
-    const g = geometriaFlujo(muchos, 455);
-    const otros = g.etiquetas.filter((e) => e.agrupada);
-    assert.ok(otros.length >= 1);
-    for (const e of otros) {
-      const cortos = e.ids.map((id) => muchos.destinos.find((d) => d.id === id)!.corto).join(" + ");
-      assert.ok(e.nombre === cortos || e.nombre === `Otros (${e.ids.length})`, e.nombre);
-      assert.ok(e.ids.length >= 2);
+    for (const ancho of ANCHOS) {
+      const g = geometriaFlujo(muchos, ancho);
+      assert.deepEqual(g.etiquetas.map((e) => e.nombre), muchos.destinos.map((d) => d.etiqueta));
+      assert.ok(g.alto > DISENO_FLUJO.alto);
+      g.etiquetas.forEach((e, i) => assert.ok(Math.abs(e.yNodo - (g.nodos[i].y + g.nodos[i].alto / 2)) < 1e-9));
     }
-    assert.equal(g.etiquetas.flatMap((e) => e.ids).length, muchos.destinos.length);
-    assert.ok(g.etiquetas.length < muchos.destinos.length);
   });
-  it("grouped labels name their members and are never repeated (real UCN proportions)", () => {
-    const real = construirFlujo(rad([fila(1, {
-      ingreso_base: [1008.4, 79.8, 91.9, 0.2, 159.3, 722.2], ingreso_escenario: [1008.4, 79.8, 91.9, 0.2, 159.3, 722.2],
-      no_percibido_base: [213.3, 64.3, 34.1, 3.7, 1.3], no_percibido_escenario: [213.3, 64.3, 34.1, 3.7, 1.3],
-    })]), nombre);
-    for (const ancho of [440, 455, 560, 700]) {
-      const nombres = geometriaFlujo(real, ancho).etiquetas.map((e) => e.nombre);
-      assert.equal(new Set(nombres).size, nombres.length, `${ancho}: ${nombres.join(" | ")}`);
-    }
-    const agrupadas = geometriaFlujo(real, 455).etiquetas.filter((e) => e.agrupada);
-    for (const e of agrupadas) assert.doesNotMatch(e.nombre, /^Otros \(/, e.nombre);
+  it("the label says the change only as a percentage; the amount of the change is in the table", () => {
+    const g = geometriaFlujo(construirFlujo(rad([fila(1, { ingreso_base: [100, 10, 0, 0, 0, 30], ingreso_escenario: [110, 10, 0, 0, 0, 30] })]), nombre), 455);
+    assert.deepEqual(g.etiquetas.filter((e) => e.delta !== null).map((e) => e.delta), ["+10,0 %"]);
   });
   it("big, separated destinations keep their own label with the scenario amount", () => {
     const g = geometriaFlujo(f, 455);
-    const e = g.etiquetas.find((x) => x.ids[0] === "gratuidad")!;
-    assert.equal(e.agrupada, false);
+    const e = g.etiquetas.find((x) => x.id === "gratuidad")!;
     assert.equal(e.nombre, "GRATUIDAD");
     assert.match(e.monto, /^120 M\$$/);
   });
@@ -214,8 +204,8 @@ describe("composicionArancel", () => {
     const fuera = p.escenario.filter((s) => !s.dentro);
     assert.ok(dentro.length >= 2 && fuera.length >= 1);
     assert.ok(dentro.every((s) => s.ancho >= s.corto.length * 6 + 8));
-    assert.ok(p.resto.startsWith(fuera[0].corto));
-    assert.ok(!dentro.some((s) => p.resto.includes(s.corto)));
+    assert.ok(p.resto.startsWith(fuera[0].nombre), "outside the segment the full name is written");
+    assert.ok(!dentro.some((s) => p.resto.includes(s.texto)));
     assert.ok(p.resto.includes(" · ") || fuera.length === 1);
   });
   it("labels read «Nombre 43 %», with «<1 %» for a share that rounds to 0", () => {
@@ -268,12 +258,14 @@ describe("tablaFlujo y textos", () => {
 
 describe("leyendaFlujo, envolverTexto y colorTexto", () => {
   const f = construirFlujo(rad([fila(1)]), nombre);
-  it("legend: one swatch per destination and the dashed base mark last", () => {
+  it("legend: one swatch per destination, with the same name as the label, and the dashed base line last", () => {
     const filas = leyendaFlujo(f);
     assert.equal(filas.length, 1);
     const items = filas[0].items;
     assert.deepEqual(items.slice(0, -1).map((i) => i.id), f.destinos.map((d) => d.id));
+    assert.deepEqual(items.slice(0, -1).map((i) => i.texto), f.destinos.map((d) => d.etiqueta));
     assert.equal(items.at(-1)?.muestra, "base");
+    assert.equal(items.at(-1)?.texto, "Base (línea punteada)");
   });
   it("wraps words without cutting them", () => {
     assert.deepEqual(envolverTexto("M$ de 2024, facturado (no recaudado)", 14), ["M$ de 2024,", "facturado (no", "recaudado)"]);
@@ -286,5 +278,79 @@ describe("leyendaFlujo, envolverTexto y colorTexto", () => {
     }
     assert.equal(colorTexto("#ffffff"), FONDO);
     assert.equal(colorTexto("#000000"), PALETA.fg);
+  });
+});
+
+describe("flujo en ancho estrecho (290 px)", () => {
+  const real = construirFlujo(rad([fila(1, {
+    ingreso_base: [1008.4, 79.8, 91.9, 0.2, 159.3, 722.2], ingreso_escenario: [1108.4, 79.8, 91.9, 0.2, 159.3, 722.2],
+    no_percibido_base: [213.3, 64.3, 34.1, 3.7, 1.3], no_percibido_escenario: [213.3, 64.3, 34.1, 3.7, 1.3],
+  })]), nombreReal);
+  it("starts at 290 px and has no horizontal scroll from there up", () => {
+    assert.equal(DISENO_FLUJO.anchoMinimo, 290);
+    for (const ancho of [290, 300, 360, 439]) assert.equal(geometriaFlujo(real, ancho).ancho, ancho);
+  });
+  it("keeps every label inside the drawing: no text starts or ends outside", () => {
+    for (const ancho of ANCHOS) {
+      const g = geometriaFlujo(real, ancho);
+      for (const e of g.etiquetas) {
+        const lineas = e.lineas === 1 ? [`${e.nombreLineas[0]} ${e.monto}`] : [...e.nombreLineas, e.monto, ...(e.delta && e.deltaAparte ? [e.delta] : [])];
+        const mayor = Math.max(...lineas.map((l) => l.length));
+        assert.ok(e.x + mayor * CARACTER_FLUJO <= g.ancho, `${ancho}: «${lineas.join(" | ")}» ends at ${e.x + mayor * CARACTER_FLUJO}`);
+        if (e.delta && !e.deltaAparte) assert.ok(e.x + (e.monto.length + 1 + e.delta.length) * CARACTER_FLUJO <= g.ancho, `${ancho}: amount and difference share a line but do not fit`);
+        assert.equal(e.lineas, e.lineas === 1 ? 1 : e.nombreLineas.length + 1 + (e.delta && e.deltaAparte ? 1 : 0));
+        assert.equal(e.alto, e.lineas * DISENO_FLUJO.lineaAlto);
+      }
+    }
+  });
+  it("wraps a long name in lines instead of cutting it", () => {
+    const g = geometriaFlujo(real, 290);
+    const np = g.etiquetas.find((x) => x.id === "noPercibido")!;
+    assert.ok(np.nombreLineas.length >= 2);
+    assert.equal(np.nombreLineas.join(" "), "No percibido por la UCN");
+  });
+  it("labels never overlap at 290 px", () => {
+    const g = geometriaFlujo(real, 290);
+    g.etiquetas.forEach((e, i) => {
+      assert.ok(e.y - e.alto / 2 >= -1e-9 && e.y + e.alto / 2 <= g.alto + 1e-9);
+      if (i > 0) assert.ok(e.y - g.etiquetas[i - 1].y >= (e.alto + g.etiquetas[i - 1].alto) / 2 - 1e-9);
+    });
+  });
+  it("the strip title is wrapped in two lines when it does not fit and stays in one when it does", () => {
+    const estrecho = tituloTira(290);
+    assert.equal(estrecho.length, 2);
+    assert.equal(estrecho.join(" "), "Composición del arancel facturado (%)");
+    assert.ok(estrecho.every((l) => l.length * CARACTER_FLUJO * 1.2 <= 290));
+    assert.deepEqual(tituloTira(700), ["Composición del arancel facturado (%)"]);
+  });
+  it("the strip keeps its labels in a narrow width: nothing goes outside the bar", () => {
+    const t = composicionArancel(real, 290);
+    for (const s of t.escenario) assert.ok(s.x + s.ancho <= t.anchoBarra + 1e-6);
+    assert.ok(t.anchoBarra <= 290);
+  });
+});
+
+describe("rótulo del origen del flujo", () => {
+  const cabe = (lineas: { texto: string }[], anchoIzq: number) => lineas.every((l) => l.texto.length * CARACTER_FLUJO <= anchoIzq - DISENO_FLUJO.sepEtiqueta);
+  const origen = (monto: string, base: string | null) => ({ x: 0, ancho: 10, y: 0, alto: 10, nombre: "Arancel facturado", monto, base });
+  it("wraps the base amount under the word «base» so it does not leave the drawing on its left edge", () => {
+    for (const anchoIzq of [DISENO_FLUJO.anchoIzq, DISENO_FLUJO.anchoIzqEstrecho]) {
+      const l = lineasOrigen(origen("12.345,6 M$", "12.345,6 M$"), anchoIzq);
+      assert.ok(cabe(l, anchoIzq), l.map((x) => x.texto).join(" | "));
+      assert.ok(l.some((x) => x.tipo === "base" && x.texto === "base"));
+    }
+  });
+  it("fits amounts up to 999.999,9 M$ in both layouts, in M$ and in percent", () => {
+    for (const anchoIzq of [DISENO_FLUJO.anchoIzq, DISENO_FLUJO.anchoIzqEstrecho]) for (const monto of ["999.999,9 M$", "999.999,9 %", "0 M$", "12,5 %"]) {
+      const l = lineasOrigen(origen(monto, monto), anchoIzq);
+      assert.ok(cabe(l, anchoIzq), `${anchoIzq}: ${l.map((x) => x.texto).join(" | ")}`);
+    }
+  });
+  it("keeps the name, the scenario amount and the base amount in that order, and no «base» line when it does not differ", () => {
+    const l = lineasOrigen(origen("100 M$", null), DISENO_FLUJO.anchoIzq);
+    assert.deepEqual(l.map((x) => x.tipo), ["nombre", "nombre", "monto"]);
+    const c = lineasOrigen(origen("100 M$", "90 M$"), DISENO_FLUJO.anchoIzq);
+    assert.deepEqual(c.map((x) => x.tipo).filter((t, i, a) => a.indexOf(t) === i), ["nombre", "monto", "base"]);
+    assert.equal(c.at(-1)!.texto.includes("90"), true);
   });
 });

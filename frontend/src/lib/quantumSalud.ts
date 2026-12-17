@@ -32,6 +32,16 @@ export function fraseLider(ref: ReferenciaSalud, anios: readonly number[]): stri
   return `${principal} ${poner(TX.rango, { p5: enMillones(e.resultado_p5[u]), p95: enMillones(e.resultado_p95[u]) })}`;
 }
 
+/**
+ * Aclaración del gráfico: las líneas de la planilla y las proyectadas no se unen porque son cosas distintas (cifras contables hasta el último año de la planilla;
+ * desde el año de corte, una estimación con los montos del año de referencia y la matrícula proyectada). `null` sin planilla o si la proyección empieza dentro de sus años.
+ */
+export function notaEstimacion(historia: readonly Pick<FilaHistoriaSalud, "anio">[], anios: readonly number[], ref: Pick<ReferenciaSalud, "anio">): string | null {
+  const ultimo = Math.max(...historia.map((h) => h.anio));
+  if (historia.length === 0 || anios.length === 0 || anios[0] <= ultimo) return null;
+  return poner(TX.grafico.estimacion, { ultimo: String(ultimo), corte: String(anios[0]), ref: String(ref.anio) });
+}
+
 /** La advertencia que siempre se ve: cuánto cambia el resultado según el año de referencia; con signos distintos, o con un rango que cruza el cero, dice que no es un pronóstico. */
 export function fraseSensibilidad(s: ResultadoSalud, anios: readonly number[]): { texto: string; aviso: string | null } {
   const u = anios.length - 1;
