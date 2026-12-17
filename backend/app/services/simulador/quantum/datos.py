@@ -78,7 +78,7 @@ class CacheVersiones:
 class Paquete:
     """One loaded data version. ``motor`` and ``ingresos_base`` (one entry per program of ``motor.programas``) are the engine inputs;
     ``serie`` / ``oficial`` hold the history served by the API (years >= ``historico_desde``); ``serie_completa`` keeps every stored year and is
-    used only by the backtest baselines; ``historia`` is the aggregate of the yearly history (``None`` without it); ``interrupcion[cod]`` is the share of the stock on interruption."""
+    used only by the backtest baselines; ``historia`` is the aggregate of the yearly history (``None`` without it); ``interrupcion[cod]`` is the percentage (0-100) of the stock on interruption."""
 
     meta: dict
     motor: DatosMotor
@@ -261,7 +261,7 @@ def _paquete(filas: Sequence[Mapping[str, Any]], version: str) -> Paquete:
         ingresos_base=np.array([float(d.get("ingresos_base") or 0) for d in modelables]),
         serie={str(d["cod_programa"]): _anios_desde(d.get("serie") or [], HISTORICO_DESDE) for d in docs},
         oficial={str(d["cod_programa"]): _anios_desde(d.get("oficial") or [], HISTORICO_DESDE) for d in docs},
-        interrupcion={str(d["cod_programa"]): float(d["interrupcion_pct"]) for d in docs if d.get("interrupcion_pct") is not None},
+        interrupcion={str(d["cod_programa"]): 100.0 * float(d["interrupcion_pct"]) for d in docs if d.get("interrupcion_pct") is not None},
         backtest=bt if isinstance(bt, dict) else {"origenes": []}, historico_desde=HISTORICO_DESDE,
         serie_completa={str(d["cod_programa"]): list(d.get("serie") or []) for d in docs},
         historia=historia if isinstance(historia, dict) else None)

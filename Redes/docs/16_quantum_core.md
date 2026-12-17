@@ -787,9 +787,13 @@ matrícula[d] = Σ_g stock[d, g] · en_carrera[d, g]  +  Σ_{o≠d} stock[o, g] 
 
 Desde 202210 el motor le gana a la persistencia (3,6 %) y ahora también a la tendencia lineal (4,0 %). Desde 202010 y 202110 la persistencia le gana (1,7 % y 2,0 %): a esas poblaciones les faltan las cohortes anteriores a 2015.
 
+**Rango probable.** El ensanchado del rango ya no puede bajar con el plazo (`ensanchar`): si la cobertura falla en un plazo, los más largos también se ensanchan, con el mayor error medido hasta ahí. Para seis años solo hay un origen (202010) y su error bajó a 1 %, así que sin esta regla el rango de 2032 en adelante quedaba en ±1 %, más angosto que el de 2027. Ahora es cercano a ±11 % en todo el horizonte, y la nota «el rango se angosta» (sección 29) deja de aparecer en la UCN.
+
+**Interrupción en porcentaje.** El documento guarda la proporción en interrupción como fracción y la página la mostraba como porcentaje («0,0 %»). `datos.py` la convierte al leerla: 4,9 % en la UCN.
+
 **Efecto.** La base UCN a 10 años llega a 12.909,6 (antes 12.918,4). Cambia la composición: el ingreso de Derecho, que estaba cerca de 23 % bajo, queda con su matrícula completa.
 
-**Límites.** (1) Las proporciones se suponen constantes y no responden a las variables: subir la retención no baja la proporción en interrupción. (2) El motor sigue proyectando de más, entre 1,5 % y 2,6 % desde 2022. (3) La matrícula sigue sin ser la cifra SIES, que pasa por la revisión del Ministerio (20 personas de diferencia en 2026). (4) El gráfico de flujos sigue contando estudios abiertos, así que su total no es la matrícula; la página lo explica.
+**Límites.** (1) Las proporciones se suponen constantes y no responden a las variables: subir la retención no baja la proporción en interrupción. (2) El motor sigue proyectando de más, entre 1,5 % y 2,6 % desde 2022. En Derecho proyecta de menos: hasta 6 % desde 2022 y hasta 30 % desde 2020, porque su matrícula subió en 2024; por eso su rango es muy ancho. (3) La matrícula sigue sin ser la cifra SIES, que pasa por la revisión del Ministerio (20 personas de diferencia en 2026). (4) El gráfico de flujos sigue contando estudios abiertos, así que su total no es la matrícula; la página lo explica.
 
 **Cargar los datos** (en `Redes/`, con `DEV_*`): `python -m evaluation.quantum_matricula` mide y escribe `artefactos/quantum_matricula.json` (solo lectura, agregados); `python -m evaluation.quantum_matricula --cargar VERSION` crea una versión nueva a partir de `VERSION`, que no se modifica. Una ejecución completa de `quantum_documento` ya lo incluye. Una versión sin el bloque `matriculados` funciona como antes.
 
