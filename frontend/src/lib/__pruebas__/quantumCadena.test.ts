@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 
 import type { LadoSalud, ReferenciaSalud, ResultadoCampus, ResultadoEjecucion, UnidadCampus } from "../quantum";
 import { barrasCadena, opcionCadena, partirBarra } from "../quantumGraficos";
-import { cadena, fraseCadena, fraseCambio, tablaCadena, tablaFacultades, type Cadena } from "../quantumCadena";
+import { cadena, fraseCadena, fraseCambio, hayCambioFacultades, tablaCadena, tablaFacultades, type Cadena } from "../quantumCadena";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 import { margenEn } from "../campusUnidades";
 
@@ -320,5 +320,23 @@ describe("texts of the tab", () => {
   });
   it("keeps every sentence free of instructions on how to load data", () => {
     assert.doesNotMatch(`${TX.sinSalud} ${TX.sinCadena}`, /cargu|publiqu|--con-costos|script/i);
+  });
+});
+
+describe("the faculty table: does anything change", () => {
+  const sinCambio = (): UnidadCampus[] => [unidad("Antofagasta", "Facultad A", { ib: m(100, 100), ie: m(100, 100), cb: m(60, 60), ce: m(60, 60) })];
+  it("is false when base and scenario are the same in every row", () => {
+    assert.equal(hayCambioFacultades(tablaFacultades(campusDe(sinCambio()), 1, false)!), false);
+  });
+  it("is true when some faculty has a different income, cost or margin", () => {
+    assert.equal(hayCambioFacultades(tablaFacultades(campusDe(UNIDADES()), 1, false)!), true);
+    const soloCosto = [unidad("Antofagasta", "Facultad A", { ib: m(100, 100), ie: m(100, 100), cb: m(60, 60), ce: m(60, 70) })];
+    assert.equal(hayCambioFacultades(tablaFacultades(campusDe(soloCosto), 1, false)!), true);
+  });
+  it("ignores differences below one decimal of M$ and rows without figures", () => {
+    const ruido = [unidad("Antofagasta", "Facultad A", { ib: m(100, 100), ie: [100 * M, 100 * M + 0.03 * M], cb: m(60, 60), ce: m(60, 60) })];
+    assert.equal(hayCambioFacultades(tablaFacultades(campusDe(ruido), 1, false)!), false);
+    const rota = { ...unidad("", "Facultad Rota", { ib: m(1, 1), ie: m(1, 5), cb: m(1, 1), ce: m(1, 1) }), costo_base: null, costo_escenario: null };
+    assert.equal(hayCambioFacultades(tablaFacultades(campusDe([...sinCambio(), rota]), 1, false)!), false);
   });
 });

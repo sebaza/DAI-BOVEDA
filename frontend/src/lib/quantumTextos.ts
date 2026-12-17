@@ -355,6 +355,7 @@ export const QUANTUM_TEXTOS = {
   },
   resultados: {
     graficoTitulo: "Matrícula activa por año",
+    notas: { etiqueta: "Notas de lectura de los gráficos", titulo: "Cómo leer estos gráficos" },
     graficoAria: "Matrícula activa por año: histórico, oficial, base, con más matrícula nueva, escenario y rango probable",
     oficialCorta: "Rombos: cifra oficial (SIES), con otra definición.",
     oficialParcialCorta: "Rombos: suma de las carreras con cifra oficial (SIES), no el total.",
@@ -807,6 +808,7 @@ export const QUANTUM_TEXTOS = {
   // «Por qué cambia» (D150): qué mueve cada variable, con las cifras de la propia corrida. Las frases llevan {marcas} que rellena `quantumPorQue.ts`.
   porQue: {
     titulo: "Por qué cambia",
+    verPasos: "Ver el paso a paso",
     sinVariables: "Mueva una variable y aquí verá por qué cambian las cifras.",
     sinEfecto: "No cambia las cifras del alcance que está viendo.",
     efectoMinimo: "En {anio} la diferencia con la base es menor a un estudiante.",
@@ -935,6 +937,17 @@ export const QUANTUM_TEXTOS = {
       pie: "Montos en M$. La banda es el rango de 5 a 95 % de la matrícula; no cubre error en los montos, los costos ni los aportes del Estado.",
       estimacion: "Hasta {ultimo} son cifras de la planilla; desde {corte} es una estimación con los montos de {ref} y la matrícula proyectada. Por eso las líneas no se unen.",
       planilla: "Planilla", base: "Base", escenario: "Escenario", banda: "Rango según la matrícula", cero: "Equilibrio",
+      lectura: "El resultado es lo que queda de restar los costos a los ingresos: sobre la línea de equilibrio hay superávit y bajo ella, déficit.",
+      // D155: los ingresos y los costos por año, para ver de dónde sale el resultado.
+      ingresosCostos: {
+        titulo: "Ingresos y costos por año (M$)", aria: "Ingresos y costos de la UCN por año en millones de pesos: planilla, escenario y, si difiere, la base, con los montos de {anio}",
+        ingresos: "Ingresos", costos: "Costos", base: "Base (línea punteada)", resultado: "Resultado", baseDe: "base {x} M$",
+        conEscenario: "Con su escenario", enLaBase: "En la base",
+        frase: "{quien}, en {a1} los ingresos serían {x1} M$ y los costos {y1} M$; en {a2}, {x2} M$ y {y2} M$.",
+        fraseUnAnio: "{quien}, en {a1} los ingresos serían {x1} M$ y los costos {y1} M$.",
+        cierre: "La distancia entre las dos líneas es el resultado.",
+        columnas: { anio: "Año", ingresosBase: "Ingresos base", ingresosEscenario: "Ingresos escenario", costosBase: "Costos base", costosEscenario: "Costos escenario", resultado: "Resultado escenario" },
+      },
     },
     tabla: {
       columnas: { anio: "Año", aranceles: "Aranceles", afd: "AFD", fbd: "FBD", postgrado: "Postgrado y otros", ingresos: "Ingresos", costos: "Costos", base: "Resultado base", escenario: "Resultado escenario", rango: "Rango" },
@@ -993,18 +1006,18 @@ export const QUANTUM_TEXTOS = {
       sube: "sube {x} M$", baja: "baja {x} M$", igual: "no cambia",
     },
     facultades: {
-      titulo: "Margen por facultad",
-      sub: "Cifras del escenario en {anio}, de mayor a menor margen. Una facultad que está en las dos sedes se suma.",
+      titulo: "Ingreso, costo y margen por facultad",
+      sub: "Cifras de {anio}, de mayor a menor margen del escenario. Al mover una variable, cada medida muestra la base y el escenario. Una facultad que está en las dos sedes se suma.",
       aria: "Ingreso, costo directo y margen por facultad en {anio}, en millones de pesos",
       nota: "Los costos centrales y los aportes del Estado no están aquí: pertenecen a toda la UCN y no se reparten entre facultades.",
-      columnas: { facultad: "Facultad", ingreso: "Ingreso (M$)", costo: "Costo directo (M$)", costoSin: "Costo sin investigación (M$)", margen: "Margen (M$)", margenSin: "Margen sin investigación (M$)", cambio: "Cambio del margen vs base (M$)", campus: "Campus" },
+      columnas: { facultad: "Facultad", ingreso: "Ingreso (M$)", costo: "Costo directo (M$)", costoSin: "Costo sin investigación (M$)", margen: "Margen (M$)", margenSin: "Margen sin investigación (M$)", cambio: "Cambio del margen (M$)", campus: "Campus", base: "Base", escenario: "Escenario" },
       total: "Total", sinDato: "—", verEnCampus: "Ver en Campus", verEnCampusAria: "Ver {facultad} en Campus",
     },
     // «Qué cambia con el escenario» (D153): solo la diferencia con la base, en M$, para que se vean cambios que en la cascada de montos completos no se notan.
     variacion: {
       titulo: "Qué cambia con el escenario",
       sub: "Solo la diferencia frente a la base, para toda la UCN y en M$.",
-      sinCambio: "Todavía no hay cambios que mostrar. Mueva una variable en «Escenarios» para ver aquí qué cambia frente a la base.",
+      sinCambio: "Todavía no hay cambios que mostrar. Mueva una variable para ver aquí qué cambia frente a la base.",
       anual: {
         titulo: "Cambio por año",
         aria: "Cambio por año frente a la base, en millones de pesos, de cada paso y cambio neto del resultado de la UCN",

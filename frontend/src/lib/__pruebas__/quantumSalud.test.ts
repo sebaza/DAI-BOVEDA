@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { LadoSalud, ReferenciaSalud, ResultadoEjecucion, ResultadoSalud } from "../quantum";
-import { opcionSalud } from "../quantumGraficos";
-import { fraseLider, fraseSensibilidad, haySalud, notaEstimacion, referenciaElegida, tablaSalud, tarjetas } from "../quantumSalud";
+import { opcionIngresosCostos, opcionSalud } from "../quantumGraficos";
+import { fraseIngresosCostos, fraseLider, fraseSensibilidad, haySalud, hayDiferenciaIngresosCostos, notaEstimacion, referenciaElegida, tablaIngresosCostos, tablaSalud, tarjetas } from "../quantumSalud";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 
 const ANIOS = [2026, 2027, 2028];
@@ -153,6 +153,116 @@ describe("note about the sheet and the estimate", () => {
   it("the chart legend leaves room by width, like the other charts", () => {
     const s = salud([ref(2025, [100, 200, 300], [100, 250, 400])]);
     const [angosto, ancho] = [opcionSalud(s.historia, s.referencias[0], ANIOS, 290) as { grid: { top: number } }, opcionSalud(s.historia, s.referencias[0], ANIOS, 1100) as { grid: { top: number } }];
+    assert.ok(angosto.grid.top >= ancho.grid.top);
+  });
+});
+
+// D155: «Ingresos y costos por año» (invented round figures only).
+const conIngresos = (base: number[], esc: number[]): ReferenciaSalud => {
+  const r = ref(2025, [100, 200, 300], [100, 200, 300]);
+  const ing = (v: number[]) => v.map((x) => x * M);
+  return { ...r, base: { ...r.base, ingresos: ing(base) }, escenario: { ...r.escenario, ingresos: ing(esc) } };
+};
+
+describe("income and costs: does it differ", () => {
+  it("is false when base and scenario have the same income and costs", () => {
+    assert.equal(hayDiferenciaIngresosCostos(ref(2025, [100, 200, 300], [100, 200, 300]), ANIOS), false);
+  });
+  it("is true when the costs differ in some year", () => {
+    assert.equal(hayDiferenciaIngresosCostos(ref(2025, [100, 200, 300], [100, 250, 300]), ANIOS), true);
+  });
+  it("is true when the income differs in some year", () => {
+    assert.equal(hayDiferenciaIngresosCostos(conIngresos([13000, 13100, 13200], [13000, 13100, 13500]), ANIOS), true);
+  });
+  it("ignores differences below one decimal of M$", () => {
+    const r = ref(2025, [100, 200, 300], [100, 200, 300]);
+    r.escenario = { ...r.escenario, ingresos: r.escenario.ingresos.map((v) => v + 0.04 * M) };
+    assert.equal(hayDiferenciaIngresosCostos(r, ANIOS), false);
+  });
+});
+
+describe("income and costs: reading sentence", () => {
+  it("compares the first and the last projected year with the scenario figures", () => {
+    assert.equal(
+      fraseIngresosCostos(ref(2025, [100, 200, 300], [100, 250, 400]), ANIOS),
+      "Con su escenario, en 2026 los ingresos serían 13.000 M$ y los costos 12.900 M$; en 2028, 13.200 M$ y 12.800 M$. La distancia entre las dos líneas es el resultado.",
+    );
+  });
+  it("says «En la base» when nothing changes", () => {
+    assert.match(fraseIngresosCostos(ref(2025, [100, 200, 300], [100, 200, 300]), ANIOS), /^En la base, en 2026 los ingresos serían 13\.000 M\$/);
+  });
+  it("gives a single year without repeating it", () => {
+    assert.equal(
+      fraseIngresosCostos(ref(2025, [100, 200, 300], [150, 250, 400]), [2026]),
+      "Con su escenario, en 2026 los ingresos serían 13.000 M$ y los costos 12.850 M$. La distancia entre las dos líneas es el resultado.",
+    );
+  });
+});
+
+describe("income and costs: table", () => {
+  const s = salud([ref(2025, [100, 200, 300], [100, 250, 400])]);
+  const t = tablaIngresosCostos(s, s.referencias[0], ANIOS);
+  it("has the six columns the spec asks for", () => {
+    assert.deepEqual(t.columnas, ["Año", "Ingresos base", "Ingresos escenario", "Costos base", "Costos escenario", "Resultado escenario"]);
+    assert.ok(t.filas.every((f) => f.length === t.columnas.length));
+  });
+  it("puts the planilla years in the scenario columns with a dash in the base ones", () => {
+    assert.deepEqual(t.filas[0], ["2024 (planilla)", "—", "11.400", "—", "11.000", "400"]);
+  });
+  it("lists every projected year with base and scenario", () => {
+    assert.equal(t.filas.length, 2 + 3);
+    assert.deepEqual(t.filas[4], ["2028", "13.200", "13.200", "12.900", "12.800", "400"]);
+  });
+});
+
+describe("income and costs: chart", () => {
+  type Serie = { name: string; data: (number | null)[]; smooth?: boolean; lineStyle?: { type?: string; color?: string; width?: number } };
+  type Opc = { xAxis: { data: string[] }; yAxis: { scale?: boolean }; legend: { data: { name: string }[] }; series: Serie[]; tooltip: { formatter: (p: { dataIndex: number }[]) => string }; grid: { top: number } };
+  const s = salud([ref(2025, [100, 200, 300], [100, 250, 400])]);
+  const o = opcionIngresosCostos(s.historia, s.referencias[0], ANIOS) as unknown as Opc;
+  const T = TX.grafico.ingresosCostos;
+  it("uses the planilla years and then the projected ones on the x axis, with one y axis that does not start at zero", () => {
+    assert.deepEqual(o.xAxis.data, ["2024", "2025", "2026", "2027", "2028"]);
+    assert.equal(o.yAxis.scale, true);
+  });
+  it("draws the planilla and the scenario as separate solid series of the same colour, never joined", () => {
+    const ingresos = o.series.filter((x) => x.name === T.ingresos && x.lineStyle?.type === "solid");
+    assert.equal(ingresos.length, 2);
+    assert.deepEqual(ingresos[0].data, [11400, 11400, null, null, null]);
+    assert.deepEqual(ingresos[1].data, [null, null, 13000, 13100, 13200]);
+    assert.equal(ingresos[0].lineStyle?.color, ingresos[1].lineStyle?.color);
+  });
+  it("uses a different colour for the costs", () => {
+    const [i, c] = [T.ingresos, T.costos].map((n) => o.series.find((x) => x.name === n)!.lineStyle?.color);
+    assert.notEqual(i, c);
+  });
+  it("draws the base dashed and thinner when it differs, and names it in the legend", () => {
+    const base = o.series.filter((x) => x.name === T.base);
+    assert.equal(base.length, 2);
+    assert.ok(base.every((b) => b.lineStyle?.type === "dashed" && (b.lineStyle?.width ?? 9) < 2.5));
+    assert.deepEqual(o.legend.data.map((l) => l.name), [T.ingresos, T.costos, T.base]);
+  });
+  it("never smooths a line", () => {
+    assert.ok(o.series.every((x) => x.smooth === false));
+  });
+  it("leaves the base out when it does not differ from the scenario", () => {
+    const igual = salud([ref(2025, [100, 200, 300], [100, 200, 300])]);
+    const p = opcionIngresosCostos(igual.historia, igual.referencias[0], ANIOS) as unknown as Opc;
+    assert.equal(p.series.some((x) => x.name === T.base), false);
+    assert.deepEqual(p.legend.data.map((l) => l.name), [T.ingresos, T.costos]);
+  });
+  it("the tooltip gives income, costs and result, with the base values when they differ", () => {
+    const t = o.tooltip.formatter([{ dataIndex: 4 }]);
+    assert.match(t, /2028/);
+    assert.match(t, /13\.200 M\$/);
+    assert.match(t, /12\.800 M\$/);
+    assert.match(t, /400 M\$/);
+    assert.match(t, /12\.900 M\$/);
+    const sinBase = (opcionIngresosCostos(historia, ref(2025, [100, 200, 300], [100, 200, 300]), ANIOS) as unknown as Opc).tooltip.formatter([{ dataIndex: 4 }]);
+    assert.doesNotMatch(sinBase, /base/i);
+  });
+  it("the legend leaves room by width", () => {
+    const [angosto, ancho] = [opcionIngresosCostos(s.historia, s.referencias[0], ANIOS, 290) as unknown as Opc, opcionIngresosCostos(s.historia, s.referencias[0], ANIOS, 1100) as unknown as Opc];
     assert.ok(angosto.grid.top >= ancho.grid.top);
   });
 });

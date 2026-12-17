@@ -16,40 +16,58 @@ import { CARD, MarcoGrafico, Metrica, Segmentado, Titulo, type DatosGrafico } fr
 
 const TX = QUANTUM_TEXTOS.resultados;
 const TF = QUANTUM_TEXTOS.flujos;
-/** Alto común de los gráficos de la segunda fila del tablero (matrícula e ingreso por año): misma altura lado a lado. */
-export const ALTO_GRAFICO = 300;
-/** Alto del área de dibujo del gráfico de matrícula (la leyenda y el eje van aparte): crece el gráfico, no se achica el área, cuando la leyenda ocupa más filas. */
-export const ALTO_PLOT_MATRICULA = 230;
+/** Alto del área de dibujo de los dos gráficos del tablero (matrícula e ingreso por pagador), el mismo para que queden iguales lado a lado (la leyenda y el eje van aparte): crece el gráfico, no se achica el área, cuando la leyenda ocupa más filas. */
+export const ALTO_PLOT_TABLERO = 230;
 /** Rampa de opacidad al recalcular (sin salto); se detiene con movimiento reducido. */
 export const opacidadCarga = (cargando: boolean): string => `${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`;
 
-/** Matrícula activa por año: histórico, base (ingresos constantes), referencia con crecimiento de ingresos, escenario y rango de 5 a 95 %. */
+/** Matrícula activa por año: histórico, base (ingresos constantes), referencia con crecimiento de ingresos, escenario y rango de 5 a 95 %. Las notas de lectura van aparte (`QuantumNotasGraficos`). */
 export function QuantumMatricula({ base, r, cargando, alcance }: { base: BaseQuantum; r: ResultadoEjecucion; cargando: boolean; alcance?: Alcance }) {
   const construir = useCallback((ancho: number) => opcionMatricula(base.historico, r.base, r.escenario, r.anios, base.oficial, r.referencia_crecimiento ?? null, ancho), [base.historico, base.oficial, r]);
   const lectura = useMemo(() => fraseMatricula(r), [r]);
-  const bandaAngosta = useMemo(() => notaBandaAngosta(r.escenario.matricula_activa, r.anios), [r]);
   const tabla: DatosGrafico = useMemo(() => ({
     columnas: columnasTablaMatricula(r),
     filas: filasTablaMatricula(base.historico, r, base.oficial),
   }), [base.historico, base.oficial, r]);
-  const interrupcion = textoInterrupcion(base.interrupcion_pct);
-  const referencia = textoReferenciaCrecimiento(r);
   const parcial = oficialIncompleto(base.oficial, alcance, base.catalogo.length);
   return (
-    <section className={`${CARD} h-full min-w-0 space-y-3 ${opacidadCarga(cargando)}`} aria-label={TX.graficoTitulo} aria-busy={cargando}>
-      {/* The chart legend already draws each line type; only the official figure needs a word. */}
-      <Titulo sub={base.oficial.length > 0 ? <QuantumNotaCorta texto={parcial ? TX.oficialParcialCorta : TX.oficialCorta} detalle={parcial ? TX.oficialParcialNota : TX.oficialNota} /> : undefined}>{TX.graficoTitulo}</Titulo>
-      <div className="space-y-1">
-        <p className="text-sm leading-6 text-[var(--portal-fg)]">{lectura.principal}</p>
-        {lectura.rango ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{lectura.rango}</p> : null}
+    <section className={`${CARD} flex h-full min-w-0 flex-col ${opacidadCarga(cargando)}`} aria-label={TX.graficoTitulo} aria-busy={cargando}>
+      <div className="space-y-3">
+        {/* The chart legend already draws each line type; only the official figure needs a word. */}
+        <Titulo sub={base.oficial.length > 0 ? <QuantumNotaCorta texto={parcial ? TX.oficialParcialCorta : TX.oficialCorta} detalle={parcial ? TX.oficialParcialNota : TX.oficialNota} /> : undefined}>{TX.graficoTitulo}</Titulo>
+        <div className="space-y-1">
+          <p className="text-sm leading-6 text-[var(--portal-fg)]">{lectura.principal}</p>
+          {lectura.rango ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{lectura.rango}</p> : null}
+        </div>
       </div>
-      <MarcoGrafico descripcion={TX.graficoAria} datos={tabla}>
-        <QuantumGraficoAncho construir={construir} plot={ALTO_PLOT_MATRICULA} ariaLabel={TX.graficoAria} />
-      </MarcoGrafico>
+      {/* `mt-auto`: with the income card beside it, both x axes end at the bottom of the card, however tall each text above is. */}
+      <div className="mt-auto pt-3">
+        <MarcoGrafico descripcion={TX.graficoAria} datos={tabla}>
+          <QuantumGraficoAncho construir={construir} plot={ALTO_PLOT_TABLERO} ariaLabel={TX.graficoAria} />
+        </MarcoGrafico>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * Notas de lectura de los dos gráficos del tablero (matrícula e ingreso por pagador), a todo el ancho bajo ambos: qué es la base, siempre a la vista, y en «Cómo leer estos
+ * gráficos» la referencia con más matrícula nueva, el angostamiento del rango y la interrupción de estudios, las que existan.
+ */
+export function QuantumNotasGraficos({ r, base }: { r: ResultadoEjecucion; base: BaseQuantum }) {
+  const bandaAngosta = useMemo(() => notaBandaAngosta(r.escenario.matricula_activa, r.anios), [r]);
+  const notas = [textoReferenciaCrecimiento(r), bandaAngosta, textoInterrupcion(base.interrupcion_pct)].filter((t): t is string => !!t);
+  return (
+    <section aria-label={TX.notas.etiqueta} className="min-w-0 space-y-2">
       <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoBaseSignifica(r.anios)}</p>
-      {referencia ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{referencia}</p> : null}
-      {bandaAngosta ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{bandaAngosta}</p> : null}
-      {interrupcion ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{interrupcion}</p> : null}
+      {notas.length > 0 ? (
+        <details className="rounded-md border border-[var(--boveda-linea)] px-3">
+          <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">{TX.notas.titulo}</summary>
+          <div className="space-y-2 pb-3">
+            {notas.map((t) => <p key={t} className="text-sm leading-6 text-[var(--portal-muted)]">{t}</p>)}
+          </div>
+        </details>
+      ) : null}
     </section>
   );
 }

@@ -37,8 +37,8 @@ export interface PropsTexto {
 export function QuantumTexto(p: PropsTexto) {
   const id = useId();
   const [disponible, setDisponible] = useState(false);
-  // Abierto al entrar, en «Escenarios» y en «Campus», para que se vea dónde escribir; se pliega al aceptar y deja a la vista el resultado.
-  const [abierto, setAbierto] = useState(true);
+  // Cerrado al entrar (D155): el cuadro de texto es una ayuda opcional y no debe empujar las cifras; se abre con el botón y se pliega de nuevo al aceptar.
+  const [abierto, setAbierto] = useState(false);
   const [texto, setTexto] = useState("");
   const [textos, setTextos] = useState<string[]>([]);
   const [propuesta, setPropuesta] = useState<PropuestaLocal | null>(null);
