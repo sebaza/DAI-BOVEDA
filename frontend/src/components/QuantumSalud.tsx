@@ -4,17 +4,20 @@
 // Ingresos y Costos» de un año de referencia, base frente a escenario. Presentacional: toda la redacción y las cifras salen de `quantumSalud.ts` y solo del
 // resultado `r`. Se oculta sin `r.salud`. Mientras se recalcula se atenúa, sin quitar el contenido. Vive en «Finanzas» (D152): el año de referencia lo elige esa pestaña
 // (un solo selector, con la frase de sensibilidad) y llega aquí como `referencia`.
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 
 import type { ResultadoEjecucion } from "../lib/quantum";
 import { opcionSalud } from "../lib/quantumGraficos";
-import { fraseLider, haySalud, referenciaElegida, tablaSalud, tarjetas } from "../lib/quantumSalud";
+import { notaBandaAngosta } from "../lib/quantumLectura";
+import { fraseLider, haySalud, notaEstimacion, referenciaElegida, tablaSalud, tarjetas } from "../lib/quantumSalud";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { EChartsChart } from "./EChartsChart";
 import { CARD, MarcoGrafico, Metrica, type DatosGrafico } from "./NeuralUI";
-import { ALTO_GRAFICO, opacidadCarga } from "./QuantumResultados";
+import { QuantumGraficoAncho } from "./QuantumGraficoAncho";
+import { opacidadCarga } from "./QuantumResultados";
 
 const TX = QUANTUM_TEXTOS.salud;
+/** Alto del área de dibujo del gráfico del resultado (la leyenda y el eje van aparte). */
+const ALTO_PLOT_SALUD = 210;
 const SUMMARY = "min-h-11 cursor-pointer py-2 text-sm font-semibold text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]";
 
 /** `referencia`: el año de referencia elegido en «Finanzas» (`null`: el más reciente). */
@@ -25,8 +28,10 @@ export function QuantumSalud({ r, cargando, referencia }: { r: ResultadoEjecucio
     if (!salud || !ref) return null;
     const datos = tablaSalud(salud, ref, r.anios);
     const tabla: DatosGrafico = { columnas: datos.columnas, filas: datos.filas };
-    return { lider: fraseLider(ref, r.anios), tarjetas: tarjetas(ref, r.anios), opcion: opcionSalud(salud.historia, ref, r.anios), tabla };
-  }, [salud, ref, r.anios]);
+    // La banda del resultado sale de la matrícula, así que se angosta por la misma razón y en el mismo año que la de la matrícula.
+    return { lider: fraseLider(ref, r.anios), tarjetas: tarjetas(ref, r.anios), tabla, estimacion: notaEstimacion(salud.historia, r.anios, ref), angosta: notaBandaAngosta(r.escenario.matricula_activa, r.anios) };
+  }, [salud, ref, r.anios, r.escenario.matricula_activa]);
+  const construir = useCallback((ancho: number) => (salud && ref ? opcionSalud(salud.historia, ref, r.anios, ancho) : {}), [salud, ref, r.anios]);
   if (!salud || !ref || !vista) return null;
   const aria = TX.grafico.aria.replace("{anio}", String(ref.anio));
   return (
@@ -43,9 +48,11 @@ export function QuantumSalud({ r, cargando, referencia }: { r: ResultadoEjecucio
         <div className="space-y-2">
           <h4 className="text-sm font-semibold text-[var(--portal-fg)]">{TX.grafico.titulo}</h4>
           <MarcoGrafico descripcion={aria} datos={vista.tabla}>
-            <EChartsChart option={vista.opcion} height={ALTO_GRAFICO} ariaLabel={aria} />
+            <QuantumGraficoAncho construir={construir} plot={ALTO_PLOT_SALUD} ariaLabel={aria} />
           </MarcoGrafico>
-          <p className="text-sm text-[var(--portal-muted)]">{TX.grafico.pie.replace("{anio}", String(ref.anio))} {TX.tabla.nota}</p>
+          {vista.estimacion ? <p className="text-sm text-[var(--portal-muted)]">{vista.estimacion}</p> : null}
+          <p className="text-sm text-[var(--portal-muted)]">{TX.grafico.pie} {TX.tabla.nota}</p>
+          {vista.angosta ? <p className="text-sm text-[var(--portal-muted)]">{vista.angosta}</p> : null}
         </div>
         <details className="rounded-md border border-[var(--boveda-linea)] px-3">
           <summary className={SUMMARY}>{TX.leerlo.titulo}</summary>

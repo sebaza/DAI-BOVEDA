@@ -4,23 +4,34 @@
 // variables de «Escenarios». Arriba, el año de referencia de la planilla (el único selector, con su frase de sensibilidad) y el año; luego la cascada del ingreso al
 // resultado, la tabla por facultad y la «Salud financiera de la UCN». Presentacional: las cifras y la redacción salen de `quantumCadena.ts` y `quantumSalud.ts`, y solo
 // del resultado `r`. Sin `salud` o sin costos muestra un aviso neutro. Mientras se recalcula se atenúa, sin quitar el contenido.
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 
 import type { ResultadoEjecucion } from "../lib/quantum";
-import { cadena, diferenciaMillones, fraseCadena, fraseCambio, tablaCadena, tablaFacultades, type Lado } from "../lib/quantumCadena";
-import { altoCadena, hayDosBarras, opcionCadena } from "../lib/quantumGraficos";
+import { cadena, diferenciaMillones, fraseCadena, fraseCambio, igualEnMillones, tablaCadena, tablaFacultades, type Lado } from "../lib/quantumCadena";
+import { altoAportes, altoCadena, hayDosBarras, opcionAportes, opcionCadena, opcionVariacion } from "../lib/quantumGraficos";
 import { enMillones, fraseSensibilidad, haySalud, referenciaElegida } from "../lib/quantumSalud";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
+import { aportesResultado, fraseAportes, fraseVariacion, notaSinEfecto, tablaAportesResultado, tablaVariacion, variacionAnual, type Variacion } from "../lib/quantumVariacion";
 import { EChartsChart } from "./EChartsChart";
 import { Aviso, BOTON, CARD, ETIQUETA_CAMPO, FILA, MarcoGrafico, Segmentado, TablaScroll, TD, TH, type DatosGrafico } from "./NeuralUI";
+import { QuantumGraficoAncho } from "./QuantumGraficoAncho";
 import { QuantumLineaTiempo } from "./QuantumLineaTiempo";
 import { opacidadCarga } from "./QuantumResultados";
 import { QuantumSalud } from "./QuantumSalud";
 
 const TX = QUANTUM_TEXTOS.finanzas;
 const TXS = QUANTUM_TEXTOS.salud;
+const TXV = TX.variacion;
 const SUMMARY = "min-h-11 cursor-pointer py-2 text-sm font-semibold text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]";
 const NUM = "whitespace-nowrap text-right tabular-nums";
+/** Alto del área de dibujo del gráfico de cambio por año (la leyenda, que se envuelve según el ancho, y el eje van aparte). */
+const ALTO_PLOT_VARIACION = 200;
+
+/** El gráfico de «Cambio por año»: mide su ancho para dejar a la leyenda las filas que necesita. */
+function GraficoVariacion({ v, anio, aria }: { v: Variacion; anio: number; aria: string }) {
+  const construir = useCallback((ancho: number) => opcionVariacion(v, anio, ancho), [v, anio]);
+  return <QuantumGraficoAncho construir={construir} plot={ALTO_PLOT_VARIACION} ariaLabel={aria} />;
+}
 
 export function QuantumFinanzas({ r, cargando, anios, anio, onAnio, aparte, referencia, onReferencia, alcanceParcial, onVerEnCampus }: {
   r: ResultadoEjecucion; cargando: boolean; anios: readonly number[]; anio: number; onAnio: (a: number) => void;
@@ -44,8 +55,24 @@ export function QuantumFinanzas({ r, cargando, anios, anio, onAnio, aparte, refe
     const tabla: DatosGrafico = { columnas: datos.columnas, filas: datos.filas };
     return { lider: fraseCadena(cad, anio), cambio: fraseCambio(cad), opcion: opcionCadena(cad), tabla, alto: altoCadena(cad.pasos.length, hayDosBarras(cad)) };
   }, [cad, anio]);
+  // D153: la diferencia con la base, por año y por variable; `null` si a algún año le falta algo (entonces no se muestra la tarjeta).
+  const cambios = useMemo(() => {
+    const v = ref ? variacionAnual(r, ref, anios, aparte) : null;
+    if (!ref || !v) return null;
+    if (!v.hayCambio) return { hay: false as const };
+    const a = aportesResultado(r, ref, i);
+    const tablaA = a ? tablaAportesResultado(a) : null;
+    return {
+      hay: true as const,
+      anual: { frase: fraseVariacion(v), variacion: v, tabla: { ...tablaVariacion(v) } as DatosGrafico },
+      aportes: a && a.hayEfecto && tablaA
+        ? { grafico: true as const, frase: fraseAportes(a, anio), nota: notaSinEfecto(a, anio), opcion: opcionAportes(a), combina: a.combinacion !== null, tabla: tablaA as DatosGrafico, alto: altoAportes(tablaA.filas.length) }
+        : { grafico: false as const, frase: a ? fraseAportes(a, anio) : TXV.aportes.sinDatos, nota: null },
+    };
+  }, [r, ref, anios, aparte, i, anio]);
   const sensibilidad = useMemo(() => (salud ? fraseSensibilidad(salud, r.anios) : null), [salud, r.anios]);
   const aria = TX.cadena.aria.replace("{anio}", String(anio));
+  const ariaAportes = TXV.aportes.aria.replace("{anio}", String(anio));
   return (
     <section aria-label={QUANTUM_TEXTOS.pagina.pestanas.finanzas} aria-busy={cargando} className="min-w-0 space-y-4">
       {alcanceParcial ? <p className="text-sm text-[var(--portal-muted)]">{TX.alcance}</p> : null}
@@ -63,6 +90,39 @@ export function QuantumFinanzas({ r, cargando, anios, anio, onAnio, aparte, refe
           </section>
           {!cad || !vista ? <Aviso>{TX.sinCadena}</Aviso> : (
             <>
+              {cambios ? (
+                <section aria-labelledby="quantum-cambia-t" className={`${CARD} space-y-3`}>
+                  <div>
+                    <h3 id="quantum-cambia-t" className="text-base font-semibold text-[var(--portal-fg)]">{TXV.titulo}</h3>
+                    <p className="text-sm text-[var(--portal-muted)]">{TXV.sub}</p>
+                  </div>
+                  {!cambios.hay ? <p className={`text-sm leading-6 text-[var(--portal-fg)] ${opacidadCarga(cargando)}`}>{TXV.sinCambio}</p> : (
+                    <div className={`space-y-5 ${opacidadCarga(cargando)}`}>
+                      <div className="space-y-3">
+                        <h4 className="text-sm font-semibold text-[var(--portal-fg)]">{TXV.anual.titulo}</h4>
+                        {cambios.anual.frase ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{cambios.anual.frase}</p> : null}
+                        <MarcoGrafico descripcion={TXV.anual.aria} datos={cambios.anual.tabla}>
+                          <GraficoVariacion v={cambios.anual.variacion} anio={anio} aria={TXV.anual.aria} />
+                        </MarcoGrafico>
+                        <p className="text-sm text-[var(--portal-muted)]">{TXV.anual.pie}</p>
+                      </div>
+                      <div className="space-y-3">
+                        <h4 className="text-sm font-semibold text-[var(--portal-fg)]">{TXV.aportes.titulo}</h4>
+                        <p className="text-sm leading-6 text-[var(--portal-fg)]">{cambios.aportes.frase}</p>
+                        {cambios.aportes.grafico ? (
+                          <>
+                            <MarcoGrafico descripcion={ariaAportes} datos={cambios.aportes.tabla}>
+                              <EChartsChart option={cambios.aportes.opcion} height={cambios.aportes.alto} ariaLabel={ariaAportes} />
+                            </MarcoGrafico>
+                            <p className="text-sm text-[var(--portal-muted)]">{TXV.aportes.pie.replace("{anio}", String(anio)).replace("{ref}", String(ref.anio))}{cambios.aportes.combina ? TXV.aportes.pieCombinar : null}</p>
+                          </>
+                        ) : null}
+                        {cambios.aportes.nota ? <p className="text-sm text-[var(--portal-muted)]">{cambios.aportes.nota}</p> : null}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              ) : null}
               <section aria-labelledby="quantum-cadena-t" className={`${CARD} space-y-3`}>
                 <div>
                   <h3 id="quantum-cadena-t" className="text-base font-semibold text-[var(--portal-fg)]">{TX.cadena.titulo}</h3>
@@ -70,7 +130,7 @@ export function QuantumFinanzas({ r, cargando, anios, anio, onAnio, aparte, refe
                 </div>
                 <div className={`space-y-3 ${opacidadCarga(cargando)}`}>
                   <p className="text-sm leading-6 text-[var(--portal-fg)]">{vista.lider}</p>
-                  {vista.cambio ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{vista.cambio}</p> : null}
+                  {vista.cambio && (!cambios?.hay || !igualEnMillones(cad.margen.base, cad.margen.escenario)) ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{vista.cambio}</p> : null}
                   <MarcoGrafico descripcion={aria} datos={vista.tabla}>
                     <EChartsChart option={vista.opcion} height={vista.alto} ariaLabel={aria} />
                   </MarcoGrafico>

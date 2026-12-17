@@ -53,20 +53,24 @@ export function textoDiferenciaMillones(basePesos: number, escenarioPesos: numbe
 
 // ---- Filas de la tabla «Por facultad y carrera» ----
 export type MedidaUnidades = "ingreso" | "costo" | "margen";
+/** La tabla muestra un nivel a la vez: nunca facultades y carreras en la misma lista (sumarlas contaría dos veces lo mismo). */
+export type NivelUnidades = "facultades" | "carreras";
 /** Una fila de la tabla en su medida: `base` y `escenario` ya son de esa medida; `investigacion` es la del escenario (`null` si no se informa). */
 export type FilaMedida = FilaIngresoUnidad & { investigacion?: number | null };
 
 /**
- * Las filas de la tabla en la medida elegida. «Ingreso» devuelve las filas del servidor sin tocarlas. «Costo» y «Margen» salen de `margen.unidades` (mismo orden
- * y mismos códigos): solo facultades, salvo `carreras`. Con la investigación aparte el costo la resta y el margen la suma; una fila sin investigación queda igual.
+ * Las filas de la tabla en la medida y el nivel elegidos (solo facultades o solo carreras, para las tres medidas). «Ingreso» devuelve las filas del servidor sin tocarlas.
+ * «Costo» y «Margen» salen de `margen.unidades` (mismo orden y mismos códigos). Con la investigación aparte el costo la resta y el margen la suma; una fila sin
+ * investigación queda igual.
  */
-export function filasMedida(fin: ResultadoFinanzas, medida: MedidaUnidades, opciones: { aparte: boolean; carreras: boolean }): FilaMedida[] {
-  if (medida === "ingreso") return fin.unidades;
+export function filasMedida(fin: ResultadoFinanzas, medida: MedidaUnidades, opciones: { aparte: boolean; nivel: NivelUnidades }): FilaMedida[] {
+  const tipo = opciones.nivel === "carreras" ? "carrera" : "facultad";
+  if (medida === "ingreso") return fin.unidades.filter((u) => u.tipo === tipo);
   const m = fin.margen;
   if (!m) return [];
   const aparte = opciones.aparte && investigacionConocida(m);
   return m.unidades
-    .filter((u) => u.tipo === "facultad" || opciones.carreras)
+    .filter((u) => u.tipo === tipo)
     .map((u) => {
       const invB = aparte ? (u.investigacion_base ?? 0) : 0;
       const invE = aparte ? (u.investigacion_escenario ?? 0) : 0;

@@ -1,6 +1,7 @@
 // Lógica pura del flujo del ingreso por arancel de DAI Quantum: el arancel facturado de la cohorte (suma de sus semestres; en «porcentaje», como parte del arancel facturado de la base) hacia sus destinos
 // (quién lo paga y lo que la UCN no percibe), con su geometría (nodos, cintas, etiquetas sin choques) y la tira «Composición del arancel facturado (%)». Sin React ni DOM.
 import type { RadiografiaIngresos } from "./quantum";
+import { formatoPorcentajeFirmado } from "./quantum";
 import { FONDO, PALETA } from "./paleta";
 import { COLOR_PAGADOR } from "./quantumGraficos";
 import { cifraMonto, cifraTabla, diferenciaMonto, type ItemLeyenda, type ModoCohorte, type TablaTexto } from "./quantumRadiografia";
@@ -68,11 +69,11 @@ export function construirFlujo(r: RadiografiaIngresos, nombre: (pagador: string)
       etiquetaDelta: cambia ? diferenciaMonto(base, escenario, modo) : null, ...(miembros ? { miembros } : {}),
     };
   };
-  const pagadores = r.pagadores_ingreso.map((id, i) => dest(id, id === "saldo" ? F.saldo : nombre(id), COLOR_PAGADOR[id] ?? PALETA.neutro, ingB[i], ingE[i]));
+  const pagadores = r.pagadores_ingreso.map((id, i) => dest(id, nombre(id), COLOR_PAGADOR[id] ?? PALETA.neutro, ingB[i], ingE[i]));
   const posicion = (id: string): number => { const k = ORDEN_PAGADORES.indexOf(id); return k < 0 ? ORDEN_PAGADORES.length : k; };
   const ordenados = [...pagadores].sort((a, b) => posicion(a.id) - posicion(b.id));
   const miembros = r.pagadores_no_percibido.map((id, i): MiembroFlujo => ({ id, etiqueta: nombre(id), base: npB[i], escenario: npE[i] }));
-  const noPercibido = dest("noPercibido", F.noPercibido, COLOR_CASCADA.resta, suma(npB), suma(npE), miembros);
+  const noPercibido = dest("noPercibido", QUANTUM_TEXTOS.ingresos.noPercibidoTotal, COLOR_CASCADA.resta, suma(npB), suma(npE), miembros);
   const destinos = [...ordenados, noPercibido].filter((d) => d.base > 0 || d.escenario > 0);
   const facturadoBase = suma(destinos.map((d) => d.base));
   const facturadoEscenario = suma(destinos.map((d) => d.escenario));
@@ -80,9 +81,22 @@ export function construirFlujo(r: RadiografiaIngresos, nombre: (pagador: string)
 }
 
 // ---- Geometría ----
+/**
+ * Dos disposiciones: «amplia» (desde `anchoAmplio` px; la de escritorio) y «estrecha» (desde `anchoMinimo` px: lados más angostos y nombres en varias líneas).
+ * Por debajo de `anchoMinimo` el dibujo se desplaza.
+ */
 export const DISENO_FLUJO = {
-  alto: 220, margenSup: 4, huecoNodos: 6, anchoNodo: 10, anchoIzq: 108, anchoEtiquetas: 210, sepEtiqueta: 8, altoMinimo: 2, anchoMinimo: 440, lineaAlto: 16, separacionMinima: 14, maxCaracteresLinea: 34,
+  alto: 220, margenSup: 4, huecoNodos: 6, anchoNodo: 10, anchoIzq: 108, anchoEtiquetas: 210, anchoIzqEstrecho: 88, anchoEtiquetasEstrecho: 154, anchoAmplio: 440,
+  sepEtiqueta: 8, altoMinimo: 2, anchoMinimo: 290, lineaAlto: 16, separacionEtiquetas: 6, muestra: 14,
 } as const;
+/** Ancho aproximado de un carácter de 13 px (cifras y letras), para saber cuántos caben en una línea sin medir el texto. */
+export const CARACTER_FLUJO = 7;
+
+/** Medidas de los lados del dibujo para un ancho: en la disposición estrecha el rótulo del origen y las etiquetas son más angostos. */
+export function ladosFlujo(ancho: number): { anchoIzq: number; anchoEtiquetas: number; estrecho: boolean } {
+  const D = DISENO_FLUJO;
+  return ancho >= D.anchoAmplio ? { anchoIzq: D.anchoIzq, anchoEtiquetas: D.anchoEtiquetas, estrecho: false } : { anchoIzq: D.anchoIzqEstrecho, anchoEtiquetas: D.anchoEtiquetasEstrecho, estrecho: true };
+}
 
 export interface NodoFlujo {
   id: string; color: string; x: number; ancho: number; y: number; alto: number;
@@ -93,14 +107,35 @@ export interface NodoFlujo {
 }
 export interface CintaFlujo { id: string; color: string; d: string; y: number; alto: number }
 export interface EtiquetaFlujo {
-  ids: string[]; agrupada: boolean; nombre: string; monto: string; delta: string | null; signo: -1 | 0 | 1;
-  /** Una línea («Nombre  monto») o dos (nombre; monto y diferencia). */
-  lineas: 1 | 2;
-  /** Centro vertical y alto del bloque; `y0`–`y1` es el tramo de nodos que nombra. */
-  x: number; y: number; alto: number; y0: number; y1: number;
+  id: string; nombre: string; monto: string; delta: string | null; signo: -1 | 0 | 1;
+  /** El nombre en las líneas que necesita (nunca cortado). */
+  nombreLineas: string[];
+  /** La variación va en su propia línea (no cabe junto al monto). */
+  deltaAparte: boolean;
+  /** Una línea («Nombre  monto») o varias: las del nombre, la del monto y, si va aparte, la de la variación. */
+  lineas: number;
+  /** `x` del texto y `xMuestra` de su muestra de color; centro vertical y alto del bloque; `yNodo` es el centro del nodo que nombra. */
+  x: number; xMuestra: number; y: number; alto: number; yNodo: number;
 }
 export interface OrigenFlujo { x: number; ancho: number; y: number; alto: number; nombre: string; monto: string; base: string | null }
-export interface GeometriaFlujo { ancho: number; alto: number; origen: OrigenFlujo; nodos: NodoFlujo[]; cintas: CintaFlujo[]; etiquetas: EtiquetaFlujo[] }
+export interface GeometriaFlujo { ancho: number; alto: number; /** Disposición estrecha (menos de `anchoAmplio`). */ estrecho: boolean; anchoIzq: number; anchoEtiquetas: number; origen: OrigenFlujo; nodos: NodoFlujo[]; cintas: CintaFlujo[]; etiquetas: EtiquetaFlujo[] }
+
+export interface LineaOrigen { texto: string; tipo: "nombre" | "monto" | "base" }
+/** Parte «999.999,9 M$» en número y unidad cuando no cabe en `max` caracteres. */
+const partirMonto = (m: string, max: number): string[] => {
+  const i = m.lastIndexOf(" ");
+  return m.length <= max || i < 0 ? [m] : [m.slice(0, i), m.slice(i + 1)];
+};
+/**
+ * Las líneas del rótulo del origen (a la izquierda del nodo, alineadas a la derecha): el nombre, el monto del escenario y, si difiere, la base bajo la palabra «base».
+ * Ninguna línea es más ancha que `anchoIzq` menos la separación: el texto nunca empieza fuera del dibujo.
+ */
+export function lineasOrigen(o: Pick<OrigenFlujo, "nombre" | "monto" | "base">, anchoIzq: number): LineaOrigen[] {
+  const max = Math.floor((anchoIzq - DISENO_FLUJO.sepEtiqueta) / CARACTER_FLUJO);
+  const linea = (tipo: LineaOrigen["tipo"]) => (texto: string): LineaOrigen => ({ texto, tipo });
+  const base = o.base === null ? [] : `${F.base} ${o.base}`.length <= max ? [`${F.base} ${o.base}`] : [F.base, ...partirMonto(o.base, max)];
+  return [...envolverTexto(o.nombre, max).map(linea("nombre")), ...partirMonto(o.monto, max).map(linea("monto")), ...base.map(linea("base"))];
+}
 
 const monto = (n: number, modo: ModoCohorte): string => cifraMonto(n, modo);
 
@@ -109,27 +144,31 @@ export function geometriaFlujo(f: Flujo, anchoDisponible: number): GeometriaFluj
   const D = DISENO_FLUJO;
   const modo = f.modo ?? "reales";
   const ancho = anchoDisponible > D.anchoMinimo ? anchoDisponible : D.anchoMinimo;
+  const { anchoIzq, anchoEtiquetas, estrecho } = ladosFlujo(ancho);
   const n = f.destinos.length;
-  const xNodo = ancho - D.anchoEtiquetas - D.sepEtiqueta - D.anchoNodo;
-  const vacio: GeometriaFlujo = { ancho, alto: D.alto, origen: { x: D.anchoIzq, ancho: D.anchoNodo, y: D.alto / 2, alto: 0, nombre: F.facturado, monto: monto(0, modo), base: null }, nodos: [], cintas: [], etiquetas: [] };
+  const xNodo = ancho - anchoEtiquetas - D.sepEtiqueta - D.anchoNodo;
+  const vacio: GeometriaFlujo = { ancho, alto: D.alto, estrecho, anchoIzq, anchoEtiquetas, origen: { x: anchoIzq, ancho: D.anchoNodo, y: D.alto / 2, alto: 0, nombre: F.facturado, monto: monto(0, modo), base: null }, nodos: [], cintas: [], etiquetas: [] };
   if (n === 0) return vacio;
 
+  // Cada destino lleva su propia etiqueta: si juntas no caben en el alto normal, el dibujo crece.
+  const bloques = f.destinos.map((d) => bloqueEtiqueta(d, modo, anchoEtiquetas));
+  const altoTotal = Math.max(D.alto, suma(bloques.map((b) => b.alto)) + D.separacionEtiquetas * (n - 1));
   const total = f.facturadoEscenario;
   const diminuto = (v: number): boolean => total <= 0 || v / total < UMBRAL_DIMINUTO;
   const nDiminutos = f.destinos.filter((d) => diminuto(d.escenario)).length;
-  const util = D.alto - 2 * D.margenSup - D.huecoNodos * (n - 1);
+  const util = altoTotal - 2 * D.margenSup - D.huecoNodos * (n - 1);
   const escala = total > 0 ? Math.max(0, util - D.altoMinimo * nDiminutos) / total : 0;
   const altura = (v: number): number => (v <= 0 ? 0 : diminuto(v) ? Math.max(v * escala, D.altoMinimo) : v * escala);
 
   const altos = f.destinos.map((d) => Math.max(altura(d.escenario), D.altoMinimo * (d.escenario <= 0 ? 1 : 0)));
   const sumaAltos = suma(altos);
   const pila = sumaAltos + D.huecoNodos * (n - 1);
-  const yPila = D.margenSup + Math.max(0, (D.alto - 2 * D.margenSup - pila) / 2);
+  const yPila = D.margenSup + Math.max(0, (altoTotal - 2 * D.margenSup - pila) / 2);
   const yOrigen = yPila + (pila - sumaAltos) / 2;
 
   let yDer = yPila;
   let yIzq = yOrigen;
-  const xIzq = D.anchoIzq + D.anchoNodo;
+  const xIzq = anchoIzq + D.anchoNodo;
   const xMedio = (xIzq + xNodo) / 2;
   const nodos: NodoFlujo[] = [];
   const cintas: CintaFlujo[] = [];
@@ -148,66 +187,46 @@ export function geometriaFlujo(f: Flujo, anchoDisponible: number): GeometriaFluj
   });
 
   return {
-    ancho, alto: D.alto,
-    origen: { x: D.anchoIzq, ancho: D.anchoNodo, y: yOrigen, alto: sumaAltos, nombre: F.facturado, monto: monto(f.facturadoEscenario, modo), base: Math.abs(f.facturadoEscenario - f.facturadoBase) >= MINIMO_CAMBIO_FLUJO ? monto(f.facturadoBase, modo) : null },
-    nodos, cintas, etiquetas: etiquetarFlujo(f, nodos, ancho, modo),
+    ancho, alto: altoTotal, estrecho, anchoIzq, anchoEtiquetas,
+    origen: { x: anchoIzq, ancho: D.anchoNodo, y: yOrigen, alto: sumaAltos, nombre: F.facturado, monto: monto(f.facturadoEscenario, modo), base: Math.abs(f.facturadoEscenario - f.facturadoBase) >= MINIMO_CAMBIO_FLUJO ? monto(f.facturadoBase, modo) : null },
+    nodos, cintas, etiquetas: ubicarEtiquetas(bloques, nodos, ancho - anchoEtiquetas, altoTotal),
   };
 }
 
-function lineasDe(nombre: string, texto: string, delta: string | null): 1 | 2 {
-  return delta === null && nombre.length + 2 + texto.length <= DISENO_FLUJO.maxCaracteresLinea ? 1 : 2;
+type BloqueEtiqueta = Omit<EtiquetaFlujo, "x" | "xMuestra" | "y" | "yNodo">;
+/** La variación de una etiqueta: solo el porcentaje («+10,0 %»), que el monto ya está al lado y la diferencia en pesos, en la tabla; en «porcentaje» o sin base, la diferencia completa. */
+function variacion(d: DestinoFlujo, modo: ModoCohorte): string | null {
+  if (!d.cambia) return null;
+  return modo === "reales" && d.pct !== null ? formatoPorcentajeFirmado(d.pct) : d.etiquetaDelta;
 }
 
-/** Una etiqueta por destino en el centro de su nodo; si dos chocan se unen en «Otros (n)» hasta que ninguna choque, y al final se corre lo que haga falta. */
-function etiquetarFlujo(f: Flujo, nodos: NodoFlujo[], ancho: number, modo: ModoCohorte): EtiquetaFlujo[] {
-  const D = DISENO_FLUJO;
-  const x = ancho - D.anchoEtiquetas;
-  const construir = (idx: number[]): EtiquetaFlujo => {
-    const ds = idx.map((i) => f.destinos[i]);
-    const y0 = nodos[idx[0]].y;
-    const y1 = nodos[idx[idx.length - 1]].y + nodos[idx[idx.length - 1]].alto;
-    const base = suma(ds.map((d) => d.base));
-    const esc = suma(ds.map((d) => d.escenario));
-    const agrupada = ds.length > 1;
-    const delta = Math.abs(esc - base) >= MINIMO_CAMBIO_FLUJO ? diferenciaMonto(base, esc, modo) : null;
-    const unidos = ds.map((d) => d.corto).join(" + ");
-    const nombre = !agrupada ? ds[0].etiqueta : unidos.length <= D.maxCaracteresLinea ? unidos : F.otros.replace("{n}", String(ds.length));
-    const texto = monto(esc, modo);
-    const lineas = lineasDe(nombre, texto, delta);
-    return { ids: ds.map((d) => d.id), agrupada, nombre, monto: texto, delta, signo: delta === null ? 0 : esc > base ? 1 : -1, lineas, x, y: (y0 + y1) / 2, alto: lineas * D.lineaAlto, y0, y1 };
-  };
-  const necesita = (a: EtiquetaFlujo, b: EtiquetaFlujo): number => Math.max(D.separacionMinima, (a.alto + b.alto) / 2);
+/** La etiqueta de un destino repartida en líneas: el nombre (envuelto), el monto y la variación, junto al monto si cabe o en su propia línea. */
+function bloqueEtiqueta(d: DestinoFlujo, modo: ModoCohorte, anchoEtiquetas: number): BloqueEtiqueta {
+  const max = Math.floor((anchoEtiquetas - DISENO_FLUJO.muestra) / CARACTER_FLUJO);
+  const texto = monto(d.escenario, modo);
+  const delta = variacion(d, modo);
+  const nombreLineas = envolverTexto(d.etiqueta, max);
+  const enUna = delta === null && nombreLineas.length === 1 && d.etiqueta.length + 2 + texto.length <= max;
+  const deltaAparte = delta !== null && texto.length + 1 + delta.length > max;
+  const lineas = enUna ? 1 : nombreLineas.length + 1 + (deltaAparte ? 1 : 0);
+  return { id: d.id, nombre: d.etiqueta, nombreLineas, monto: texto, delta, signo: delta === null ? 0 : d.delta > 0 ? 1 : -1, deltaAparte, lineas, alto: lineas * DISENO_FLUJO.lineaAlto };
+}
 
-  let grupos: number[][] = f.destinos.map((_, i) => [i]);
-  let etiquetas = grupos.map(construir);
-  for (;;) {
-    const k = etiquetas.findIndex((e, i) => i > 0 && e.y - etiquetas[i - 1].y < necesita(etiquetas[i - 1], e));
-    if (k < 0) break;
-    grupos = [...grupos.slice(0, k - 1), [...grupos[k - 1], ...grupos[k]], ...grupos.slice(k + 1)];
-    etiquetas = grupos.map(construir);
-  }
-  // Dos grupos con el mismo «Otros (n)» no se distinguen: esos se nombran con sus integrantes aunque ocupen dos líneas.
-  const repetidos = new Set(etiquetas.map((e) => e.nombre).filter((n, i, a) => a.indexOf(n) !== i));
-  etiquetas = etiquetas.map((e) => {
-    if (!e.agrupada || !repetidos.has(e.nombre)) return e;
-    const nombre = e.ids.map((id) => f.destinos.find((d) => d.id === id)!.corto).join(" + ");
-    const lineas = lineasDe(nombre, e.monto, e.delta);
-    return { ...e, nombre, lineas, alto: lineas * D.lineaAlto };
-  });
-  // Ajuste final: dentro del lienzo y con la separación pedida (hacia abajo y, si no cabe, hacia arriba).
-  etiquetas.forEach((e) => { e.y = Math.min(Math.max(e.y, e.alto / 2), D.alto - e.alto / 2); });
-  for (let i = 1; i < etiquetas.length; i++) etiquetas[i].y = Math.max(etiquetas[i].y, etiquetas[i - 1].y + necesita(etiquetas[i - 1], etiquetas[i]));
-  const ultimo = etiquetas[etiquetas.length - 1];
-  if (ultimo && ultimo.y + ultimo.alto / 2 > D.alto) {
-    ultimo.y = D.alto - ultimo.alto / 2;
-    for (let i = etiquetas.length - 2; i >= 0; i--) etiquetas[i].y = Math.min(etiquetas[i].y, etiquetas[i + 1].y - necesita(etiquetas[i], etiquetas[i + 1]));
+/** Cada etiqueta al centro de su nodo; las que chocan se corren (hacia abajo y, si no caben, hacia arriba) y una muestra del color de su nodo las identifica. El alto del dibujo ya alcanza para todas. */
+function ubicarEtiquetas(bloques: readonly BloqueEtiqueta[], nodos: readonly NodoFlujo[], x: number, alto: number): EtiquetaFlujo[] {
+  const separadas = (a: EtiquetaFlujo, b: EtiquetaFlujo): number => (a.alto + b.alto) / 2 + DISENO_FLUJO.separacionEtiquetas;
+  const etiquetas = bloques.map((b, i): EtiquetaFlujo => { const yNodo = nodos[i].y + nodos[i].alto / 2; return { ...b, x: x + DISENO_FLUJO.muestra, xMuestra: x, yNodo, y: Math.max(yNodo, b.alto / 2) }; });
+  for (let i = 1; i < etiquetas.length; i++) etiquetas[i].y = Math.max(etiquetas[i].y, etiquetas[i - 1].y + separadas(etiquetas[i - 1], etiquetas[i]));
+  for (let i = etiquetas.length - 1; i >= 0; i--) {
+    const tope = i === etiquetas.length - 1 ? alto - etiquetas[i].alto / 2 : etiquetas[i + 1].y - separadas(etiquetas[i], etiquetas[i + 1]);
+    etiquetas[i].y = Math.min(etiquetas[i].y, tope);
   }
   return etiquetas;
 }
 
 // ---- «Composición del arancel facturado (%)» ----
-export const DISENO_TIRA = { anchoRotulo: 64, caracter: 7.2, relleno: 8 } as const;
-export interface SegmentoTira { id: string; color: string; corto: string; /** «Estado 42 %»; «Familia <1 %». */ texto: string; /** Entero de 0 a 100, por mayor resto. */ parte: number; exacto: number; x: number; ancho: number; dentro: boolean }
+export const DISENO_TIRA = { anchoRotulo: 72, caracter: 7.2, relleno: 8 } as const;
+export interface SegmentoTira { id: string; color: string; corto: string; /** Nombre completo del destino (el de la leyenda). */ nombre: string; /** Con el nombre corto, para dentro del segmento: «Estado 42 %»; «Familia <1 %». */ texto: string; /** Con el nombre completo: «Estado (gratuidad) 42 %». */ textoLargo: string; /** Entero de 0 a 100, por mayor resto. */ parte: number; exacto: number; x: number; ancho: number; dentro: boolean }
 export interface ComposicionArancel { escenario: SegmentoTira[]; base: SegmentoTira[]; mostrarBase: boolean; /** Anchura que se reparte entre los segmentos. */ anchoBarra: number; /** Lo que no cabe dentro de un segmento, en una línea. */ resto: string }
 
 /** Enteros que suman 100 repartiendo el resto por mayor parte decimal. */
@@ -235,13 +254,13 @@ export function composicionArancel(f: Flujo, ancho: number): ComposicionArancel 
     return f.destinos.map((d, i): SegmentoTira => {
       const w = (ex[i] / 100) * anchoBarra;
       const texto = textoParte(d.corto, partes[i], ex[i]);
-      const s: SegmentoTira = { id: d.id, color: d.color, corto: d.corto, texto, parte: partes[i], exacto: ex[i], x, ancho: w, dentro: w >= texto.length * D.caracter + D.relleno };
+      const s: SegmentoTira = { id: d.id, color: d.color, corto: d.corto, nombre: d.etiqueta, texto, textoLargo: textoParte(d.etiqueta, partes[i], ex[i]), parte: partes[i], exacto: ex[i], x, ancho: w, dentro: w >= texto.length * D.caracter + D.relleno };
       x += w;
       return s;
     });
   };
   const escenario = armar(exE);
-  return { escenario, base: mostrarBase ? armar(exB) : [], mostrarBase, anchoBarra, resto: escenario.filter((s) => !s.dentro && s.ancho > 0).map((s) => s.texto).join(" · ") };
+  return { escenario, base: mostrarBase ? armar(exB) : [], mostrarBase, anchoBarra, resto: escenario.filter((s) => !s.dentro && s.ancho > 0).map((s) => s.textoLargo).join(" · ") };
 }
 
 // ---- Textos y tabla accesible ----
@@ -250,7 +269,7 @@ export function textoAriaFlujo(f: Pick<Flujo, "destinos">, cohorte: string = QUA
   return F.aria.replace("{cohorte}", cohorte).replace("{n}", String(f.destinos.length));
 }
 export function textoAriaComposicion(p: Pick<ComposicionArancel, "escenario" | "mostrarBase">): string {
-  return `${F.composicion.aria} ${p.escenario.map((s) => s.texto).join(", ")}.${p.mostrarBase ? ` ${F.composicion.conBase}` : ""}`;
+  return `${F.composicion.aria} ${p.escenario.map((s) => s.textoLargo).join(", ")}.${p.mostrarBase ? ` ${F.composicion.conBase}` : ""}`;
 }
 
 /** Arancel facturado, cada destino y las cinco partes de lo no percibido, con base, escenario y diferencia: los mismos números del dibujo. */
@@ -267,11 +286,18 @@ export function tablaFlujo(f: Flujo): TablaTexto {
   };
 }
 
+/** Líneas del título de la tira: una si cabe en `ancho` (el título va en negrita) y, si no, dos de a lo más 24 caracteres. */
+export function tituloTira(ancho: number): string[] {
+  const t = F.composicion.titulo;
+  const max = Math.floor(ancho / (CARACTER_FLUJO * 1.2));
+  return t.length <= max ? [t] : envolverTexto(t, Math.min(max, 24));
+}
+
 /** Una sola fila: una muestra por destino (el color del dibujo) y la marca punteada de la base al final. */
 export function leyendaFlujo(f: Pick<Flujo, "destinos">): { titulo?: string; items: ItemLeyenda[] }[] {
   return [{
     items: [
-      ...f.destinos.map((d): ItemLeyenda => ({ id: d.id, texto: d.corto, muestra: "relleno", color: d.color })),
+      ...f.destinos.map((d): ItemLeyenda => ({ id: d.id, texto: d.etiqueta, muestra: "relleno", color: d.color })),
       { id: "base", texto: F.leyenda.base, muestra: "base" },
     ],
   }];

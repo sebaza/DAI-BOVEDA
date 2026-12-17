@@ -290,6 +290,15 @@ describe("the chart option", () => {
     assert.deepEqual(por("Base").find((s) => s.data.some((d) => valor(d) === 20))!.data.map(valor), [20, 20, null]);
     assert.deepEqual(por("Base").find((s) => s.data.some((d) => valor(d) === -30))!.data.map(valor), [null, -30, -30]);
   });
+  it("with two bars each one carries its own amount at its end, the base one muted; with one bar, just that one", () => {
+    type Rotulo = { label?: { show?: boolean; color?: string } };
+    const rotulos = (x: Cadena, nombre: string): (Rotulo["label"])[] => op(x).series.filter((s) => s.name === nombre).flatMap((s) => s.data.map((d) => (d !== null && typeof d === "object" ? (d as Rotulo).label : undefined))).filter((l) => l?.show);
+    const [base, esc] = [rotulos(c, "Base"), rotulos(c, "Escenario")];
+    assert.ok(base.length > 0 && esc.length > 0);
+    assert.ok(base.every((l) => l?.color !== esc[0]?.color));
+    const igual = cadena(R(campusDe(UNIDADES())), { ...REF(), escenario: REF().base }, 1, false)!;
+    assert.ok(rotulos({ ...igual, pasos: igual.pasos.map((p) => ({ ...p, escenario: p.base })) }, TX.cadena.igual).length > 0);
+  });
   it("marks the zero and makes the totals stronger than the moving steps", () => {
     const o = op(c);
     assert.deepEqual(o.series[0].markLine?.data, [{ xAxis: 0 }]);

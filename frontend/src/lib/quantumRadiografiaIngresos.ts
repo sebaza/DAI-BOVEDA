@@ -3,7 +3,7 @@ import type { RadiografiaIngresos } from "./quantum";
 import { formatoCifra, formatoDiferencia } from "./quantum";
 import { PALETA } from "./paleta";
 import { COLOR_PAGADOR } from "./quantumGraficos";
-import { DISENO, FRACCION_BARRA, cifraMonto, cifraPersonas, cifraTabla, descripcionCohorte, diferenciaMonto, escalaLineal, maximoRedondo, type ItemLeyenda, type ModoCohorte, type Marca, type TablaTexto } from "./quantumRadiografia";
+import { DISENO, FRACCION_BARRA, cifraMonto, cifraPersonas, cifraTabla, descripcionCohorte, diferenciaMonto, escalaLineal, lineaCifras, maximoRedondo, type ItemLeyenda, type ItemLinea, type ModoCohorte, type Marca, type TablaTexto } from "./quantumRadiografia";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.radiografiaIngresos;
@@ -101,6 +101,12 @@ export function leyendaIngresos(r: Pick<RadiografiaIngresos, "filas" | "pagadore
 // ---- Tarjetas ----
 export interface TarjetaIngreso { id: "ingreso" | "quienPaga" | "noPercibido" | "porSemestre"; etiqueta: string; base: string; escenario: string; diferencia: string; detalle?: string }
 
+/** «Paga el Estado (gratuidad)»: el sujeto de la cifra de «quién paga»; un pagador que no se conoce se nombra tal cual. */
+function etiquetaPaga(pagador: string, nombre: (p: string) => string): string {
+  const conocidas = TX.paga as Record<string, string>;
+  return conocidas[pagador] ?? TX.pagaOtro.replace("{pagador}", nombre(pagador));
+}
+
 const parte = (valor: number, total: number): number | null => (total > 0 ? (valor / total) * 100 : null);
 
 /** Las cuatro cifras de la cohorte: base → escenario y su diferencia con signo (en «reales» con porcentaje si la base no es cero; en «porcentaje», en pp). `nombre`: nombre en español de un pagador. */
@@ -115,7 +121,7 @@ export function tarjetasIngresos(r: Pick<RadiografiaIngresos, "pagadores_ingreso
   const quien: TarjetaIngreso = pb === null || pe === null || !mayor
     ? { id: "quienPaga", etiqueta: M.quienPaga, base: "—", escenario: "—", diferencia: "—" }
     : {
-      id: "quienPaga", etiqueta: M.quienPaga, base: `${formatoCifra(pb)} %`, escenario: `${formatoCifra(pe)} %`,
+      id: "quienPaga", etiqueta: etiquetaPaga(mayor, nombre), base: `${formatoCifra(pb)} %`, escenario: `${formatoCifra(pe)} %`,
       diferencia: `${formatoDiferencia(pe - pb, null)} ${TX.pp}`, detalle: TX.quienPagaDetalle.replace("{pagador}", nombre(mayor)),
     };
   return [
@@ -182,4 +188,32 @@ export function tablaNoPercibido(r: RadiografiaIngresos, nombre: (pagador: strin
       flecha(suma(f.no_percibido_base), suma(f.no_percibido_escenario), modo),
     ]),
   };
+}
+
+// ---- Frase de lectura y línea de cifras ----
+/**
+ * Frase de lectura de «Cuánto paga esa generación y quién lo paga»: lo que se le factura a la generación en toda su carrera (ingreso más lo que se deja de percibir),
+ * lo que la UCN registra como ingreso y lo que deja de percibir; con la base al final solo si algo cambia. Monto facturado, no recaudado. `null` si no se factura nada.
+ */
+export function fraseIngresos(r: Pick<RadiografiaIngresos, "totales">, modo: ModoCohorte): string | null {
+  const T = r.totales;
+  const F = TX.frase;
+  const ing = T.ingreso_total;
+  const np = T.no_percibido_total;
+  const facturado = { base: ing.base + np.base, escenario: ing.escenario + np.escenario };
+  if (!(facturado.escenario > 0) && !(facturado.base > 0)) return null;
+  const monto = (n: number): string => cifraMonto(n, modo);
+  const poner = (plantilla: string, v: { facturado: number; ingreso: number; noPercibido: number }): string =>
+    plantilla.replace("{facturado}", monto(v.facturado)).replace("{ingreso}", monto(v.ingreso)).replace("{noPercibido}", monto(v.noPercibido));
+  const partes = [poner(modo === "reales" ? F.reales : F.porcentaje, { facturado: facturado.escenario, ingreso: ing.escenario, noPercibido: np.escenario })];
+  const igual = (a: number, b: number): boolean => monto(a) === monto(b);
+  if (!igual(facturado.base, facturado.escenario) || !igual(ing.base, ing.escenario) || !igual(np.base, np.escenario)) {
+    partes.push(poner(F.frenteBase, { facturado: facturado.base, ingreso: ing.base, noPercibido: np.base }));
+  }
+  return partes.join(" ");
+}
+
+/** La línea de cifras bajo el dibujo: solo lo que la frase no dice, quién paga y el ingreso por semestre matriculado. */
+export function lineaIngresos(tarjetas: readonly TarjetaIngreso[]): ItemLinea[] {
+  return lineaCifras(tarjetas.filter((t) => t.id === "quienPaga" || t.id === "porSemestre"));
 }

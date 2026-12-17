@@ -7,10 +7,9 @@ import { useEffect, useMemo, useRef } from "react";
 import type { ResultadoEjecucion } from "../lib/quantum";
 import { cambioDeResultado } from "../lib/movimiento";
 import { investigacionConocida, sinInvestigacionActiva } from "../lib/quantumMargen";
-import { columnasResumen, tarjetasKpi } from "../lib/quantumTablero";
+import { columnasResumen, tarjetasKpi, type TarjetaKpi } from "../lib/quantumTablero";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { useMovimiento } from "../lib/useMovimiento";
-import { Metrica } from "./NeuralUI";
 
 const TX = QUANTUM_TEXTOS.tablero.resumen;
 const TXM = QUANTUM_TEXTOS.margen;
@@ -38,7 +37,7 @@ export function QuantumResumen({ r, cargando, titulados = false, aparte = false,
         </span>
       ) : null}
       <div ref={m.raiz} className={`grid grid-cols-2 gap-2 max-xl:[&>:last-child:nth-child(odd)]:col-span-2 ${columnasResumen(tarjetas.length)} ${cargando ? "opacity-50" : "opacity-100"} transition-opacity duration-200 motion-reduce:transition-none`}>
-        {tarjetas.map((t) => <Metrica key={t.id} etiqueta={t.etiqueta} valor={`${t.base} ${QUANTUM_TEXTOS.radiografia.flecha} ${t.escenario}`} detalle={t.nota ? `${t.diferencia} · ${t.nota}` : t.diferencia} />)}
+        {tarjetas.map((t) => <TarjetaResumen key={t.id} t={t} />)}
       </div>
       {onAparte && investigacionConocida(margen) ? (
         <label className="mt-1 flex min-h-11 w-fit cursor-pointer items-center gap-2 text-sm text-[var(--portal-fg)]" title={TXM.verAparteAyuda}>
@@ -47,5 +46,33 @@ export function QuantumResumen({ r, cargando, titulados = false, aparte = false,
         </label>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Una tarjeta del resumen: el título (con el año), el valor del escenario en grande con su rótulo, la base debajo con el suyo, la diferencia dicha en palabras y,
+ * tenue, el nivel del primer año y las notas. Si el escenario no cambia nada, una sola cifra rotulada «Base» y «Sin cambio». Lo que no cabe baja a la línea siguiente.
+ */
+function TarjetaResumen({ t }: { t: TarjetaKpi }) {
+  const unidad = t.unidad ? <span className="text-sm font-normal text-[var(--portal-muted)]"> {t.unidad}</span> : null;
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2">
+      <span className="text-xs font-medium text-[var(--portal-muted)]">{t.etiqueta}</span>
+      {t.sinCambio ? (
+        <>
+          <span className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold text-[var(--portal-fg)]"><span>{t.base}{unidad}</span><span className="text-xs font-medium text-[var(--portal-muted)]">{TX.base}</span></span>
+          <span className="text-xs text-[var(--portal-fg)]">{t.diferencia}</span>
+        </>
+      ) : (
+        <>
+          <span className="flex flex-wrap items-baseline gap-x-2 text-lg font-semibold text-[var(--portal-fg)]"><span>{t.escenario}{unidad}</span><span className="text-xs font-medium text-[var(--portal-muted)]">{TX.escenario}</span></span>
+          <span className="flex flex-wrap items-baseline gap-x-2 text-sm text-[var(--portal-muted)]"><span>{t.base}{unidad}</span><span className="text-xs">{TX.base}</span></span>
+          <span className="text-xs text-[var(--portal-fg)]">{t.diferencia}</span>
+        </>
+      )}
+      {t.corte ? <span className="text-xs text-[var(--portal-muted)]">{t.corte}</span> : null}
+      {t.nota ? <span className="text-xs text-[var(--portal-muted)]">{t.nota}</span> : null}
+      {t.extra?.map((x) => <span key={x} className="text-xs text-[var(--portal-muted)]">{x}</span>)}
+    </div>
   );
 }

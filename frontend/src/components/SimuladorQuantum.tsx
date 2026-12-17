@@ -36,8 +36,7 @@ import { QuantumMetodologia } from "./QuantumMetodologia";
 import { QuantumPalancas } from "./QuantumPalancas";
 import { QuantumPreparandoMotor } from "./QuantumPreparandoMotor";
 import { MODO_COHORTE_INICIAL, escalarRadiografia, type ModoCohorte } from "../lib/quantumRadiografia";
-import { QuantumRadiografia } from "./QuantumRadiografia";
-import { QuantumRadiografiaIngresos } from "./QuantumRadiografiaIngresos";
+import { QuantumRecorrido } from "./QuantumRecorrido";
 import { QuantumMatricula } from "./QuantumResultados";
 import { QuantumPorQue } from "./QuantumPorQue";
 import { QuantumFinanzas } from "./QuantumFinanzas";
@@ -122,7 +121,7 @@ function Escenarios({ inicial, ranuraAvisos, vista, onVista }: { inicial: BaseQu
   const [ejec, despachar] = useReducer(reducirEjecucion, "ucn|", ejecucionInicial);
   const peticion = useRef(0);
   const [reintento, setReintento] = useState(0);
-  // Un solo selector para las dos radiografías: «Porcentaje» (de los ingresos base y del arancel facturado base) o «Ingresos reales» (los ingresos del año de referencia a su tamaño proyectado).
+  // Un solo selector para las dos tarjetas de «El recorrido de una generación»: «Porcentajes» (de los ingresos base y del arancel facturado base) o «Cantidades» (la generación del año de referencia a su tamaño proyectado).
   const [modoCohorte, setModoCohorte] = useState<ModoCohorte>(MODO_COHORTE_INICIAL);
   const [anioLinea, setAnioLinea] = useState<number | null>(null);
   // «Ver investigación aparte» (D142): solo cambia cómo se muestra el margen; no es parte del escenario ni se envía al motor.
@@ -448,7 +447,6 @@ function Escenarios({ inicial, ranuraAvisos, vista, onVista }: { inicial: BaseQu
           : resultado && baseVigente ? (
             <div className="min-w-0 space-y-4">
               <QuantumResumen r={resultado} cargando={cargando} titulados={activos.some((e) => e.tipo === "titulacion")} aparte={aparte} onAparte={setAparte} referencia={anioReferencia} />
-              <QuantumPorQue r={resultado} cargando={cargando} ultima={ultimaMovida} referencia={anioReferencia} onVerFinanzas={resultado.salud ? () => irA("finanzas") : undefined} />
               {campusVisto ? (
                 <div id="quantum-vista-campus" tabIndex={-1} className="scroll-mt-20 outline-none" hidden={!enCampus}>
                   {resultado.campus && anio !== null
@@ -464,21 +462,16 @@ function Escenarios({ inicial, ranuraAvisos, vista, onVista }: { inicial: BaseQu
                 </div>
               ) : null}
               <div hidden={!enEscenarios} className="min-w-0 space-y-4">
-                {radiografia ? (
-                  <section aria-label={TX.tablero.principales} className="grid items-stretch gap-4 xl:grid-cols-2">
-                    <div className={`min-w-0 ${radiografia.ingresos ? "" : "xl:col-span-2"}`}>
-                      <QuantumRadiografia rad={radiografia} versionDatos={resultado.version_datos} cargando={cargando} modo={modoCohorte} onModo={setModoCohorte} />
-                    </div>
-                    {radiografia.ingresos ? (
-                      <div className="min-w-0"><QuantumRadiografiaIngresos rad={radiografia.ingresos} anioReferencia={radiografia.anio_referencia} cargando={cargando} modo={modoCohorte} tamanoCohorte={radiografia.tamano_cohorte_base} /></div>
-                    ) : null}
-                  </section>
-                ) : null}
                 <section aria-label={TX.tablero.segunda} className="grid items-stretch gap-4 xl:grid-cols-2">
                   <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} alcance={alcanceVista} /></div>
                   {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
                 </section>
+              </div>
+              {/* Un solo montaje para todas las pestañas: «Por qué cambia» va tras el contenido principal de la pestaña. */}
+              <QuantumPorQue r={resultado} cargando={cargando} ultima={ultimaMovida} referencia={anioReferencia} onVerFinanzas={resultado.salud ? () => irA("finanzas") : undefined} />
+              <div hidden={!enEscenarios} className="min-w-0 space-y-4">
                 {hayDetalle ? <QuantumDetalle alcance={alcanceVista} r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} aparte={aparte} /> : null}
+                {radiografia ? <QuantumRecorrido rad={radiografia} versionDatos={resultado.version_datos} cargando={cargando} modo={modoCohorte} onModo={setModoCohorte} /> : null}
               </div>
             </div>
           ) : <Esqueleto filas={8} alto="h-10" />}

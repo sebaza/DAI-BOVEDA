@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 
 import type { LadoSalud, ReferenciaSalud, ResultadoEjecucion, ResultadoSalud } from "../quantum";
 import { opcionSalud } from "../quantumGraficos";
-import { fraseLider, fraseSensibilidad, haySalud, referenciaElegida, tablaSalud, tarjetas } from "../quantumSalud";
+import { fraseLider, fraseSensibilidad, haySalud, notaEstimacion, referenciaElegida, tablaSalud, tarjetas } from "../quantumSalud";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 
 const ANIOS = [2026, 2027, 2028];
@@ -137,5 +137,22 @@ describe("texts", () => {
     assert.match(TX.leerlo.items.join(" "), /no responden a la matrícula/);
     assert.match(TX.leerlo.items.join(" "), /Análisis de Ingresos y Costos/);
     assert.match(TX.leerlo.items.join(" "), /inversiones, deuda ni otros fondos/);
+  });
+});
+
+describe("note about the sheet and the estimate", () => {
+  it("says where the sheet figures end, where the estimate starts and why the lines do not join", () => {
+    assert.equal(notaEstimacion(historia, ANIOS, ref(2025, [0, 0, 1], [0, 0, 1])),
+      "Hasta 2025 son cifras de la planilla; desde 2026 es una estimación con los montos de 2025 y la matrícula proyectada. Por eso las líneas no se unen.");
+  });
+  it("is null without sheet years, and when the projection starts inside the sheet years (the lines would touch)", () => {
+    assert.equal(notaEstimacion([], ANIOS, ref(2025, [0, 0, 1], [0, 0, 1])), null);
+    assert.equal(notaEstimacion(historia, [2025, 2026], ref(2025, [0, 1], [0, 1])), null);
+    assert.equal(notaEstimacion(historia, [], ref(2025, [0, 1], [0, 1])), null);
+  });
+  it("the chart legend leaves room by width, like the other charts", () => {
+    const s = salud([ref(2025, [100, 200, 300], [100, 250, 400])]);
+    const [angosto, ancho] = [opcionSalud(s.historia, s.referencias[0], ANIOS, 290) as { grid: { top: number } }, opcionSalud(s.historia, s.referencias[0], ANIOS, 1100) as { grid: { top: number } }];
+    assert.ok(angosto.grid.top >= ancho.grid.top);
   });
 });

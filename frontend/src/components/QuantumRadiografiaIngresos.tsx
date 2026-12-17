@@ -1,16 +1,15 @@
 "use client";
 
-// «Cómo se forma el ingreso por arancel»: la misma cohorte de la radiografía del motor (como porcentaje de los ingresos base o a su tamaño real, según su selector), en pesos. Vista principal: el flujo del arancel facturado hacia
-// sus destinos (quién paga y lo que la UCN no percibe), con el escenario en el alto de cada destino y la base como marca punteada; debajo, la tira «Composición del arancel facturado (%)».
+// «Cuánto paga esa generación y quién lo paga»: la misma generación de la tarjeta del motor (como porcentaje de los ingresos base o a su tamaño real, según el selector de la sección), en pesos. Vista principal: el flujo del arancel
+// facturado hacia sus destinos (quién paga y lo que la UCN no percibe), con el escenario en el alto de cada destino y la base como línea punteada; debajo, la tira «Composición del arancel facturado (%)». Una frase sobre el dibujo dice qué muestra.
 // Presentacional: el dibujo es SVG sin animación; los mismos números (y los de cada semestre) están en las tablas plegadas. Monto facturado, no recaudado.
 import { useMemo } from "react";
 
 import type { ResultadoRadiografia } from "../lib/quantum";
 import { PALETA } from "../lib/paleta";
-import { COLOR_CASCADA, DISENO_FLUJO, DISENO_TIRA, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, leyendaFlujo, composicionArancel, tablaFlujo, textoAriaFlujo, textoAriaComposicion, type Flujo, type ComposicionArancel } from "../lib/quantumFlujo";
-import { cifraMonto, cifraTabla, descripcionCohorte, lineaCifras, type ModoCohorte, type TablaTexto } from "../lib/quantumRadiografia";
-import { tablaIngresos, tablaNoPercibido, tarjetasIngresos, textoPieIngresos, textoSubIngresos, textoSubIngresosDetalle, textosAvisosIngresos } from "../lib/quantumRadiografiaIngresos";
-import { QuantumNotaCorta } from "./QuantumNotaCorta";
+import { CARACTER_FLUJO, COLOR_CASCADA, DISENO_FLUJO, DISENO_TIRA, colorTexto, construirFlujo, envolverTexto, geometriaFlujo, ladosFlujo, leyendaFlujo, lineasOrigen, composicionArancel, tablaFlujo, textoAriaFlujo, textoAriaComposicion, tituloTira, type Flujo, type ComposicionArancel } from "../lib/quantumFlujo";
+import { cifraMonto, cifraTabla, descripcionCohorte, type ModoCohorte, type TablaTexto } from "../lib/quantumRadiografia";
+import { fraseIngresos, lineaIngresos, tablaIngresos, tablaNoPercibido, tarjetasIngresos, textoPieIngresos, textosAvisosIngresos } from "../lib/quantumRadiografiaIngresos";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { CARD, FILA, TablaScroll, TD, TH, useAncho } from "./NeuralUI";
 import { EncabezadoTarjeta, LineaCifras } from "./QuantumRadiografia";
@@ -56,15 +55,16 @@ function DibujoFlujo({ flujo, ancho, cohorte }: { flujo: Flujo; ancho: number; c
   const g = useMemo(() => geometriaFlujo(flujo, ancho), [flujo, ancho]);
   const D = DISENO_FLUJO;
   const o = g.origen;
-  const lineasOrigen = [...envolverTexto(o.nombre, 12), o.monto, ...(o.base ? [`${FLUJO.base} ${o.base}`] : [])];
-  const yTexto = o.y + o.alto / 2 - (lineasOrigen.length * D.lineaAlto) / 2 + 12;
-  const unidad = envolverTexto(flujo.unidad, 14);
+  const lineas = lineasOrigen(o, g.anchoIzq);
+  const yTexto = o.y + o.alto / 2 - (lineas.length * D.lineaAlto) / 2 + 12;
+  // En la disposición estrecha la unidad va bajo el dibujo, en texto corrido: a la izquierda no hay lugar sin tapar las cintas.
+  const unidad = g.estrecho ? [] : envolverTexto(flujo.unidad, Math.floor(g.anchoIzq / CARACTER_FLUJO));
   return (
     <svg role="img" aria-label={textoAriaFlujo(flujo, cohorte)} width={g.ancho} height={g.alto} viewBox={`0 0 ${g.ancho} ${g.alto}`} style={TEXTO} className="block max-w-none">
       {g.cintas.map((c) => <path key={c.id} d={c.d} fill={relleno(c.id, c.color)} fillOpacity={esNoPercibido(c.id) ? 1 : 0.35} />)}
       <rect x={o.x} y={o.y} width={o.ancho} height={o.alto} fill={COLOR_CASCADA.total} />
       <text textAnchor="end" fill={PALETA.fg}>
-        {lineasOrigen.map((l, k) => <tspan key={k} x={o.x - 8} y={yTexto + k * D.lineaAlto} fontWeight={k === lineasOrigen.length - (o.base ? 2 : 1) ? 600 : 400} fill={o.base && k === lineasOrigen.length - 1 ? PALETA.muted : PALETA.fg}>{l}</tspan>)}
+        {lineas.map((l, k) => <tspan key={k} x={o.x - D.sepEtiqueta} y={yTexto + k * D.lineaAlto} fontWeight={l.tipo === "monto" ? 600 : 400} fill={l.tipo === "base" ? PALETA.muted : PALETA.fg}>{l.texto}</tspan>)}
       </text>
       <text fill={PALETA.muted}>{unidad.map((l, k) => <tspan key={k} x={0} y={g.alto - 4 - (unidad.length - 1 - k) * D.lineaAlto}>{l}</tspan>)}</text>
       {g.nodos.map((n) => {
@@ -79,18 +79,19 @@ function DibujoFlujo({ flujo, ancho, cohorte }: { flujo: Flujo; ancho: number; c
       })}
       {g.etiquetas.map((e) => {
         const arriba = e.y - e.alto / 2;
-        const xNodo = g.ancho - D.anchoEtiquetas - D.sepEtiqueta;
         const base1 = arriba + 12;
         return (
-          <g key={e.ids.join("+")}>
-            {e.agrupada ? <path d={`M${xNodo + 4},${e.y0} V${e.y1} M${xNodo + 4},${e.y} H${e.x - 3}`} fill="none" stroke={PALETA.muted} strokeWidth={1} /> : null}
+          <g key={e.id}>
+            {/* La muestra del color del nodo: la etiqueta puede no quedar justo frente a él. */}
+            <rect x={e.xMuestra} y={base1 - 9} width={9} height={9} fill={relleno(e.id, g.nodos.find((n) => n.id === e.id)!.color)} stroke={esNoPercibido(e.id) ? COLOR_CASCADA.restaBorde : "none"} strokeWidth={esNoPercibido(e.id) ? 1 : 0} />
             {e.lineas === 1 ? (
               <text x={e.x} y={base1} fill={PALETA.fg}><tspan fontWeight={600}>{e.nombre}</tspan><tspan dx={8} fill={PALETA.muted}>{e.monto}</tspan></text>
             ) : (
               <text x={e.x} fill={PALETA.fg}>
-                <tspan x={e.x} y={base1} fontWeight={600}>{e.nombre}</tspan>
-                <tspan x={e.x} y={base1 + D.lineaAlto} fill={PALETA.muted}>{e.monto}</tspan>
-                {e.delta ? <tspan dx={8} fill={colorDelta(e.signo)}>{e.delta}</tspan> : null}
+                {e.nombreLineas.map((l, k) => <tspan key={k} x={e.x} y={base1 + k * D.lineaAlto} fontWeight={600}>{l}</tspan>)}
+                <tspan x={e.x} y={base1 + e.nombreLineas.length * D.lineaAlto} fill={PALETA.muted}>{e.monto}</tspan>
+                {e.delta && !e.deltaAparte ? <tspan dx={8} fill={colorDelta(e.signo)}>{e.delta}</tspan> : null}
+                {e.delta && e.deltaAparte ? <tspan x={e.x} y={base1 + (e.nombreLineas.length + 1) * D.lineaAlto} fill={colorDelta(e.signo)}>{e.delta}</tspan> : null}
               </text>
             )}
           </g>
@@ -105,7 +106,8 @@ function DibujoTira({ tira, ancho }: { tira: ComposicionArancel; ancho: number }
   const T = FLUJO.composicion;
   const D = DISENO_TIRA;
   const x0 = tira.mostrarBase ? D.anchoRotulo : 0;
-  const yBase = 20;
+  const titulo = tituloTira(ancho);
+  const yBase = 20 + (titulo.length - 1) * DISENO_FLUJO.lineaAlto;
   const yEsc = tira.mostrarBase ? yBase + 12 : yBase;
   const alto = yEsc + ALTO_BARRA + 4;
   // "Same composition" goes below with the rest: beside the title the two texts overlapped in a narrow card.
@@ -113,7 +115,7 @@ function DibujoTira({ tira, ancho }: { tira: ComposicionArancel; ancho: number }
   return (
     <>
     <svg role="img" aria-label={textoAriaComposicion(tira)} width={ancho} height={alto} viewBox={`0 0 ${ancho} ${alto}`} style={TEXTO} className="block max-w-none">
-      <text x={0} y={12} fill={PALETA.fg} fontWeight={600}>{T.titulo}</text>
+      <text fill={PALETA.fg} fontWeight={600}>{titulo.map((l, k) => <tspan key={k} x={0} y={12 + k * DISENO_FLUJO.lineaAlto}>{l}</tspan>)}</text>
       {tira.mostrarBase ? (
         <g>
           <text x={0} y={yBase + 9} fill={PALETA.muted}>{T.base}</text>
@@ -137,7 +139,8 @@ function DibujoTira({ tira, ancho }: { tira: ComposicionArancel; ancho: number }
 
 export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando, modo, tamanoCohorte }: { rad: NonNullable<ResultadoRadiografia["ingresos"]>; anioReferencia: number; cargando: boolean; modo: ModoCohorte; tamanoCohorte: number }) {
   const [medida, ancho] = useAncho<HTMLDivElement>();
-  const linea = useMemo(() => lineaCifras(tarjetasIngresos(rad, nombrePagador, modo)), [rad, modo]);
+  const frase = useMemo(() => fraseIngresos(rad, modo), [rad, modo]);
+  const linea = useMemo(() => lineaIngresos(tarjetasIngresos(rad, nombrePagador, modo)), [rad, modo]);
   const flujo = useMemo(() => construirFlujo(rad, nombrePagador, modo), [rad, modo]);
   const tira = useMemo(() => composicionArancel(flujo, Math.max(ancho, DISENO_FLUJO.anchoMinimo)), [flujo, ancho]);
   const ingreso = useMemo(() => tablaIngresos(rad, nombrePagador, modo), [rad, modo]);
@@ -146,15 +149,18 @@ export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando, modo
   const leyenda = useMemo(() => leyendaFlujo(flujo), [flujo]);
   const avisos = textosAvisosIngresos(rad.avisos);
   const cohorte = descripcionCohorte(modo, tamanoCohorte, anioReferencia);
+  const anchoDibujo = Math.max(ancho, DISENO_FLUJO.anchoMinimo);
   return (
     <section className={`${CARD} flex h-full min-w-0 flex-col gap-2.5 ${opacidadCarga(cargando)}`} aria-label={TX.titulo} aria-busy={cargando}>
       <EncabezadoTarjeta titulo={TX.titulo} leyenda={leyenda} />
+      {frase ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{frase}</p> : null}
       <figure className="m-0 flex-1 space-y-2 rounded-md border border-[var(--boveda-linea)] bg-black/10 p-2">
         <div ref={medida} className="space-y-2 overflow-x-auto">
           {flujo.destinos.length > 0 ? (
             <>
               <DibujoFlujo flujo={flujo} ancho={ancho} cohorte={cohorte} />
-              <DibujoTira tira={tira} ancho={Math.max(ancho, DISENO_FLUJO.anchoMinimo)} />
+              {ladosFlujo(anchoDibujo).estrecho ? <p className="text-[13px] leading-snug" style={{ color: PALETA.muted }}>{flujo.unidad}</p> : null}
+              <DibujoTira tira={tira} ancho={anchoDibujo} />
             </>
           ) : <p className="p-3 text-sm text-[var(--portal-muted)]">{FLUJO.sinDatos}</p>}
         </div>
@@ -164,7 +170,6 @@ export function QuantumRadiografiaIngresos({ rad, anioReferencia, cargando, modo
         <summary className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--portal-fg)]">{TX.tablaTitulo}</summary>
         <div className="mt-3 space-y-4">
           <p className="text-sm leading-6 text-[var(--portal-muted)]">{textoPieIngresos(rad, anioReferencia, modo, tamanoCohorte)}</p>
-          <p className="text-sm leading-6 text-[var(--portal-muted)]"><QuantumNotaCorta texto={textoSubIngresos(modo, anioReferencia, tamanoCohorte)} detalle={textoSubIngresosDetalle(modo, anioReferencia, tamanoCohorte)} /></p>
           {avisos.length > 0 ? <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]" aria-label={TX.notas}>{avisos.map((a) => <li key={a}>{a}</li>)}</ul> : null}
           <Tabla titulo={modo === "reales" ? FLUJO.tablaTitulo : FLUJO.tablaTituloPorcentaje} tabla={tablaPasos} etiqueta={FLUJO.tablaAria} minimo="28rem" />
           <Tabla titulo={modo === "reales" ? TX.tablaIngresoTitulo : TX.tablaIngresoTituloPorcentaje} tabla={ingreso} etiqueta={TX.tablaAria} />

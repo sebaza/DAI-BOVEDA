@@ -2,23 +2,26 @@
 
 // Ingresos por arancel de DAI Quantum, por piezas para el tablero: el gráfico por año según quién paga, las cifras del último año con su rango y la tabla por
 // facultad y carrera (las 10 con más diferencia, con filtro y «ver todas»). Presentacional: monto facturado, no recaudado; el rango es solo el de la simulación.
-import { useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
 
 import { formatoCifra, formatoDiferenciaMillones, formatoMillones, type FilaIngresoUnidad, type ResultadoFinanzas } from "../lib/quantum";
 import { opcionIngresos } from "../lib/quantumGraficos";
+import { fraseIngresos } from "../lib/quantumLectura";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { LIMITE_UNIDADES, filtrarUnidades } from "../lib/quantumTablero";
-import { filasMedida, sinInvestigacionActiva, textoDiferenciaMillones, type MedidaUnidades } from "../lib/quantumMargen";
+import { filasMedida, sinInvestigacionActiva, textoDiferenciaMillones, type MedidaUnidades, type NivelUnidades } from "../lib/quantumMargen";
 import { rangoFirmado } from "../lib/quantumVista";
-import { EChartsChart } from "./EChartsChart";
+import { QuantumGraficoAncho } from "./QuantumGraficoAncho";
 import { BOTON, CARD, ETIQUETA_CAMPO, FILA, INPUT, MarcoGrafico, Metrica, Segmentado, TablaScroll, TD, TH, Titulo, type DatosGrafico } from "./NeuralUI";
-import { ALTO_GRAFICO, opacidadCarga } from "./QuantumResultados";
+import { opacidadCarga } from "./QuantumResultados";
 
 const TX = QUANTUM_TEXTOS.ingresos;
 const TT = QUANTUM_TEXTOS.tablero.unidades;
 const TXM = QUANTUM_TEXTOS.margen;
 /** Costo y margen salen de un reparto en pesos con ruido de coma flotante: por debajo de medio peso la diferencia cuenta como 0. */
 const TOLERANCIA_PESOS = 0.5;
+/** Alto del área de dibujo del gráfico de ingreso por pagador (la leyenda, el nombre del eje y los rótulos van aparte). */
+const ALTO_PLOT_INGRESOS = 190;
 type Vista = "base" | "escenario";
 
 /** Diferencia en millones con signo y, si existe, el porcentaje sobre la base: «+1,5 M$ (+3,1 %)» (montos en pesos). */
@@ -32,17 +35,20 @@ export function QuantumIngresosGrafico({ fin, anios, cargando }: { fin: Resultad
     const filasPagador = fin.por_pagador.filter((p) => p.tipo === "ingreso");
     const nombre = (p: { pagador: string; etiqueta: string }) => (TX.pagadores as Record<string, string>)[p.pagador] ?? p.etiqueta;
     const tabla: DatosGrafico = {
-      columnas: ["Año", ...filasPagador.map(nombre)],
-      filas: anios.map((a, i) => [String(a), ...filasPagador.map((p) => formatoCifra(p[vista][i] / 1e6))]),
+      columnas: [TX.columnaAnio, ...filasPagador.map(nombre), QUANTUM_TEXTOS.lectura.ingresos.total],
+      filas: anios.map((a, i) => [String(a), ...filasPagador.map((p) => formatoCifra(p[vista][i] / 1e6)), formatoCifra(filasPagador.reduce((s, p) => s + p[vista][i] / 1e6, 0))]),
     };
-    return { opcion: opcionIngresos(fin, anios, vista), tabla };
+    return { tabla };
   }, [fin, anios, vista]);
+  const construir = useCallback((ancho: number) => opcionIngresos(fin, anios, vista, ancho), [fin, anios, vista]);
+  const frase = useMemo(() => fraseIngresos(fin, anios, vista), [fin, anios, vista]);
   return (
     <section className={`${CARD} h-full min-w-0 space-y-3 ${opacidadCarga(cargando)}`} aria-label={TX.graficoTitulo} aria-busy={cargando}>
       <Titulo sub={fin.nota}>{TX.graficoTitulo}</Titulo>
       <Segmentado etiqueta={TX.vista} valor={vista} onCambio={setVista} opciones={[{ id: "base" as const, label: TX.vistas.base }, { id: "escenario" as const, label: TX.vistas.escenario }]} />
+      {frase ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{frase}</p> : null}
       <MarcoGrafico descripcion={aria} datos={grafico.tabla}>
-        <EChartsChart option={grafico.opcion} height={ALTO_GRAFICO - 44} ariaLabel={aria} />
+        <QuantumGraficoAncho construir={construir} plot={ALTO_PLOT_INGRESOS} ariaLabel={aria} />
       </MarcoGrafico>
     </section>
   );
@@ -80,17 +86,17 @@ export function QuantumIngresosUnidades({ fin, anios, cargando, ajustesDeUnidad,
   const [verTodas, setVerTodas] = useState(false);
   const [soloAjustes, setSoloAjustes] = useState(false);
   const [medidaElegida, setMedida] = useState<MedidaUnidades>("ingreso");
-  const [carreras, setCarreras] = useState(false);
+  const [nivel, setNivel] = useState<NivelUnidades>("facultades");
   const margen = fin.margen ?? null;
   const medida: MedidaUnidades = margen ? medidaElegida : "ingreso";
   const esIngreso = medida === "ingreso";
   const sinInvestigacion = sinInvestigacionActiva(aparte, margen);
   const anio = anios[anios.length - 1];
   const conAjustes = soloAjustes && !!ajustesDeUnidad;
-  const todas = useMemo(() => filasMedida(fin, medida, { aparte: sinInvestigacion, carreras }), [fin, medida, sinInvestigacion, carreras]);
+  const todas = useMemo(() => filasMedida(fin, medida, { aparte: sinInvestigacion, nivel }), [fin, medida, sinInvestigacion, nivel]);
   const origen = useMemo(() => (conAjustes ? todas.filter((u) => ajustesDeUnidad!(u).length > 0) : todas), [todas, conAjustes, ajustesDeUnidad]);
-  // Solo facultades (costo o margen sin carreras): caben todas, sin el corte de las 10 primeras.
-  const limite = esIngreso || carreras ? LIMITE_UNIDADES : Infinity;
+  // Costo o margen por facultad: caben todas, sin el corte de las 10 primeras.
+  const limite = esIngreso || nivel === "carreras" ? LIMITE_UNIDADES : Infinity;
   const { filas, total, hayMas } = useMemo(() => filtrarUnidades(origen, texto, verTodas, limite, esIngreso ? 0 : TOLERANCIA_PESOS), [origen, texto, verTodas, limite, esIngreso]);
   const titulo = esIngreso ? TX.tablaTitulo : medida === "costo" ? (sinInvestigacion ? TXM.tabla.costoSin : TXM.tabla.costo) : sinInvestigacion ? TXM.tabla.margenSin : TXM.tabla.margen;
   const aria = esIngreso ? TX.tablaAria : medida === "costo" ? TXM.tabla.ariaCosto : TXM.tabla.ariaMargen;
@@ -99,7 +105,10 @@ export function QuantumIngresosUnidades({ fin, anios, cargando, ajustesDeUnidad,
   return (
     <section className={`min-w-0 space-y-3 ${opacidadCarga(cargando)}`} aria-label={titulo} aria-busy={cargando}>
       <Titulo>{titulo}</Titulo>
-      {margen ? <Segmentado etiqueta={TXM.medida} valor={medida} onCambio={setMedida} opciones={[{ id: "ingreso" as const, label: TXM.medidas.ingreso }, { id: "costo" as const, label: TXM.medidas.costo }, { id: "margen" as const, label: TXM.medidas.margen }]} /> : null}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        {margen ? <Segmentado etiqueta={TXM.medida} valor={medida} onCambio={setMedida} opciones={[{ id: "ingreso" as const, label: TXM.medidas.ingreso }, { id: "costo" as const, label: TXM.medidas.costo }, { id: "margen" as const, label: TXM.medidas.margen }]} /> : null}
+        <Segmentado etiqueta={TT.nivel.etiqueta} valor={nivel} onCambio={(n) => { setNivel(n); setVerTodas(false); }} opciones={[{ id: "facultades" as const, label: TT.nivel.facultades }, { id: "carreras" as const, label: TT.nivel.carreras }]} />
+      </div>
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-56 max-w-sm flex-1">
           <label htmlFor={`${id}-q`} className={ETIQUETA_CAMPO}>{TT.filtro}</label>
@@ -110,25 +119,20 @@ export function QuantumIngresosUnidades({ fin, anios, cargando, ajustesDeUnidad,
             <input type="checkbox" className="h-4 w-4 accent-[var(--ucn-azul-claro)]" checked={soloAjustes} onChange={(e) => setSoloAjustes(e.target.checked)} />{TT.soloAjustes}
           </label>
         ) : null}
-        {!esIngreso ? (
-          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--portal-fg)]">
-            <input type="checkbox" className="h-4 w-4 accent-[var(--ucn-azul-claro)]" checked={carreras} onChange={(e) => setCarreras(e.target.checked)} />{TXM.mostrarCarreras}
-          </label>
-        ) : null}
         {hayMas || (verTodas && Number.isFinite(limite)) ? (
           <button type="button" className={`${BOTON} min-h-11`} aria-pressed={verTodas} onClick={() => setVerTodas((v) => !v)}>
             {verTodas ? TT.verMenos.replace("{n}", String(LIMITE_UNIDADES)) : TT.verTodas.replace("{total}", String(total))}
           </button>
         ) : null}
       </div>
-      {!esIngreso && margen ? <p className="text-sm text-[var(--portal-muted)]">{margen.nota} {TXM.notaCarreras}</p> : null}
+      {!esIngreso && margen ? <p className="text-sm text-[var(--portal-muted)]">{margen.nota}{nivel === "carreras" ? ` ${TXM.notaCarreras}` : ""}</p> : null}
       <p className="text-sm text-[var(--portal-muted)]" aria-live="polite">{total === 0 ? TT.sinResultados : TT.resumen.replace("{n}", String(filas.length)).replace("{total}", String(total))}</p>
       {filas.length > 0 ? (
         <TablaScroll etiqueta={aria.replace("{anio}", String(anio))}>
           <table className={`w-full border-collapse ${conInvestigacion ? "min-w-[40rem]" : "min-w-[32rem]"}`}>
             <thead>
               <tr>
-                <th scope="col" className={TH}>{TX.tablaColumnas.unidad}</th>
+                <th scope="col" className={TH}>{nivel === "carreras" ? TX.tablaColumnas.carrera : TX.tablaColumnas.facultad}</th>
                 <th scope="col" className={`${TH} text-right`}>{TX.tablaColumnas.base}</th>
                 <th scope="col" className={`${TH} text-right`}>{TX.tablaColumnas.escenario}</th>
                 <th scope="col" className={`${TH} text-right`}>{TX.tablaColumnas.diferencia}</th>
@@ -138,7 +142,7 @@ export function QuantumIngresosUnidades({ fin, anios, cargando, ajustesDeUnidad,
             <tbody>
               {filas.map((u) => (
                 <tr key={`${u.tipo}:${u.codigo}`} className={FILA}>
-                  <th scope="row" className={`${TD} text-left font-medium`}>{u.tipo === "facultad" ? `${TX.facultad}: ${u.nombre}` : `${TX.carrera}: ${u.nombre} (${u.codigo})`}<MarcaAjustada lista={ajustesDeUnidad?.(u) ?? []} /></th>
+                  <th scope="row" className={`${TD} text-left font-medium`}>{u.tipo === "facultad" ? u.nombre : `${u.nombre} (${u.codigo})`}<MarcaAjustada lista={ajustesDeUnidad?.(u) ?? []} /></th>
                   <td className={`${TD} text-right tabular-nums`}>{formatoMillones(u.base)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{formatoMillones(u.escenario)}</td>
                   <td className={`${TD} text-right tabular-nums`}>{diferencia(u.base, u.escenario)}</td>

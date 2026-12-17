@@ -11,10 +11,21 @@ const suma = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 
 // ---- Resumen (siempre arriba de los resultados) ----
 export interface TarjetaKpi {
-  id: "matricula" | "egresos" | "titulados" | "ingreso" | "margen" | "resultadoUcn" | "noPercibido"; etiqueta: string; base: string; escenario: string; diferencia: string;
+  id: "matricula" | "egresos" | "titulados" | "ingreso" | "margen" | "resultadoUcn" | "noPercibido"; etiqueta: string; base: string; escenario: string;
+  /** «+1.282 (+9,9 %) frente a la base», o «Sin cambio» cuando el escenario no se distingue de la base. */
+  diferencia: string;
+  /** Escenario y base muestran la misma cifra: la tarjeta la dice una sola vez, como «Base», con «Sin cambio». */
+  sinCambio: boolean;
+  /** `"M$"` en las tarjetas de dinero; `null` en las de personas. */
+  unidad: "M$" | null;
+  /** «En 2026: 12.143»: el nivel del primer año (el de corte), solo en las tarjetas de un año; las acumuladas no lo llevan, ni un horizonte de un solo año. */
+  corte?: string;
   /** Una frase aparte bajo la diferencia (la investigación del escenario, en el margen sin investigación). */
   nota?: string;
+  /** Más líneas, tenues: «Con montos de 2024: 120 M$» en el Resultado UCN, que cambia mucho con el año de referencia. */
+  extra?: string[];
 }
+type Cifras = { base: string; escenario: string; diferencia: string };
 
 /**
  * Columnas de la fila de tarjetas desde 1280 px, para que la última fila no quede con huecos: 6 tarjetas en 3 columnas; 7 (con titulación y resultado de la UCN)
@@ -23,7 +34,24 @@ export interface TarjetaKpi {
 export const columnasResumen = (n: number): "xl:grid-cols-3" | "xl:grid-cols-4" | "xl:grid-cols-5" | "xl:grid-cols-4 xl:[&>:last-child]:col-span-2" =>
   (n >= 7 ? "xl:grid-cols-4 xl:[&>:last-child]:col-span-2" : n >= 6 ? "xl:grid-cols-3" : n > 4 ? "xl:grid-cols-5" : "xl:grid-cols-4");
 
-const cifra = (base: number, escenario: number) => ({ base: formatoCifra(base), escenario: formatoCifra(escenario), diferencia: formatoDiferencia(escenario - base, base === 0 ? null : ((escenario - base) / base) * 100) });
+/** Personas: siempre enteras; la diferencia sale de las cifras que se ven, y su porcentaje de las exactas. */
+const cifra = (base: number, escenario: number): Cifras => ({
+  base: formatoCifra(Math.round(base)), escenario: formatoCifra(Math.round(escenario)),
+  diferencia: formatoDiferencia(Math.round(escenario) - Math.round(base), base === 0 ? null : ((escenario - base) / base) * 100),
+});
+/** Un monto de una tarjeta en M$ como se muestra: desde 10.000 va sin decimal. */
+const textoMonto = (millones: number): string => formatoCifra(Math.abs(millones) >= 10_000 ? Math.round(millones) : millones);
+/** Completa una tarjeta: la diferencia dicha «frente a la base» (o «Sin cambio» si se ve la misma cifra), la unidad y el nivel del primer año. `corte`: ese nivel en las unidades de la tarjeta; `null` si no aplica. */
+function armar(id: TarjetaKpi["id"], etiqueta: string, c: Cifras, o: { dinero: boolean; corte: number | null; nota?: string; extra?: string[] }, anioCorte: number): TarjetaKpi {
+  const sinCambio = c.base === c.escenario;
+  const unidad = o.dinero ? " M$" : "";
+  return {
+    id, etiqueta, base: c.base, escenario: c.escenario, sinCambio, unidad: o.dinero ? "M$" : null,
+    diferencia: sinCambio ? TX.resumen.sinCambio : TX.resumen.frenteBase.replace("{dif}", c.diferencia),
+    ...(o.corte === null ? {} : { corte: TX.resumen.enCorte.replace("{anio}", String(anioCorte)).replace("{x}", (o.dinero ? textoMonto(o.corte) : formatoCifra(Math.round(o.corte))) + unidad) }),
+    ...(o.nota ? { nota: o.nota } : {}), ...(o.extra && o.extra.length > 0 ? { extra: o.extra } : {}),
+  };
+}
 /** Montos de una tarjeta en M$: desde 10.000 van sin decimal, que ahí no informa y parte la cifra en dos líneas. */
 const montosTarjeta = (base: number, escenario: number): { base: string; escenario: string } => {
   const f = Math.max(Math.abs(base), Math.abs(escenario)) >= 10_000 ? Math.round : (x: number) => x;
@@ -46,50 +74,53 @@ export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "esce
   const desde = r.anios.length > 1 ? 1 : 0;
   const periodo = (t: string) => t.replace("{desde}", String(r.anios[desde])).replace("{hasta}", String(anio));
   const acumulado = (bandas: readonly { esperado: number }[]) => suma(bandas.slice(desde).map((b) => b.esperado));
+  // El nivel del primer año solo se agrega en las tarjetas de un año y cuando hay más de un año (con uno solo repetiría la cifra de la tarjeta).
+  const corte = (valor: number | undefined): number | null => (u > 0 && valor !== undefined ? valor : null);
+  const anioCorte = r.anios[0];
   const tarjetas: TarjetaKpi[] = [
-    { id: "matricula", etiqueta: R.matricula.replace("{anio}", String(anio)), ...cifra(r.base.matricula_activa[u].esperado, r.escenario.matricula_activa[u].esperado) },
-    { id: "egresos", etiqueta: periodo(R.egresos), ...cifra(acumulado(r.base.egresos), acumulado(r.escenario.egresos)) },
+    armar("matricula", R.matricula.replace("{anio}", String(anio)), cifra(r.base.matricula_activa[u].esperado, r.escenario.matricula_activa[u].esperado), { dinero: false, corte: corte(r.base.matricula_activa[0]?.esperado) }, anioCorte),
+    armar("egresos", periodo(R.egresos), cifra(acumulado(r.base.egresos), acumulado(r.escenario.egresos)), { dinero: false, corte: null }, anioCorte),
   ];
   if (opciones.titulados && r.base.titulados && r.escenario.titulados) {
-    tarjetas.push({ id: "titulados", etiqueta: periodo(R.titulados), ...cifra(acumulado(r.base.titulados), acumulado(r.escenario.titulados)) });
+    tarjetas.push(armar("titulados", periodo(R.titulados), cifra(acumulado(r.base.titulados), acumulado(r.escenario.titulados)), { dinero: false, corte: null }, anioCorte));
   }
   const f = r.finanzas;
   if (f) {
-    tarjetas.push({ id: "ingreso", etiqueta: R.ingreso.replace("{anio}", String(anio)), ...millones(f.ingreso_base[u].esperado, f.ingreso_escenario[u].esperado) });
-    if (f.margen) tarjetas.push(tarjetaMargen(f.margen, u, anio, sinInvestigacionActiva(!!opciones.sinInvestigacion, f.margen)));
+    tarjetas.push(armar("ingreso", R.ingreso.replace("{anio}", String(anio)), millones(f.ingreso_base[u].esperado, f.ingreso_escenario[u].esperado), { dinero: true, corte: corte(f.ingreso_base[0]?.esperado === undefined ? undefined : f.ingreso_base[0].esperado / 1e6) }, anioCorte));
+    if (f.margen) tarjetas.push(tarjetaMargen(f.margen, u, anio, sinInvestigacionActiva(!!opciones.sinInvestigacion, f.margen), anioCorte));
   }
-  const resultadoUcn = tarjetaResultadoUcn(r, u, anio, opciones.referencia ?? null);
+  const resultadoUcn = tarjetaResultadoUcn(r, u, anio, opciones.referencia ?? null, anioCorte);
   if (resultadoUcn) tarjetas.push(resultadoUcn);
   if (f) {
-    tarjetas.push(
-      { id: "noPercibido", etiqueta: R.noPercibido.replace("{anio}", String(anio)), ...millones(f.no_percibido_base[u], f.no_percibido_escenario[u]) },
-    );
+    tarjetas.push(armar("noPercibido", R.noPercibido.replace("{anio}", String(anio)), millones(f.no_percibido_base[u], f.no_percibido_escenario[u]), { dinero: true, corte: corte(f.no_percibido_base[0] === undefined ? undefined : f.no_percibido_base[0] / 1e6) }, anioCorte));
   }
   return tarjetas;
 }
 
 /** Resultado de toda la UCN del último año (D152) con los montos del año de referencia elegido; es un saldo, así que la diferencia va sin porcentaje. `null` sin la salud financiera. */
-function tarjetaResultadoUcn(r: Partial<Pick<ResultadoEjecucion, "salud">>, u: number, anio: number, referencia: number | null): TarjetaKpi | null {
+function tarjetaResultadoUcn(r: Partial<Pick<ResultadoEjecucion, "salud">>, u: number, anio: number, referencia: number | null, anioCorte: number): TarjetaKpi | null {
   if (!haySalud(r)) return null;
   const ref = referenciaElegida(r.salud, referencia);
   const [b, e] = [ref.base.resultado[u], ref.escenario.resultado[u]];
   if (b === undefined || e === undefined) return null;
-  return {
-    id: "resultadoUcn", etiqueta: TX.resumen.resultadoUcn.replace("{anio}", String(anio)), ...montosTarjeta(b / 1e6, e / 1e6),
-    diferencia: `${formatoDiferencia((e - b) / 1e6, null)} M$`, nota: TX.resumen.resultadoUcnNota.replace("{ref}", String(ref.anio)),
-  };
+  // El signo cambia mucho con el año de referencia: las demás referencias van a la vista, con el resultado del escenario de cada una.
+  const otras = r.salud.referencias.filter((x) => x !== ref && x.escenario.resultado[u] !== undefined)
+    .map((x) => TX.resumen.otraReferencia.replace("{ref}", String(x.anio)).replace("{x}", textoMonto(x.escenario.resultado[u] / 1e6)));
+  const inicio = ref.base.resultado[0];
+  return armar("resultadoUcn", TX.resumen.resultadoUcn.replace("{anio}", String(anio)),
+    { ...montosTarjeta(b / 1e6, e / 1e6), diferencia: `${formatoDiferencia((e - b) / 1e6, null)} M$` },
+    { dinero: true, corte: u > 0 && inicio !== undefined ? inicio / 1e6 : null, nota: TX.resumen.resultadoUcnNota.replace("{ref}", String(ref.anio)), extra: otras }, anioCorte);
 }
 
 /** Margen de docencia del último año (D142). El porcentaje solo se muestra con una base positiva: sobre una base negativa o cero engaña. */
-function tarjetaMargen(m: NonNullable<ResultadoEjecucion["finanzas"]>["margen"] & object, u: number, anio: number, aparte: boolean): TarjetaKpi {
+function tarjetaMargen(m: NonNullable<ResultadoEjecucion["finanzas"]>["margen"] & object, u: number, anio: number, aparte: boolean, anioCorte: number): TarjetaKpi {
   const TXM = QUANTUM_TEXTOS.margen;
   const l = lecturaMargen(m, u, aparte);
   const [base, escenario] = [l.base / 1e6, l.escenario / 1e6];
   const diferencia = textoDiferenciaMillones(l.base, l.escenario);
-  return {
-    id: "margen", etiqueta: (aparte ? TXM.tarjetaSin : TXM.tarjeta).replace("{anio}", String(anio)), ...montosTarjeta(base, escenario), diferencia,
-    ...(l.investigacionEscenario === null ? {} : { nota: TXM.investigacionEn.replace("{x}", formatoCifra(l.investigacionEscenario / 1e6)) }),
-  };
+  const inicio = u > 0 && m.margen_base[0] ? lecturaMargen(m, 0, aparte).base / 1e6 : null;
+  return armar("margen", (aparte ? TXM.tarjetaSin : TXM.tarjeta).replace("{anio}", String(anio)), { ...montosTarjeta(base, escenario), diferencia },
+    { dinero: true, corte: inicio, ...(l.investigacionEscenario === null ? {} : { nota: TXM.investigacionEn.replace("{x}", formatoCifra(l.investigacionEscenario / 1e6)) }) }, anioCorte);
 }
 
 // ---- Avisos repetidos por carrera ----

@@ -4,6 +4,7 @@
 // Los dos mapas tienen el mismo alto y la misma distancia de cámara, así una altura significa lo mismo en los dos.
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 
+import type { NivelCampus } from "../lib/campusNiveles";
 import { SEDES_CAMPUS, type MarcaCampus, type MedidaCampus, type SedeCampus } from "../lib/campusUnidades";
 import type { ResultadoCampus } from "../lib/quantum";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
@@ -12,10 +13,12 @@ import { ListaUnidades, paraMapa, Total } from "./QuantumCampusUnidades";
 
 const TX = QUANTUM_TEXTOS.campus;
 
-export function QuantumCampusDoble({ campus, facultad, apilado, marcas, medida, aparte, i, anio, seleccion, onSeleccion, aria, leyenda }: {
+export function QuantumCampusDoble({ campus, facultad, nivel, apilado, marcas, medida, aparte, i, anio, seleccion, onSeleccion, aria, leyenda }: {
   campus: ResultadoCampus;
   /** La única facultad que se muestra; `null` si se ven todas. */
   facultad: string | null;
+  /** Lo que listan las filas de abajo: facultades o unidades (una facultad en una sede puede tener varias). */
+  nivel: NivelCampus;
   /** Una sede sobre la otra, a todo el ancho: por unidad hay muchas columnas y a medio ancho no se leen. */
   apilado: boolean;
   marcas: Record<SedeCampus, MarcaCampus[]>; medida: MedidaCampus; aparte: boolean; i: number; anio: number;
@@ -28,6 +31,11 @@ export function QuantumCampusDoble({ campus, facultad, apilado, marcas, medida, 
   return (
     <div className="min-w-0 space-y-5">
       <Total campus={campus} sedes={SEDES_CAMPUS} nombre={facultad ?? TX.deLasDos} medida={medida} aparte={aparte} i={i} anio={anio} />
+      {/* La leyenda y cómo mover el mapa van antes de los mapas: se leen antes de mirarlos. */}
+      <div className="space-y-2">
+        <p className="text-sm text-[var(--portal-muted)]">{TX.ayuda}</p>
+        {leyenda}
+      </div>
       <div className={`grid min-w-0 gap-8 ${apilado ? "" : "lg:grid-cols-2 lg:gap-6"}`}>
         {SEDES_CAMPUS.map((s) => (
           <section key={s} aria-label={TX.sedesLargas[s]} className="flex min-w-0 flex-col overflow-hidden rounded-lg border-2 border-[var(--ucn-azul-borde)]">
@@ -39,14 +47,10 @@ export function QuantumCampusDoble({ campus, facultad, apilado, marcas, medida, 
           </section>
         ))}
       </div>
-      <div className="space-y-2">
-        <p className="text-sm text-[var(--portal-muted)]">{TX.ayuda}</p>
-        {leyenda}
-      </div>
       <div className="grid min-w-0 gap-6 lg:grid-cols-2">
         {SEDES_CAMPUS.map((s) => (
           <div key={s} className="min-w-0 space-y-2">
-            <h4 className="text-base font-semibold text-[var(--portal-fg)]">{TX.unidadesSede.replace("{sede}", TX.sedesLargas[s])}</h4>
+            <h4 className="text-base font-semibold text-[var(--portal-fg)]">{(nivel === "facultades" ? TX.facultadesSede : TX.unidadesSede).replace("{sede}", TX.sedesLargas[s])}</h4>
             <ListaUnidades marcas={marcas[s]} sede={TX.sedes[s]} medida={medida} seleccion={seleccion} onSeleccion={onSeleccion} />
           </div>
         ))}
