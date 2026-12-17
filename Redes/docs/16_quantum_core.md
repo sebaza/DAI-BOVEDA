@@ -637,7 +637,7 @@ resultado de la UCN           = s.resultado[i]                     (total)
 
 Cierra por construcción: `I - C + (arancel - I) + afd + fbd + postgrado - (costos - C) = ingresos - costos = resultado`; una prueba lo comprueba para la base y el escenario, con los dos años de referencia y varios años. Con «Ver investigación aparte» (la misma casilla del resumen) y la investigación conocida en todas las unidades con costo, el costo pasa a ser el costo sin investigación, el subtotal es el «Margen sin investigación» y un paso «Investigación» (resta) le sigue; los costos fuera de las carreras no cambian. Así el margen de la cadena es siempre el que muestra la tarjeta de margen en la vista UCN. Si falta algo (sin `salud`, sin costos, una unidad sin costo o un año que la referencia no trae) la cadena es `null` y la pestaña muestra un aviso neutro: nunca una cadena parcial.
 
-**El gráfico.** Cascada horizontal (los pasos en el eje vertical, de arriba abajo, y los M$ en el horizontal) para que se lea también a 390 px de ancho. Dos barras por paso, base en gris y escenario en azul; si en todos los pasos son iguales a una decimal de M$, solo la base. Las barras pueden quedar bajo el cero o cruzarlo: ECharts por omisión solo apila valores del mismo signo, así que cada barra se parte con `partirBarra` (`quantumGraficos.ts`): una barra que cruza el cero se dibuja como su parte positiva y su parte negativa, sin piso, y las demás llevan un piso transparente con signo (el extremo más cercano al cero). Los totales van con color pleno y los pasos que suman o restan, más tenues; el cero lleva una línea. El eje horizontal no lleva rótulos, porque en pantallas angostas se pisarían. El monto de cada paso va a la derecha del extremo de la barra principal (el escenario, o la base si son iguales); el otro lado está en la información emergente (paso, base, escenario y diferencia) y en la tabla de datos. Encima, una frase con las cifras del escenario (y, si una variable mueve algo, una segunda con cuánto cambian el margen y el resultado frente a la base) y, debajo, «Qué es cada paso».
+**El gráfico.** (Desde D156, una sola barra por paso: la base y, pegado a ella, el cambio; ver la sección 31. Lo que sigue describe el dibujo anterior.) Cascada horizontal (los pasos en el eje vertical, de arriba abajo, y los M$ en el horizontal) para que se lea también a 390 px de ancho. Dos barras por paso, base en gris y escenario en azul; si en todos los pasos son iguales a una decimal de M$, solo la base. Las barras pueden quedar bajo el cero o cruzarlo: ECharts por omisión solo apila valores del mismo signo, así que cada barra se parte con `partirBarra` (`quantumGraficos.ts`): una barra que cruza el cero se dibuja como su parte positiva y su parte negativa, sin piso, y las demás llevan un piso transparente con signo (el extremo más cercano al cero). Los totales van con color pleno y los pasos que suman o restan, más tenues; el cero lleva una línea. El eje horizontal no lleva rótulos, porque en pantallas angostas se pisarían. El monto de cada paso va a la derecha del extremo de la barra principal (el escenario, o la base si son iguales); el otro lado está en la información emergente (paso, base, escenario y diferencia) y en la tabla de datos. Encima, una frase con las cifras del escenario (y, si una variable mueve algo, una segunda con cuánto cambian el margen y el resultado frente a la base) y, debajo, «Qué es cada paso».
 
 **La tabla por facultad.** Una fila por facultad (la misma de las dos sedes se suma) con ingreso, costo directo y margen del escenario del año elegido, y el cambio del margen frente a la base, de mayor a menor margen; la fila «Total» es la de la cadena. Una facultad cuyo ingreso y costo redondean a 0 M$ no se lista. Una facultad con costo desconocido muestra «—» y no hay total: tampoco hay cadena. Cada facultad que el mapa de «Campus» puede mostrar lleva «Ver en Campus», que abre esa pestaña con la facultad elegida en su filtro (un número de petición creciente hace que pedir la misma facultad otra vez, después de cambiar el filtro, vuelva a aplicarse).
 
@@ -674,7 +674,7 @@ Sin ningún cambio, la tarjeta solo pide mover una variable en «Escenarios». S
 - **Planilla y estimación.** En «Salud financiera de la UCN», hasta el último año de la planilla son cifras de la planilla y desde el corte una estimación con los montos de la referencia y la matrícula proyectada; por eso las líneas no se unen (una nota lo dice).
 - **Tabla por unidad.** La tabla de ingreso y margen por unidad se muestra por facultades y, con el selector «Mostrar» («Facultades» / «Carreras»), por carreras; antes era una casilla («Mostrar carreras (aproximado)»).
 - **Nombres de quién paga.** Una sola fuente, `QUANTUM_TEXTOS.ingresos.pagadores` y `noPercibidoTotal`: «Estado (gratuidad)», «Estudiante y familia», «CAE», «FSCU», «Becas externas», «Otros beneficios» y «No percibido por la UCN». Los usan el gráfico, su tabla, la leyenda, el flujo y la tira.
-- **Campus y Finanzas.** La leyenda de «Campus» va antes de los mapas y la cascada de «Finanzas» muestra también los montos de la base.
+- **Campus y Finanzas.** La leyenda de «Campus» va antes de los mapas y la cascada de «Finanzas» muestra también los montos de la base (desde D156, la suma «base, cambio = escenario»; sección 31).
 
 **Parte 2: «El recorrido de una generación».**
 
@@ -722,3 +722,26 @@ Sin ningún cambio, la tarjeta solo pide mover una variable en «Escenarios». S
 **Límites.** (1) La igualdad de altura de las tarjetas y la alineación de los ejes dependen de CSS y se verificaron en pantalla (390, 1280 y 1440 px) el 17-12-2026, no en pruebas. (2) El gráfico de ingresos y costos usa los montos de un solo año de referencia, el elegido arriba; no cubre error en los montos ni los aportes del Estado.
 
 **Para Pages.** Solo hay que reconstruir y subir el frontend: no hay ruta ni dato nuevo, ni `wh-api` que desplegar. Verificación en Pages en `docs/github-pages.md`.
+
+## 31. Cascada con una sola barra por paso (D156)
+
+**Versión del motor:** 1.9.0, sin cambio. Solo frontend: no hay datos, rutas ni paquete nuevos.
+
+**Problema.** La cascada «Del ingreso por arancel al resultado de la UCN» dibujaba dos barras por paso (base y escenario). Como los pasos flotan sobre el nivel que dejó el anterior, las dos barras de un mismo paso quedaban corridas aunque su monto no cambiara (por ejemplo, los costos centrales), y había que comparar posiciones para saber cuánto cambiaba cada variable.
+
+**El dibujo** (`opcionCadena` en `quantumGraficos.ts`, series `custom` de ECharts). Una barra gris por paso con la base. El escenario no tiene barra propia: solo se dibuja lo que cambia, pegado al extremo de la barra de su paso (`tramosCambio`).
+
+- **Lleno:** se agrega a la barra (más ingreso, o más costo).
+- **Con borde punteado:** es una parte de la base que se pierde (menos ingreso, o menos costo).
+- **Azul:** el cambio mejora el resultado de la UCN. **Naranja:** lo empeora. Un costo que sube va en naranja.
+- Si un paso cambia de signo, se quita la barra completa y se agrega al otro lado del cero.
+
+**Los montos.** Junto a cada barra va la suma: base, cambio y escenario («1.600 +120 = 1.720», cifras inventadas). El cambio es la diferencia de los dos montos redondeados, para que la suma cierre; si no llega a 1 M$, lleva una decimal. Puede diferir en 1 M$ del valor con decimal que muestran la frase y la información emergente. Un paso que no cambia lleva solo su monto. Bajo 560 px de ancho van en dos líneas: el escenario y, debajo, el cambio. Sin ningún cambio, el gráfico muestra solo la base.
+
+**Información emergente.** El paso se lee del dato señalado y el recuadro no tiene animación, para que siempre corresponda a la franja marcada.
+
+**Límite.** Cada cambio se ve contra su propia barra de base, no encadenado con los demás: el nivel del escenario no se dibuja paso a paso. El efecto total es el cambio de «Resultado UCN».
+
+**Lógica pura probada** (`quantumCadena.test.ts`, cifras inventadas): `tramosCambio`, `tramosCadena`, `altoCadena` y `opcionCadena`.
+
+**Para Pages.** Solo hay que subir el frontend.
