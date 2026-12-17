@@ -21,6 +21,7 @@ import numpy as np
 
 from app.services.simulador.quantum import datos, historia as modulo_historia, mezcla, radiografia, validacion as modulo_validacion
 from app.services.simulador.quantum import costos as modulo_costos
+from app.services.simulador.quantum import salud as modulo_salud
 from app.services.simulador.quantum import finanzas as modulo_finanzas
 from app.services.simulador.quantum.datos import CacheVersiones
 from app.services.simulador.quantum.costos import Costos
@@ -28,12 +29,12 @@ from app.services.simulador.quantum.finanzas import AjustesFinanzas, Finanzas
 from app.services.simulador.quantum.identidad import huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, semestres_del_horizonte, sortear_tasas
 from app.services.simulador.quantum.palancas import (
-    _EFECTO, _anios_proyectados, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, CONTABLES_COSTO, CONTABLES_INGRESO, RANGOS, Alcance, TipoPalanca, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
+    _EFECTO, _anios_proyectados, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, CONTABLES_COSTO, CONTABLES_INGRESO, CONTABLES_INSTITUCION, RANGOS, Alcance, TipoPalanca, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
     limite_absoluto, metrica_base, parte_eliminacion, resolver, titulacion_base, validar)
 from app.services.simulador.quantum.schemas import (
     Banda, BaseQuantum, CarreraCampus, CatalogoPrograma, ComponenteCosto, ContribucionVariable, FilaCohorte, FilaIngresoUnidad, FilaMargenUnidad, Flujo, HistoricoPalanca, IngresoPagador,
     InfoCostosCampus, Metricas, OrigenValidado, PalancaDescriptor, ReferenciaCrecimiento, UnidadCampus,
-    FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoCampus, ResultadoEjecucion, ResultadoFinanzas, ResultadoMargen,
+    FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoCampus, ResultadoEjecucion, ResultadoFinanzas, ResultadoMargen, ResultadoSalud,
     Serie, SerieValidada,
     SolicitudBarrido, Validacion)
 
@@ -70,6 +71,9 @@ SUPUESTO_INGRESOS = ("El ingreso de cada año es la matrícula activa proyectada
 SUPUESTO_CONTABLE = "Las variables de arancel, cobertura de gratuidad y becas propias son reglas contables: no cambian la matrícula ni los flujos."
 SUPUESTO_CONTABLE_COSTO = ("Las variables de planta académica y honorarios por hora son reglas contables del costo: no cambian la matrícula ni los flujos. "
                            "El costo directo se reparte según los ramos que toma cada carrera y solo los honorarios siguen a la matrícula.")
+SUPUESTO_SALUD = ("La salud financiera de toda la UCN usa los montos de la planilla «Análisis de Ingresos y Costos» del año de referencia, en pesos de ese año "
+                  "sin inflación: el arancel se ajusta para que ese año coincida con la planilla y el AFD, el FBD, el postgrado y los costos centrales "
+                  "se mantienen constantes salvo que una variable los mueva. Ni el AFD ni el FBD responden a la matrícula del modelo.")
 SUPUESTO_EFECTO = ("El efecto de las variables de retención, salida posterior, egreso oportuno y titulación es un supuesto del escenario: "
                    "no se midió una intervención equivalente.")
 
@@ -146,6 +150,14 @@ def _ensanchadas(m: np.ndarray, escala: Mapping[int, float], cobertura: Mapping[
     for i, b in enumerate(bandas[1:]):
         bandas[i + 1] = Banda(esperado=b.esperado, p5=float(ens["p5"][i]), p50=b.p50, p95=float(ens["p95"][i]), extrapolado=bool(ens["extrapolado"][i]))
     return bandas, ens["rango"] == "ensanchado_backtest"
+
+
+def _banda_ucn(proy, bt: Mapping[str, Any]) -> modulo_salud.BandaMatricula:
+    """``(expected, p5, p95)`` by year of the active enrolment of the WHOLE UCN, widened with the backtest exactly as the served series are."""
+    m = proy.matricula_activa.sum(-1)  # (R + 1, A)
+    medidas = _medidas(bt, Alcance(tipo="ucn", valores=[]))
+    bandas = _ensanchadas(m, *medidas["matricula_activa"])[0] if "matricula_activa" in medidas else _bandas(m)
+    return tuple(np.array([getattr(b, c) for b in bandas]) for c in ("esperado", "p5", "p95"))  # type: ignore[return-value]
 
 
 def _ambito(alcance: Alcance) -> str:
@@ -402,10 +414,14 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
     avisos += [a for a in avisos_palancas if a not in avisos and (not a.startswith("vacantes_omitida:") or a.split(":", 1)[1] in vista)]
     finanzas = None
     montos_b = montos_e = None
+    salud = base_salud = None
     if fin is not None:
         montos_b, montos_e, _ = _montos(esc, motor, fin)
         finanzas, avisos_fin = _finanzas(esc, motor, paquete, fin, proy_b, proy_e, idx, anios, costos)
         avisos += [a for a in avisos_fin if a not in avisos]
+        salud, base_salud = _salud(esc, motor, paquete, fin, costos, bt, proy_b, proy_e, montos_b, montos_e)
+        if salud is None and modulo_finanzas.usa_institucion(esc):  # totals without any usable reference year: AFD / FBD would silently do nothing
+            raise ErrorPalanca("palancas", modulo_finanzas.SIN_INSTITUCIONAL)
     codigos = {motor.programas[i] for i in idx}
     usa_vacantes = any(p.tipo == "vacantes" for p in esc.palancas)
     # The radiography reads one multiplier per ``j`` of the reference year; the D138 mixture belongs to a cohort, so it is read from the run without it
@@ -430,6 +446,8 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
             supuestos.append(SUPUESTO_CONTABLE)
         if modulo_finanzas.usa_costos(esc):
             supuestos.append(SUPUESTO_CONTABLE_COSTO)
+        if salud is not None:
+            supuestos.append(SUPUESTO_SALUD)
 
     return ResultadoEjecucion(
         version_datos=usada, version_vigente=True, version_motor=VERSION_MOTOR, semilla=esc.semilla, realizaciones=esc.realizaciones,
@@ -439,16 +457,34 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         periodos_por_anio=[por_anio.get(a, []) for a in anios], avisos=avisos, supuestos=supuestos, aviso_validacion=modulo_validacion.aviso_validacion(bt),
         finanzas=finanzas, radiografia=radiografia_, campus=_campus(esc, motor, paquete, fin, proy_b, proy_e, montos_b, montos_e, costos),
         referencia_crecimiento=_referencia_crecimiento(paquete, ajustes_base, esc, idx, cancelada),
-        contribuciones=_contribuciones(esc, paquete, vacantes, ajustes_base, proy_b, proy_e, idx, medible, fin, costos, cancelada))
+        contribuciones=_contribuciones(esc, paquete, vacantes, ajustes_base, proy_b, proy_e, idx, medible, fin, costos, cancelada, salud, base_salud),
+        salud=salud)
+
+
+def _salud(esc: Escenario, motor, paquete: datos.Paquete, fin: Finanzas, costos: Optional[Costos], bt: Mapping[str, Any], proy_b, proy_e, montos_b, montos_e
+           ) -> Tuple[Optional[ResultadoSalud], Optional[modulo_salud.BaseSalud]]:
+    """Financial health of the whole UCN (D151, ``salud``), never limited to the view scope: it needs the cost document with its institutional totals;
+    ``(None, None)`` without them or without a valid reference. The scenario carries its cost levers and the AFD / FBD percentages."""
+    base = modulo_salud.preparar(paquete, fin, costos, proy_b.matricula_activa[0], montos_b)
+    if base is None:
+        return None, None
+    aj = modulo_costos.resolver_costos(esc, motor)
+    afd_pct, fbd_pct = modulo_finanzas.resolver_institucion(esc, motor)
+    resultado = modulo_salud.calcular(base, costos, proy_b.matricula_activa[0], proy_e.matricula_activa[0], montos_b, montos_e, aj.planta_pct,
+                                      aj.honorarios_pct, afd_pct, fbd_pct, _banda_ucn(proy_b, bt), _banda_ucn(proy_e, bt))
+    return resultado, (None if resultado is None else base)
 
 
 def _contribuciones(esc: Escenario, paquete: datos.Paquete, vacantes: Mapping[str, List[dict]], ajustes_base: Ajustes, proy_b, proy_e, idx: np.ndarray,
-                    medible: bool, fin: Optional[Finanzas], costos: Optional[Costos], cancelada: Callable[[], bool]) -> Optional[List[ContribucionVariable]]:
+                    medible: bool, fin: Optional[Finanzas], costos: Optional[Costos], cancelada: Callable[[], bool],
+                    salud: Optional[ResultadoSalud] = None, base_salud: Optional[modulo_salud.BaseSalud] = None) -> Optional[List[ContribucionVariable]]:
     """Why the figures change (D150): for each lever type of ``esc`` (all its levers together, in the order of ``TipoPalanca``) the expected change
     against the base over the view scope when ONLY that type acts. Expectation only (zero realizations, deterministic and cheap): the runs are
     neither cached nor kept in ``_PROYECCIONES``. Accounting levers never move the stock, so they reuse the base run; with a single type the run of
     the scenario itself is reused, so its figures equal the result's difference. Money: the amounts of the sub-scenario times the expected stock of
-    its run; cost as ``_margen`` (the fee follows that run's enrolment, the fixed parts the base's, the type's cost levers). ``None`` without levers."""
+    its run; cost as ``_margen`` (the fee follows that run's enrolment, the fixed parts the base's, the type's cost levers). ``resultado`` (D151) is the
+    change of the result of the WHOLE UCN (``modulo_salud.evaluar`` at the last reference year of ``salud``; ``None`` without it), never limited to the
+    view scope. ``None`` without levers."""
     if not esc.palancas:
         return None
     motor = paquete.motor
@@ -471,6 +507,16 @@ def _contribuciones(esc: Escenario, paquete: datos.Paquete, vacantes: Mapping[st
 
     if fin is not None:
         base_dinero = dinero(esc.model_copy(update={"palancas": []}), mat_b)
+    ref = None if salud is None or base_salud is None else next(r for r in base_salud.referencias if r.anio == salud.referencias[-1].anio)
+
+    def resultado_ucn(sub: Escenario, mat: np.ndarray) -> np.ndarray:
+        """Result of the whole UCN by year for the stock ``mat`` under the accounting levers of ``sub`` (amounts, cost levers, AFD and FBD)."""
+        _, montos, _ = _montos(sub, motor, fin)
+        aj = modulo_costos.resolver_costos(sub, motor)
+        afd, fbd = modulo_finanzas.resolver_institucion(sub, motor)
+        return modulo_salud.evaluar(base_salud, ref, costos, mat, mat_b, montos, aj.planta_pct, aj.honorarios_pct, afd, fbd)["resultado"]
+
+    base_resultado = None if ref is None else resultado_ucn(esc.model_copy(update={"palancas": []}), mat_b)
     salida: List[ContribucionVariable] = []
     for tipo in tipos:
         sub = esc.model_copy(update={"palancas": [p for p in esc.palancas if p.tipo == tipo]})
@@ -487,10 +533,11 @@ def _contribuciones(esc: Escenario, paquete: datos.Paquete, vacantes: Mapping[st
         agg = agregar(proy, idx)
         delta = lambda nombre: agg[nombre][0] - agg_b[nombre][0]
         lista = lambda v: None if v is None else [float(x) for x in v]
-        campos: Dict[str, Optional[List[float]]] = {"ingreso": None, "no_percibido": None, "margen": None}
+        campos: Dict[str, Optional[List[float]]] = {"ingreso": None, "no_percibido": None, "margen": None, "resultado": None}
         if fin is not None:
             d = dinero(sub, proy.matricula_activa[0])
-            campos = {n: lista(None if d[n] is None else d[n] - base_dinero[n]) for n in campos}
+            campos.update({n: lista(None if d[n] is None else d[n] - base_dinero[n]) for n in ("ingreso", "no_percibido", "margen")})
+        campos["resultado"] = None if ref is None else lista(resultado_ucn(sub, proy.matricula_activa[0]) - base_resultado)
         salida.append(ContribucionVariable(
             tipo=tipo, matricula=lista(delta("matricula_activa")), ingresos=lista(delta("ingresos")), egresos=lista(delta("egresos")),
             salidas=lista(delta("eliminacion") + delta("dejo_ucn")), titulados=lista(delta("titulados")) if medible else None, **campos))
@@ -881,9 +928,12 @@ def _efecto(p: datos.Paquete, idx: np.ndarray, tipo: str) -> Tuple[Optional[floa
 
 def _ofrecida(tipo: str, fin: Optional[Finanzas], costos: Optional[Costos], alcance: Alcance) -> bool:
     """Whether the descriptor offers the lever ``tipo``: the accounting levers need finance, the cost ones also the cost document and a scope that is
-    not a list of programs (an academic serves several of them)."""
+    not a list of programs (an academic serves several of them), and AFD / FBD (D151) the institutional totals of the cost document and the whole UCN
+    as the view scope (they are amounts of the whole university)."""
     if tipo in CONTABLES_COSTO:
         return fin is not None and costos is not None and alcance.tipo != "carreras"
+    if tipo in CONTABLES_INSTITUCION:
+        return fin is not None and costos is not None and costos.institucional is not None and alcance.tipo == "ucn"
     return fin is not None or tipo not in CONTABLES
 
 

@@ -429,7 +429,7 @@ def tipos(ins, tipo="ucn", valor=""):
 
 def test_the_descriptor_offers_the_cost_levers_only_with_finance_and_costs():
     t, b = tipos(con_costos())
-    assert set(CONTABLES) <= t and b.costos_disponible is True
+    assert set(CONTABLES) - {"afd", "fbd"} <= t and not {"afd", "fbd"} & t and b.costos_disponible is True  # the State levers need the institutional totals (D151)
     t = {p.tipo: p for p in nucleo.base(con_costos(), "ucn", "").palancas}
     assert (t["planta_academica"].unidades, t["planta_academica"].minimo, t["planta_academica"].maximo) == (["porcentaje"], -20.0, 20.0)
     assert (t["honorarios_hora"].unidades, t["honorarios_hora"].minimo, t["honorarios_hora"].maximo) == (["porcentaje"], -50.0, 50.0)

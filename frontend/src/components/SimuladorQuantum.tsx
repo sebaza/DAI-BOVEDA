@@ -40,6 +40,7 @@ import { QuantumRadiografia } from "./QuantumRadiografia";
 import { QuantumRadiografiaIngresos } from "./QuantumRadiografiaIngresos";
 import { QuantumMatricula } from "./QuantumResultados";
 import { QuantumPorQue } from "./QuantumPorQue";
+import { QuantumSalud } from "./QuantumSalud";
 import { QuantumResumen } from "./QuantumResumen";
 
 const TX = QUANTUM_TEXTOS;
@@ -448,6 +449,7 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
                   <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} alcance={alcanceVista} /></div>
                   {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
                 </section>
+                <QuantumSalud r={resultado} cargando={cargando} />
                 {hayDetalle ? <QuantumDetalle alcance={alcanceVista} r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} aparte={aparte} /> : null}
               </div>
             </div>

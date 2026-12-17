@@ -72,6 +72,7 @@ describe("estado y escenario", () => {
     assert.equal(alcanceDeLaPalanca({ ...d, carreras: 1 }, true), "1 carrera");
     assert.equal(alcanceDeLaPalanca(d, false), null);
     assert.equal(alcanceDeLaPalanca(desc("vacantes", ["personas"]), true), null);
+    for (const t of ["afd", "fbd"]) assert.equal(alcanceDeLaPalanca(desc(t, ["porcentaje"], { carreras: 61 }), true), "toda la UCN");
   });
   it("bounds the absolute intake per program and the % levers by their range", () => {
     const d = desc("matricula_nueva", ["absoluto", "porcentaje"], { minimo: -50, maximo: 50, absoluto_maximo: 1.5 });

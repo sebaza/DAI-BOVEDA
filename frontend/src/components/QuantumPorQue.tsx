@@ -67,6 +67,7 @@ export function QuantumPorQue({ r, cargando, ultima }: { r: ResultadoEjecucion; 
             ))}
           </div>
         ) : null}
+        {p.notaResultado ? <p className="text-sm text-[var(--portal-muted)]">{p.notaResultado}</p> : null}
         <details className="rounded-md border border-[var(--boveda-linea)] px-3">
           <summary className={SUMMARY}>{TX.comoCalcula.titulo}</summary>
           <div className="space-y-2 pb-3 text-sm leading-6 text-[var(--portal-fg)]">

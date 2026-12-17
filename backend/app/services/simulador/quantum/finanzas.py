@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Mapping, Sequence, Tuple
 
 import numpy as np
 
-from .palancas import CONTABLES, CONTABLES_COSTO, RANGOS, ErrorPalanca, Escenario, _anios_proyectados, _fracciones, _indices
+from .palancas import CONTABLES, CONTABLES_COSTO, CONTABLES_INSTITUCION, RANGOS, ErrorPalanca, Escenario, _anios_proyectados, _fracciones, _indices
 
 PAGADORES_INGRESO = ("gratuidad", "cae", "fscu", "becas_externas", "otros_beneficios", "saldo")
 PAGADORES_NO_PERCIBIDO = ("gratuidad_ucn", "rebaja_gratuidad", "becas_internas", "posicionamiento", "decil")
@@ -30,6 +30,7 @@ ETIQUETAS = {
     "becas_internas": "Becas internas", "posicionamiento": "Rebaja por posicionamiento", "decil": "Rebaja por decil"}
 SIN_DATOS = "No hay datos de ingresos cargados."
 SIN_COSTOS = "No hay datos de costos cargados."
+SIN_INSTITUCIONAL = "No hay datos de aportes del Estado cargados."
 
 
 @dataclass(frozen=True, eq=False)
@@ -214,6 +215,12 @@ def usa_costos(esc: Escenario) -> bool:
 
 _CAMPO = {"arancel": "arancel_pct", "cobertura_gratuidad": "cobertura_pp", "becas_propias": "becas_pct"}
 _CAMPO_COSTO = {"planta_academica": "planta_pct", "honorarios_hora": "honorarios_pct"}
+_CAMPO_INSTITUCION = {"afd": "afd_pct", "fbd": "fbd_pct"}
+
+
+def usa_institucion(esc: Escenario) -> bool:
+    """``esc`` uses an AFD or FBD lever (D151); it then needs finance, costs and the institutional totals."""
+    return any(lever.tipo in CONTABLES_INSTITUCION for lever in esc.palancas)
 
 
 def acumular(esc: Escenario, datos, campos: Mapping[str, str]) -> Dict[str, np.ndarray]:
@@ -243,15 +250,28 @@ def resolver_finanzas(esc: Escenario, datos) -> AjustesFinanzas:
     return AjustesFinanzas(**acumular(esc, datos, _CAMPO))
 
 
+def resolver_institucion(esc: Escenario, datos) -> Tuple[np.ndarray, np.ndarray]:
+    """``(afd_pct, fbd_pct)``, each ``(A,)`` by year (row 0 the cut year, always 0): the AFD and FBD levers of ``esc`` with the timing and summing rules
+    of ``acumular``. Their scope is the UCN, so every program carries the same value and the first one is read. ``esc`` is assumed validated."""
+    a = acumular(esc, datos, _CAMPO_INSTITUCION)
+    columna = lambda campo: a[campo][:, 0] if a[campo].shape[1] else np.zeros(a[campo].shape[0])
+    return columna("afd_pct"), columna("fbd_pct")
+
+
 def validar_finanzas(esc: Escenario, datos, fin: Finanzas | None, costos: Any = None) -> None:
     """``ErrorPalanca`` when ``esc`` uses an accounting lever and there is no finance data, uses a cost lever and there is no cost document
-    (``costos``: the aligned ``Costos`` or ``None``), or the levers add up beyond their range."""
+    (``costos``: the aligned ``Costos`` or ``None``), uses AFD or FBD and the cost document carries no institutional totals, or the levers add up
+    beyond their range."""
     if not usa_finanzas(esc):
         return
     if fin is None:
         raise ErrorPalanca("palancas", SIN_DATOS)
-    if usa_costos(esc) and costos is None:
+    if (usa_costos(esc) or usa_institucion(esc)) and costos is None:
         raise ErrorPalanca("palancas", SIN_COSTOS)
+    if usa_institucion(esc) and getattr(costos, "institucional", None) is None:
+        raise ErrorPalanca("palancas", SIN_INSTITUCIONAL)
     resolver_finanzas(esc, datos)
     if usa_costos(esc):
         acumular(esc, datos, _CAMPO_COSTO)
+    if usa_institucion(esc):
+        acumular(esc, datos, _CAMPO_INSTITUCION)

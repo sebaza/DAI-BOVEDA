@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { Banda, ContribucionVariable, ResultadoEjecucion, Serie } from "../quantum";
+import type { Banda, ContribucionVariable, ResultadoEjecucion, ResultadoSalud, Serie } from "../quantum";
 import { bloquesPorQue, frasePrincipal, porQue, tablaAportes, tipoAbierto, totales } from "../quantumPorQue";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 
@@ -210,5 +210,73 @@ describe("efectos muy pequeños y signos mixtos", () => {
     const [b] = bloquesPorQue(resultado({ dm: [0, 10, 5, -40], contribuciones: [k("matricula_nueva", { matricula: [0, 10, 5, -40], ingresos: [0, 10, -5, -45] })] }));
     assert.ok(b.pasos.includes("Cada cohorte se suma a las anteriores: en 2029 hay 40 estudiantes menos que en la base."));
     assert.ok(!b.pasos.some((s) => s.includes("crece")));
+  });
+});
+
+// ---- D151: AFD and FBD and the result of the whole UCN ----
+const M = 1e6;
+/** `salud` whose last reference moves the result of the UCN by `d` pesos in each year (scenario − base). */
+const conSalud = (r: ResultadoEjecucion, d: number[]): ResultadoEjecucion => {
+  const lado = (v: number[]) => ({ resultado: v });
+  r.salud = { historia: [], nota: "", referencias: [{ anio: 2025, matricula: 1, postgrado_otros: 0, base: lado([0, 0, 0, 0]), escenario: lado(d) }] } as unknown as ResultadoSalud;
+  return r;
+};
+
+describe("aportes del Estado: AFD y FBD", () => {
+  const dAfd = [0, 120 * M, 120 * M, 120 * M];
+  const rAfd = () => conSalud(resultado({ contribuciones: [k("afd", { resultado: dAfd })] }), dAfd);
+  it("opens with the lead sentence when only they move: the enrolment does not change but the result of the UCN does", () => {
+    assert.equal(frasePrincipal(rAfd()), "En 2029 la matrícula no cambia, pero el resultado de la UCN sube 120 M$.");
+    const baja = conSalud(resultado({ contribuciones: [k("fbd", { resultado: [0, -5 * M, -5 * M, -5 * M] })] }), [0, -5 * M, -5 * M, -5 * M]);
+    assert.equal(frasePrincipal(baja), "En 2029 la matrícula no cambia, pero el resultado de la UCN baja 5 M$.");
+  });
+  it("is not called ineffective when its only effect is the result of the UCN, but is when even that is zero", () => {
+    const [b] = bloquesPorQue(rAfd());
+    assert.equal(b.sinEfecto, false);
+    assert.equal(b.nombre, "Aporte Fiscal Directo (AFD)");
+    assert.equal(b.efecto, "+120 M$ de resultado de la UCN");
+    assert.deepEqual(b.pasos, ["Cambia un aporte del Estado para toda la UCN; no cambia la matrícula ni el ingreso por arancel.", "El resultado de la UCN de 2029 sube 120 M$."]);
+    assert.equal(b.supone, "Que el aporte no responde a la matrícula ni a los indicadores de la UCN. El modelo no calcula cómo se asigna.");
+    const [nada] = bloquesPorQue(conSalud(resultado({ contribuciones: [k("afd", { resultado: ceros })] }), ceros));
+    assert.equal(nada.sinEfecto, true);
+  });
+  it("says which reference year the result of the UCN uses, only when it moves", () => {
+    const r = rAfd();
+    const anio = r.salud!.referencias[r.salud!.referencias.length - 1].anio;
+    assert.match(porQue(r, null).notaResultado!, new RegExp(`usa los montos de ${anio} `));
+    assert.equal(porQue(resultado({ contribuciones: [k("matricula_nueva")] }), null).notaResultado, null);
+  });
+  it("is the same in a narrower view: the result of the UCN is never limited to the view", () => {
+    const [b] = bloquesPorQue(rAfd());   // the view data (income, margin, enrolment) is all zero, the UCN result is not
+    assert.equal(b.sinEfecto, false);
+    assert.equal(porQue(rAfd(), null).frase, "En 2029 la matrícula no cambia, pero el resultado de la UCN sube 120 M$.");
+  });
+  it("adds the column of the UCN result to the table, with the total of the last reference and the combination row", () => {
+    const d = [0, 100 * M, 100 * M, 150 * M];
+    const r = conSalud(resultado({ dm: [0, 40, 80, 120], contribuciones: [k("matricula_nueva", { matricula: [0, 40, 80, 120], resultado: [0, 30 * M, 60 * M, 90 * M] }), k("afd", { resultado: [0, 50 * M, 50 * M, 50 * M] })] }), d);
+    const t = tablaAportes(r)!;
+    assert.deepEqual(t.columnas.map((c) => c.texto), ["Matrícula 2029", "Egresos acumulados", "Resultado UCN 2029"]);
+    assert.deepEqual(t.filas.map((f) => f.etiqueta), ["Matrícula nueva", "Aporte Fiscal Directo (AFD)", "Efecto de combinarlas", "Total"]);
+    assert.equal(t.filas[0].celdas[2], "+90 M$");
+    assert.equal(t.filas[1].celdas[2], "+50 M$");
+    assert.equal(t.filas[2].celdas[2], "+10 M$");
+    assert.equal(t.filas[3].celdas[2], "+150 M$");
+  });
+  it("leaves the table as it was when a contribution has no result (older answer)", () => {
+    const r = conSalud(resultado({ dm: [0, 4, 8, 12], contribuciones: [k("matricula_nueva", { matricula: [0, 4, 8, 12] }), k("retencion_primer_anio", { matricula: [0, 4, 8, 12] })] }), [0, 0, 0, 0]);
+    assert.deepEqual(tablaAportes(r)!.columnas.map((c) => c.id), ["matricula", "egresos"]);
+  });
+  it("keeps the old behaviour for the other types: the lead sentence reads the viewed scope, not the UCN result", () => {
+    const r = conSalud(resultado({ contribuciones: [k("arancel", { resultado: [0, 9 * M, 9 * M, 9 * M] })] }), [0, 9 * M, 9 * M, 9 * M]);
+    assert.equal(frasePrincipal(r), null);
+    assert.equal(bloquesPorQue(r)[0].sinEfecto, true);
+  });
+  it("adds the result of the UCN as a last step to the planta, honorarios and arancel blocks when it moves", () => {
+    const r = conSalud(resultado({ dinero: { di: [0, 0, 0, 7 * M], dg: [0, 0, 0, -3 * M] }, contribuciones: [k("planta_academica", { margen: [0, 0, 0, -3 * M], resultado: [0, 0, 0, -4 * M] }), k("arancel", { ingreso: [0, 0, 0, 7 * M], no_percibido: ceros, resultado: [0, 0, 0, 8 * M] })] }), [0, 0, 0, 4 * M]);
+    const [planta, arancel] = bloquesPorQue(r);
+    assert.equal(planta.pasos[planta.pasos.length - 1], "En toda la UCN, el resultado de 2029 baja 4 M$.");
+    assert.equal(arancel.pasos[arancel.pasos.length - 1], "En toda la UCN, el resultado de 2029 sube 8 M$.");
+    const sin = bloquesPorQue(resultado({ contribuciones: [k("planta_academica", { margen: [0, 0, 0, -3 * M] })] }))[0];
+    assert.ok(!sin.pasos.some((t) => t.startsWith("En toda la UCN")));
   });
 });

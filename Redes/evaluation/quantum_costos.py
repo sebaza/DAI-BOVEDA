@@ -51,6 +51,26 @@ def _numero(valor: str) -> float:
     return 0.0 if valor in ("", "[NULL]") else float(valor)
 
 
+def _filas_r101(texto: str, requeridas: Sequence[str]) -> List[Dict[str, str]]:
+    """Raw rows (column -> text) of block ``R101 |`` (tab separated, header on the next line, until the first line with another column count).
+    ``ValueError`` when the block or any of the ``requeridas`` columns is missing."""
+    lineas = texto.splitlines()
+    inicio = next((i for i, l in enumerate(lineas) if l.startswith("R101 |")), None)
+    if inicio is None or inicio + 1 >= len(lineas):
+        raise ValueError("block R101 not found in the cost source")
+    cabecera = lineas[inicio + 1].split("\t")
+    faltan = [c for c in requeridas if c not in cabecera]
+    if faltan:
+        raise ValueError(f"R101 lacks the columns: {', '.join(faltan)}")
+    out: List[Dict[str, str]] = []
+    for linea in lineas[inicio + 2:]:
+        partes = linea.split("\t")
+        if len(partes) != len(cabecera):
+            break
+        out.append(dict(zip(cabecera, partes)))
+    return out
+
+
 def leer_costos(texto: str) -> List[Dict[str, Any]]:
     """Rows of block ``R101 |`` (tab separated, header on the next line, until the first line with another column count).
 
@@ -58,34 +78,49 @@ def leer_costos(texto: str) -> List[Dict[str, Any]]:
     (``total_costos`` minus the two, kept even when negative), ``investigacion`` (the part of ``planta`` the source books as research),
     ``total`` and ``aranceles_pregrado``. ``[NULL]`` counts as 0.
     """
-    lineas = texto.splitlines()
-    inicio = next((i for i, l in enumerate(lineas) if l.startswith("R101 |")), None)
-    if inicio is None or inicio + 1 >= len(lineas):
-        raise ValueError("block R101 not found in the cost source")
-    cabecera = lineas[inicio + 1].split("\t")
-    ix = {nombre: i for i, nombre in enumerate(cabecera)}
     requeridas = ("anio_info", "unidad_analisis", "seccion_analisis", "rentas_docencia", "rentas_investigacion", "rentas_sin_distribuir",
                   "honorarios_con_estudiantes", "honorarios_sin_estudiantes", "honorarios_sin_distribuir", "total_costos", "aranceles_pregrado")
-    faltan = [c for c in requeridas if c not in ix]
-    if faltan:
-        raise ValueError(f"R101 lacks the columns: {', '.join(faltan)}")
     out: List[Dict[str, Any]] = []
-    for linea in lineas[inicio + 2:]:
-        partes = linea.split("\t")
-        if len(partes) != len(cabecera):
-            break
-
+    for fila in _filas_r101(texto, requeridas):
         def n(col: str) -> float:
-            return _numero(partes[ix[col]])
+            return _numero(fila[col])
 
         planta = n("rentas_docencia") + n("rentas_investigacion") + n("rentas_sin_distribuir")
         honorarios = n("honorarios_con_estudiantes") + n("honorarios_sin_estudiantes") + n("honorarios_sin_distribuir")
         total = n("total_costos")
-        out.append({"anio": int(partes[ix["anio_info"]]), "unidad": partes[ix["unidad_analisis"]].strip(),
-                    "seccion": partes[ix["seccion_analisis"]].strip(), "planta": planta, "honorarios": honorarios,
+        out.append({"anio": int(fila["anio_info"]), "unidad": fila["unidad_analisis"].strip(),
+                    "seccion": fila["seccion_analisis"].strip(), "planta": planta, "honorarios": honorarios,
                     INVESTIGACION: n("rentas_investigacion"),
                     "otros": total - planta - honorarios, "total": total, "aranceles_pregrado": n("aranceles_pregrado")})
     return out
+
+
+CAMPOS_INSTITUCIONAL = ("anio", "aranceles_pregrado", "aranceles_postgrado", "afd", "fbd", "otros_ingresos", "ingresos", "costos", "honorarios")
+
+
+def leer_institucional(texto: str) -> List[Dict[str, Any]]:
+    """Institution totals (D151) of block ``R101 |``: one row per year, sorted, adding EVERY unit of the block.
+
+    Per row: ``anio``, ``aranceles_pregrado``, ``aranceles_postgrado``, ``afd``, ``fbd``, ``otros_ingresos`` (``total_ingresos`` minus those four,
+    kept even when negative), ``ingresos`` (``total_ingresos``), ``costos`` (``total_costos``) and ``honorarios`` (the three ``honorarios_*``).
+    ``[NULL]`` counts as 0; a missing column is a ``ValueError``. These are amounts of the whole university: the document is aggregate only."""
+    requeridas = ("anio_info", "aranceles_pregrado", "aranceles_postgrado", "afd", "fbd", "total_ingresos", "honorarios_con_estudiantes",
+                  "honorarios_sin_estudiantes", "honorarios_sin_distribuir", "total_costos")
+    por_anio: Dict[int, Dict[str, float]] = {}
+    for fila in _filas_r101(texto, requeridas):
+        def n(col: str) -> float:
+            return _numero(fila[col])
+
+        acum = por_anio.setdefault(int(fila["anio_info"]), {c: 0.0 for c in CAMPOS_INSTITUCIONAL[1:]})
+        acum["aranceles_pregrado"] += n("aranceles_pregrado")
+        acum["aranceles_postgrado"] += n("aranceles_postgrado")
+        acum["afd"] += n("afd")
+        acum["fbd"] += n("fbd")
+        acum["otros_ingresos"] += n("total_ingresos") - n("aranceles_pregrado") - n("aranceles_postgrado") - n("afd") - n("fbd")
+        acum["ingresos"] += n("total_ingresos")
+        acum["costos"] += n("total_costos")
+        acum["honorarios"] += n("honorarios_con_estudiantes") + n("honorarios_sin_estudiantes") + n("honorarios_sin_distribuir")
+    return [{"anio": a, **v} for a, v in sorted(por_anio.items())]
 
 
 # ------------------------------------------------------------------------------------------------------ SQL (read-only, aggregates only)
@@ -256,13 +291,14 @@ def repartir(costos: Iterable[Mapping[str, Any]], inscripciones: Iterable[Mappin
 # ------------------------------------------------------------------------------------------------------ document
 def armar_documento(reparto: Mapping[str, Any], matricula: Iterable[Mapping[str, Any]], facultad_por_programa: Mapping[str, str],
                     programas_quantum: Iterable[str], ahora: datetime, anio_base: int = ANIO_BASE,
-                    matricula_ingresos: Optional[Mapping[str, float]] = None) -> Dict[str, Any]:
+                    matricula_ingresos: Optional[Mapping[str, float]] = None,
+                    institucional: Optional[Sequence[Mapping[str, Any]]] = None) -> Dict[str, Any]:
     """``{"meta", "programas"}``: per Quantum program planta/honorarios/otros of the base year, its base enrolment and where the figure comes from.
 
     A program with no weight in the base year keeps its amounts at 0, is marked ``sin_datos`` and is listed in ``meta`` (the engine falls back
     to its faculty later). Any office cost such a program had received goes to ``sin_repartir``, so the document still adds up to the source.
     ``n_base`` is the enrolment of the revenue document when it has one (students who pay without taking courses count there), else the students
-    with courses.
+    with courses. ``institucional`` (D151, ``leer_institucional``) adds ``meta.institucional = {"anios": [...]}``: the totals of the whole university.
     """
     buckets = {b: dict(v) for b, v in reparto["buckets"].items()}
     base = defaultdict(float)
@@ -287,6 +323,8 @@ def armar_documento(reparto: Mapping[str, Any], matricula: Iterable[Mapping[str,
             "programas_sin_datos": sin_datos,
             "cobertura": {k: cob[k] for k in ("intentos_total", "intentos_cruzados", "intentos_sin_cruce", "intentos_sin_seccion")},
             "supuestos": list(SUPUESTOS)}
+    if institucional:
+        meta["institucional"] = {"anios": [dict(f) for f in institucional]}
     return {"meta": meta, "programas": programas}
 
 
@@ -456,14 +494,40 @@ def puede_escribir(pasa: bool, forzar: bool = False) -> bool:
 
 
 # ------------------------------------------------------------------------------------------------------ CLI (controller only)
-def main(argv: Optional[Sequence[str]] = None) -> int:
+AYUDA_SOLO_INSTITUCIONAL = ("adds or replaces only the institution totals (meta.institucional, D151) in the meta row of an existing version of "
+                            "neural_mart.quantum_costos, from --fuente (writes one row key, recomputes nothing); without a value it takes the latest version. "
+                            "Restart the local backend afterwards (reiniciar el backend local): it caches each version")
+
+
+def leer_argumentos(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fuente", type=Path, default=FUENTE_POR_DEFECTO, help="R101 cost source (tab separated)")
     parser.add_argument("--out", type=Path, default=RAIZ / "artefactos" / "quantum_costos.json")
     parser.add_argument("--informe", type=Path, default=RAIZ / "artefactos" / "quantum_costos_informe.txt")
     parser.add_argument("--escribir", action="store_true", help="INSERT the version into neural_mart.quantum_costos on the dev database")
     parser.add_argument("--forzar", action="store_true", help="write even when the report does not pass")
-    args = parser.parse_args(argv)
+    parser.add_argument("--solo-institucional", nargs="?", const="", default=None, metavar="VERSION", help=AYUDA_SOLO_INSTITUCIONAL)
+    return parser.parse_args(argv)
+
+
+def solo_institucional(conn, version: str, fuente: Path) -> Tuple[str, List[int]]:
+    """Reads only the source file and updates ``meta.institucional`` of ``version`` (``""``: the latest version). Returns ``(version, years)``."""
+    from pipelines.marts import quantum_costos as MC
+
+    institucional = leer_institucional(fuente.read_text(encoding="utf-8"))
+    usada = version or MC.ultima_version(conn)
+    MC.reemplazar_institucional(conn, usada, institucional)
+    return usada, [int(f["anio"]) for f in institucional]
+
+
+def resumen_institucional(version: str, anios: Sequence[int]) -> str:
+    """The line the command prints: version and years, never amounts."""
+    return (f"institucional de {version}: {len(anios)} años ({', '.join(str(a) for a in anios)}) en la fila meta. "
+            "Reinicie el backend local: guarda en memoria cada versión.")
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = leer_argumentos(argv)
     try:
         from datetime import timezone
 
@@ -473,7 +537,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         from pipelines.marts.quantum_tasas import a_json
         from psycopg.rows import dict_row
 
-        costos = leer_costos(args.fuente.read_text(encoding="utf-8"))
+        if args.solo_institucional is not None:
+            with dev_connection() as dev:
+                version, anios = solo_institucional(dev, args.solo_institucional, args.fuente)
+            print(resumen_institucional(version, anios))
+            return 0
+        texto_fuente = args.fuente.read_text(encoding="utf-8")
+        costos = leer_costos(texto_fuente)
         with dev_connection() as dev:
             facultades, programas = _programas_de_tasas(dev)
             with dev.cursor(row_factory=dict_row) as cur:
@@ -485,7 +555,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 matricula_ingresos = {str(f["cod_programa"]): float(f["n"] or 0) for f in cur.fetchall()}
         repartos = {a: repartir(costos, inscripciones, matricula, facultades, programas, a) for a in ANIOS_PESOS}
         doc = armar_documento(repartos[ANIO_BASE], matricula, facultades, programas, datetime.now(timezone.utc),
-                              matricula_ingresos=matricula_ingresos)
+                              matricula_ingresos=matricula_ingresos, institucional=leer_institucional(texto_fuente))
         texto = informe(repartos, doc, facultades, costos)
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(a_json(doc), encoding="utf-8")

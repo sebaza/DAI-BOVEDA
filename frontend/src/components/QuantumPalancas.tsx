@@ -65,7 +65,9 @@ export function QuantumPalancas(p: PropsPalancas) {
             return ofrecida || (e.extras ?? []).length > 0 ? [{ tipo, d, e, ofrecida }] : [];
           });
           const avisoCostos = g.id === "finanzas" && !!p.costosDisponible && p.vista.tipo === "carreras";
-          if (filas.length === 0 && !avisoCostos) return null;
+          // D151: AFD y FBD solo rigen para toda la UCN; en otra vista se avisa (el servidor las ofrece solo con los datos de la planilla, que el descriptor de toda la UCN trae).
+          const avisoEstado = g.id === "estado" && p.vista.tipo !== "ucn" && g.tipos.some((tipo) => p.descriptores.some((x) => x.tipo === tipo));
+          if (filas.length === 0 && !avisoCostos && !avisoEstado) return null;
           return (
             <div key={g.id} role="group" aria-labelledby={`quantum-palancas-g-${g.id}`}>
               <h4 id={`quantum-palancas-g-${g.id}`} className="mb-2 text-sm font-semibold text-[var(--portal-fg)]">{QUANTUM_TEXTOS.tablero.riel.grupos[g.id]}</h4>
@@ -78,6 +80,7 @@ export function QuantumPalancas(p: PropsPalancas) {
                 ))}
               </ul>
               {avisoCostos ? <p className="mt-2 text-sm text-[var(--portal-muted)]">{TX.costos.soloAlcanceAmplio}</p> : null}
+              {avisoEstado ? <p className="mt-2 text-sm text-[var(--portal-muted)]">{TX.estado.soloUcn}</p> : null}
             </div>
           );
         })}

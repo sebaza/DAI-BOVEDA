@@ -48,7 +48,9 @@ QUE_HACE: QueHace = {
     "becas_propias": "Cambia, en porcentaje, las rebajas propias de la UCN (becas, posicionamiento, decil) de quienes no tienen gratuidad.",
     "titulacion": "Mueve, en puntos porcentuales, la parte de los egresados que obtiene el título.",
     "planta_academica": "Cambia, en porcentaje, la planta académica (costo directo). Solo para toda la UCN, una sede o una facultad.",
-    "honorarios_hora": "Cambia, en porcentaje, los honorarios por hora (costo directo). Solo para toda la UCN, una sede o una facultad."}
+    "honorarios_hora": "Cambia, en porcentaje, los honorarios por hora (costo directo). Solo para toda la UCN, una sede o una facultad.",
+    "afd": "Cambia, en porcentaje, el Aporte Fiscal Directo (AFD) de la planilla de ingresos. Solo para toda la UCN (regla contable: no cambia la matrícula).",
+    "fbd": "Cambia, en porcentaje, el Fondo Basal por Desempeño (FBD) de la planilla de ingresos. Solo para toda la UCN (regla contable: no cambia la matrícula)."}
 _OFRECIDAS = tuple(QUE_HACE)
 
 

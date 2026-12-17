@@ -211,7 +211,7 @@ export const QUANTUM_TEXTOS = {
     titulo: "Variables",
     ayuda: "Los cambios quedan guardados en cada carrera; cambie el alcance para ajustar otra.",
     ayudaDetalle: "Cada variable se aplica a todo el alcance elegido; en un grupo de carreras, el valor se aplica a cada carrera.",
-    nombresCortos: { matricula_nueva: "Matrícula nueva", vacantes: "Vacantes", retencion_primer_anio: "Retención", salida_posterior: "Salida", egreso_oportuno: "Egreso", titulacion: "Titulación", arancel: "Arancel", cobertura_gratuidad: "Gratuidad", becas_propias: "Becas", planta_academica: "Planta", honorarios_hora: "Honorarios" },
+    nombresCortos: { matricula_nueva: "Matrícula nueva", vacantes: "Vacantes", retencion_primer_anio: "Retención", salida_posterior: "Salida", egreso_oportuno: "Egreso", titulacion: "Titulación", arancel: "Arancel", cobertura_gratuidad: "Gratuidad", becas_propias: "Becas", planta_academica: "Planta", honorarios_hora: "Honorarios", afd: "AFD", fbd: "FBD" },
     sinPalancas: "Sin variables activas: se muestra la línea base.",
     nombres: {
       matricula_nueva: "Matrícula nueva",
@@ -225,6 +225,8 @@ export const QUANTUM_TEXTOS = {
       becas_propias: "Becas propias",
       planta_academica: "Planta académica",
       honorarios_hora: "Honorarios por hora",
+      afd: "Aporte Fiscal Directo (AFD)",
+      fbd: "Fondo Basal por Desempeño (FBD)",
     },
     unidades: { porcentaje: "%", pp: "puntos", absoluto: "personas", personas: "vacantes" },
     valor: "Valor",
@@ -319,6 +321,15 @@ export const QUANTUM_TEXTOS = {
         honorarios_hora: "Los honorarios ya siguen a la matrícula por sí solos; esta variable cambia su precio.",
       },
       soloAlcanceAmplio: "Planta y honorarios se fijan para la UCN, una sede o una facultad, porque un académico atiende a varias carreras.",
+    },
+    // D151: aportes del Estado, solo para toda la UCN.
+    estado: {
+      ayuda: {
+        afd: "Cambia el aporte de la planilla de ingresos y costos; no cambia la matrícula ni el arancel. El modelo no calcula cómo se asigna ni si responde a los indicadores de la UCN.",
+        fbd: "Cambia el fondo de la planilla de ingresos y costos; no cambia la matrícula ni el arancel. El modelo no calcula cómo se asigna ni si responde a los indicadores de la UCN.",
+      },
+      alcance: "toda la UCN",
+      soloUcn: "AFD y FBD se fijan para toda la UCN.",
     },
     vacantesUnidad: "{signo}{n} vacantes",
     errorGeneral: "Hay un problema con el escenario",
@@ -612,7 +623,7 @@ export const QUANTUM_TEXTOS = {
     },
     riel: {
       etiqueta: "Variables del escenario",
-      grupos: { matricula: "Matrícula", tasas: "Tasas", finanzas: "Finanzas" },
+      grupos: { matricula: "Matrícula", tasas: "Tasas", finanzas: "Finanzas", estado: "Aportes del Estado" },
       abrir: "Variables",
       activa: "1 activa",
       activas: "{n} activas",
@@ -740,6 +751,7 @@ export const QUANTUM_TEXTOS = {
       conTitulos: "En {anio} la matrícula no cambia, pero entre {desde} y {hasta} habría {cifra}.",
       ingreso: "el ingreso por arancel {verbo} {monto}",
       margen: "el margen de docencia {verbo} {monto}",
+      resultado: "el resultado de la UCN {verbo} {monto}",
       y: " y ",
     },
     tabla: {
@@ -750,11 +762,13 @@ export const QUANTUM_TEXTOS = {
       egresos: "Egresos acumulados",
       ingreso: "Ingreso {anio}",
       margen: "Margen {anio}",
+      resultado: "Resultado UCN {anio}",
       combinar: "Efecto de combinarlas",
       total: "Total",
       nota: "Las variables se influyen entre sí: por eso la suma de las partes no siempre da el total.",
     },
-    bloque: { supone: "Qué supone", efectoSep: " · ", estudiantes: "{cifra} en {anio}", titulados: "{cifra} titulados acumulados", ingreso: "{cifra} de ingreso", margen: "{cifra} de margen", minimo: "efecto menor a un estudiante en {anio}" },
+    notaResultado: "El resultado de la UCN usa los montos de {anio} y el arancel ajustado a la planilla; por eso no coincide con el margen.",
+    bloque: { supone: "Qué supone", efectoSep: " · ", estudiantes: "{cifra} en {anio}", titulados: "{cifra} titulados acumulados", ingreso: "{cifra} de ingreso", margen: "{cifra} de margen", resultado: "{cifra} de resultado de la UCN", minimo: "efecto menor a un estudiante en {anio}" },
     comoCalcula: {
       titulo: "Cómo calcula el modelo",
       pasos: [
@@ -811,6 +825,9 @@ export const QUANTUM_TEXTOS = {
       planta: "Cambia el costo de los académicos de planta; el ingreso y la matrícula quedan igual.",
       honorarios: "Cambia el pago a profesores por hora, que además sigue a la cantidad de estudiantes.",
       margen: "El margen de docencia de {hasta} {margen}.",
+      resultadoUcn: "En toda la UCN, el resultado de {hasta} {resultado}.",
+      estado: "Cambia un aporte del Estado para toda la UCN; no cambia la matrícula ni el ingreso por arancel.",
+      estadoResultado: "El resultado de la UCN de {hasta} {resultado}.",
       margenPlanta: "El margen de docencia de {hasta} {margen}, con la investigación incluida en el costo de planta.",
     },
     supone: {
@@ -822,6 +839,42 @@ export const QUANTUM_TEXTOS = {
       cobertura_gratuidad: "Que tener o perder la gratuidad no cambia la matrícula ni la permanencia.",
       becas_propias: "Que las becas no cambian la matrícula ni la permanencia.",
       costo: "Que la dotación no cambia la retención ni la aprobación. Ese efecto no está medido.",
+      estado: "Que el aporte no responde a la matrícula ni a los indicadores de la UCN. El modelo no calcula cómo se asigna.",
+    },
+  },
+  // Salud financiera de toda la UCN (D151): ingresos y costos totales de la planilla «Análisis de Ingresos y Costos» anclados a un año de referencia.
+  salud: {
+    titulo: "Salud financiera de la UCN",
+    sub: "Resultado de toda la universidad: ingresos totales menos costos totales, con los montos de la planilla «Análisis de Ingresos y Costos». No depende del alcance que está viendo.",
+    palabras: { superavit: "superávit", deficit: "déficit" },
+    lider: "En {anio} la UCN tendría un {palabra} de {x} M$ con su escenario ({base} en la base).",
+    liderBase: "En {anio} la UCN tendría un {palabra} de {x} M$ en la base.",
+    base: "{palabra} de {x} M$",
+    rango: "Entre {p5} y {p95} M$ según la matrícula.",
+    sensibilidad: "El resultado depende del año de referencia: con los montos de {r1} sería {a} M$; con los de {r2}, {b} M$.",
+    sensibilidadUna: "El resultado depende del año de referencia: con los montos de {r1} sería {a} M$.",
+    noPronostico: "No tome el signo como un pronóstico: use la diferencia entre escenarios.",
+    referencia: { etiqueta: "Año de referencia", ayuda: "Montos de la planilla de ese año, en pesos de ese año." },
+    tarjetas: { resultado: "Resultado {anio}", ingresos: "Ingresos totales {anio}", costos: "Costos totales {anio}", estado: "Depende del Estado {anio}", base: "Base {base}", diferencia: "Diferencia {dif}", sinCambio: "Sin cambio", estadoAyuda: "Parte del ingreso que llega por gratuidad, AFD y FBD.", estadoPartes: "Gratuidad, AFD y FBD" },
+    grafico: {
+      titulo: "Resultado por año (M$)", aria: "Resultado de la UCN por año en millones de pesos: planilla, base, escenario y rango según la matrícula, con los montos de {anio}",
+      pie: "Montos de {anio}, en M$. La banda es el rango de 5 a 95 % de la matrícula; no cubre error en los montos, los costos ni los aportes del Estado.",
+      planilla: "Planilla", base: "Base", escenario: "Escenario", banda: "Rango según la matrícula", cero: "Equilibrio",
+    },
+    tabla: {
+      columnas: { anio: "Año", aranceles: "Aranceles", afd: "AFD", fbd: "FBD", postgrado: "Postgrado y otros", ingresos: "Ingresos", costos: "Costos", base: "Resultado base", escenario: "Resultado escenario", rango: "Rango" },
+      planilla: "{anio} (planilla)", sin: "—", nota: "Las columnas de montos son las del escenario; en la planilla, las de ese año.",
+    },
+    leerlo: {
+      titulo: "Cómo leerlo",
+      items: [
+        "Los montos son los del año de referencia elegido, en pesos de ese año y sin inflación.",
+        "El arancel se ajusta para que el año de referencia coincida con la planilla.",
+        "El AFD, el FBD, el postgrado y los costos centrales se mantienen constantes mientras usted no los mueva.",
+        "El AFD y el FBD no responden a la matrícula en el modelo.",
+        "Fuente: planilla «Análisis de Ingresos y Costos».",
+        "No incluye inversiones, deuda ni otros fondos que no estén en esa planilla.",
+      ],
     },
   },
   metodologia: {

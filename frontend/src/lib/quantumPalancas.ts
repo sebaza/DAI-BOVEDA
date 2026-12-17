@@ -1,9 +1,9 @@
 // Lógica pura de las palancas de DAI Quantum: estado del formulario <-> Escenario del backend, alcance y errores 422. Sin React ni DOM.
 import type { AfectaA, Alcance, Aplicacion, CatalogoPrograma, Escenario, HistoricoPalanca, OrigenTexto, PalancaDescriptor, ReferenciaHistorica, TipoAlcance, TipoPalanca, UnidadPalanca } from "./quantum";
-import { PALANCAS_DE_COSTO, REFERENCIAS_HISTORICAS, escenarioBase, formatoCifra, formatoDiferencia, formatoPorcentaje } from "./quantum";
+import { PALANCAS_DE_COSTO, PALANCAS_DE_DESTINO_FIJO, PALANCAS_DE_ESTADO, REFERENCIAS_HISTORICAS, escenarioBase, formatoCifra, formatoDiferencia, formatoPorcentaje } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
-export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion", "arancel", "cobertura_gratuidad", "becas_propias", "planta_academica", "honorarios_hora"];
+export const ORDEN_PALANCAS: readonly TipoPalanca[] = ["matricula_nueva", "vacantes", "retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion", "arancel", "cobertura_gratuidad", "becas_propias", "planta_academica", "honorarios_hora", "afd", "fbd"];
 export const NOMBRE_SIN_TITULO = "Escenario";
 /** Las dos variables de salida que pueden actuar sobre una sola salida (D141). */
 export const VARIABLES_CON_AFECTA: readonly TipoPalanca[] = ["retencion_primer_anio", "salida_posterior"];
@@ -68,16 +68,19 @@ export function estadosIniciales(descriptores: readonly PalancaDescriptor[], gru
 }
 
 /**
- * La variable se ofrece en la vista. Las de costo (planta y honorarios) solo existen si el descriptor del alcance elegido las trae: el servidor no las ofrece
- * en una vista de carreras ni sin datos de costos. Mientras ese descriptor se carga (`null`), solo se ocultan en una vista de carreras. Las demás, siempre.
+ * La variable se ofrece en la vista. Las de costo (planta y honorarios) y las del Estado (AFD y FBD, D151) solo existen si el descriptor del alcance elegido las
+ * trae: el servidor no las ofrece sin sus datos, ni planta y honorarios en una vista de carreras, ni AFD y FBD fuera de toda la UCN. Mientras ese descriptor se
+ * carga (`null`), planta y honorarios se ocultan solo en una vista de carreras y AFD y FBD en cualquier vista que no sea toda la UCN. Las demás, siempre.
  */
 export function variableOfrecida(tipo: TipoPalanca, vista: Alcance, descriptoresAlcance: readonly PalancaDescriptor[] | null): boolean {
-  if (!PALANCAS_DE_COSTO.includes(tipo)) return true;
-  return descriptoresAlcance ? descriptoresAlcance.some((d) => d.tipo === tipo) : vista.tipo !== "carreras";
+  if (!PALANCAS_DE_DESTINO_FIJO.includes(tipo)) return true;
+  if (descriptoresAlcance) return descriptoresAlcance.some((d) => d.tipo === tipo);
+  return PALANCAS_DE_ESTADO.includes(tipo) ? vista.tipo === "ucn" : vista.tipo !== "carreras";
 }
 
-/** «N carreras · por carrera» para una palanca sobre un grupo; `null` para una sola carrera o sin dato (vacantes van por tramo de cada carrera). */
+/** «N carreras · por carrera» para una palanca sobre un grupo; `null` para una sola carrera o sin dato (vacantes van por tramo de cada carrera). AFD y FBD son un monto único de la UCN. */
 export function alcanceDeLaPalanca(d: PalancaDescriptor, grupal: boolean): string | null {
+  if (PALANCAS_DE_ESTADO.includes(d.tipo as TipoPalanca)) return QUANTUM_TEXTOS.palancas.estado.alcance;
   if (!grupal || d.carreras === null || d.tipo === "vacantes") return null;
   return d.carreras === 1 ? QUANTUM_TEXTOS.palancas.alcanceUna : QUANTUM_TEXTOS.palancas.alcanceGrupo.replace("{n}", String(d.carreras));
 }
@@ -179,8 +182,8 @@ export function construirEscenario(p: ParamsEscenario): Escenario {
     palancas: todosLosAjustes(p.estados)
       .filter(estaActiva)
       .map((e) => {
-        // Las variables de costo conservan su destino (UCN, sede o facultad): convertirlo en las carreras de la vista las enviaría como «carreras», que el motor rechaza.
-        const destino = e.destino ? (p.catalogo && !PALANCAS_DE_COSTO.includes(e.tipo) ? destinoEfectivo(e.destino, p.catalogo, p.alcance) : e.destino) : p.alcance;
+        // Las variables de costo y las del Estado conservan su destino (UCN, sede o facultad; el Estado, solo UCN): convertirlo en las carreras de la vista las enviaría como «carreras», que el motor rechaza.
+        const destino = e.destino ? (p.catalogo && !PALANCAS_DE_DESTINO_FIJO.includes(e.tipo) ? destinoEfectivo(e.destino, p.catalogo, p.alcance) : e.destino) : p.alcance;
         return {
           tipo: e.tipo, alcance: { tipo: destino.tipo, valores: [...destino.valores] }, valor: e.referencia ? 0 : valorNumerico(e.valor), unidad: e.unidad,
           aplicacion: aplicacionDe(e, p.aniosProyectados), ...(e.referencia ? { referencia: e.referencia } : {}), ...afectaEnviada(e.tipo, e.afecta),

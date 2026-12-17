@@ -1,8 +1,8 @@
 // Lógica pura de «Por qué cambia» (D150): con las cifras de la propia corrida (el aporte de cada tipo de variable por separado, `contribuciones`, y la
 // diferencia total escenario − base) arma la frase principal, la tabla de aportes y los pasos de cada variable. Solo usa el resultado `r` (nunca los controles,
 // que pueden ir adelante mientras se recalcula) y no imprime el valor de la variable. Sin React ni DOM.
-import type { ContribucionVariable, ResultadoEjecucion } from "./quantum";
-import { formatoCifra, formatoDiferencia, formatoPorcentajeFirmado } from "./quantum";
+import type { ContribucionVariable, ResultadoEjecucion, TipoPalanca } from "./quantum";
+import { PALANCAS_DE_ESTADO, formatoCifra, formatoDiferencia, formatoPorcentajeFirmado } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.porQue;
@@ -10,6 +10,7 @@ const NOMBRES = QUANTUM_TEXTOS.palancas.nombres as Record<string, string>;
 const suma = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 
 type Unidad = keyof typeof TX.unidades;
+const esDelEstado = (tipo: string): boolean => PALANCAS_DE_ESTADO.includes(tipo as TipoPalanca);
 
 // ---- Redondeo y formato ----
 /** Personas: se redondean a enteros. */
@@ -51,25 +52,31 @@ interface Contexto {
   primero: number;
   conIngreso: boolean;
   conMargen: boolean;
+  /** D151: hay salud de la UCN y alguna variable del Estado (AFD o FBD) entre los aportes: solo entonces el resultado de la UCN entra en las frases. */
+  conEstado: boolean;
 }
-function contexto(r: Pick<ResultadoEjecucion, "anios" | "finanzas">): Contexto {
+type EntradaContexto = Pick<ResultadoEjecucion, "anios" | "finanzas" | "salud" | "contribuciones">;
+function contexto(r: EntradaContexto): Contexto {
   const u = r.anios.length - 1;
   const desde = r.anios.length > 1 ? 1 : 0;
-  return { u, desde, anio: r.anios[u], primero: r.anios[desde], conIngreso: !!r.finanzas, conMargen: !!r.finanzas?.margen };
+  return { u, desde, anio: r.anios[u], primero: r.anios[desde], conIngreso: !!r.finanzas, conMargen: !!r.finanzas?.margen, conEstado: !!r.salud?.referencias.length && !!r.contribuciones?.some((k) => esDelEstado(k.tipo)) };
 }
 
 /** Cambio de cada cifra entre el escenario y la base, tal como lo muestran las tarjetas: matrícula e ingreso del último año, flujos acumulados. */
-export interface Totales { matricula: number; egresos: number; titulados: number | null; ingreso: number | null; margen: number | null }
-export function totales(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas">): Totales {
+export interface Totales { matricula: number; egresos: number; titulados: number | null; ingreso: number | null; margen: number | null; resultado: number | null }
+export function totales(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas"> & Partial<Pick<ResultadoEjecucion, "salud" | "contribuciones">>): Totales {
   const c = contexto(r);
   const acum = (bandas: readonly { esperado: number }[]) => suma(bandas.slice(c.desde).map((b) => b.esperado));
   const f = r.finanzas;
+  // El resultado de toda la UCN, con el último año de referencia (el mismo de `contribuciones[].resultado`).
+  const ref = r.salud?.referencias[r.salud.referencias.length - 1];
   return {
     matricula: r.escenario.matricula_activa[c.u].esperado - r.base.matricula_activa[c.u].esperado,
     egresos: acum(r.escenario.egresos) - acum(r.base.egresos),
     titulados: r.base.titulados && r.escenario.titulados ? acum(r.escenario.titulados) - acum(r.base.titulados) : null,
     ingreso: f ? f.ingreso_escenario[c.u].esperado - f.ingreso_base[c.u].esperado : null,
     margen: f?.margen ? f.margen.margen_escenario[c.u].esperado - f.margen.margen_base[c.u].esperado : null,
+    resultado: ref ? ref.escenario.resultado[c.u] - ref.base.resultado[c.u] : null,
   };
 }
 
@@ -79,23 +86,27 @@ function cifrasDe(k: ContribucionVariable, c: Contexto) {
   return {
     matricula: k.matricula[c.u], egresos: acum(k.egresos), titulados: k.titulados ? acum(k.titulados) : null, ingresos: acum(k.ingresos), salidas: acum(k.salidas),
     ingreso: k.ingreso ? k.ingreso[c.u] : null, noPercibido: k.no_percibido ? k.no_percibido[c.u] : null, margen: k.margen ? k.margen[c.u] : null,
+    resultado: k.resultado ? k.resultado[c.u] : null,
   };
 }
 
-/** Hay alguna diferencia visible (en personas o en M$) entre el escenario y la base. */
-const hayCambio = (t: Totales): boolean =>
-  !esCeroPersonas(t.matricula) || !esCeroPersonas(t.egresos) || (t.titulados !== null && !esCeroPersonas(t.titulados)) || (t.ingreso !== null && !esCeroDinero(t.ingreso)) || (t.margen !== null && !esCeroDinero(t.margen));
+/** El resultado de la UCN cambia de forma visible y cuenta en las frases (solo con variables del Estado entre los aportes: el resto se lee en la vista). */
+const cambiaResultado = (t: Totales, c: Contexto): boolean => c.conEstado && t.resultado !== null && !esCeroDinero(t.resultado);
 
-/** La variable no mueve nada en este alcance: ninguna serie pasa de 0 en ningún año (ni en personas ni en M$). */
+/** Hay alguna diferencia visible (en personas o en M$) entre el escenario y la base. */
+const hayCambio = (t: Totales, c: Contexto): boolean =>
+  !esCeroPersonas(t.matricula) || !esCeroPersonas(t.egresos) || (t.titulados !== null && !esCeroPersonas(t.titulados)) || (t.ingreso !== null && !esCeroDinero(t.ingreso)) || (t.margen !== null && !esCeroDinero(t.margen)) || cambiaResultado(t, c);
+
+/** La variable no mueve nada en este alcance: ninguna serie pasa de 0 en ningún año (ni en personas ni en M$). AFD y FBD mueven el resultado de toda la UCN, que cuenta. */
 function sinEfecto(k: ContribucionVariable): boolean {
   const gente = [k.matricula, k.ingresos, k.egresos, k.salidas, ...(k.titulados ? [k.titulados] : [])];
-  const dinero = [...(k.ingreso ? [k.ingreso] : []), ...(k.no_percibido ? [k.no_percibido] : []), ...(k.margen ? [k.margen] : [])];
+  const dinero = [...(k.ingreso ? [k.ingreso] : []), ...(k.no_percibido ? [k.no_percibido] : []), ...(k.margen ? [k.margen] : []), ...(k.resultado && esDelEstado(k.tipo) ? [k.resultado] : [])];
   return gente.every((xs) => xs.every(esCeroPersonas)) && dinero.every((xs) => xs.every(esCeroDinero));
 }
 
 // ---- Frase principal ----
 /** «En 2036 habría 1.290 estudiantes más que en la base (+10,0 %).»; si la matrícula no cambia, dice qué otra cifra cambia (ingreso, margen, titulados). `null` sin diferencias. */
-export function frasePrincipal(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas">): string | null {
+export function frasePrincipal(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas"> & Partial<Pick<ResultadoEjecucion, "salud" | "contribuciones">>): string | null {
   const c = contexto(r);
   const t = totales(r);
   const L = TX.lider;
@@ -104,11 +115,12 @@ export function frasePrincipal(r: Pick<ResultadoEjecucion, "anios" | "base" | "e
   if (cifra) {
     return base === 0 ? poner(L.estudiantesSinPct, { anio: String(c.anio), cifra }) : poner(L.estudiantes, { anio: String(c.anio), cifra, pct: formatoPorcentajeFirmado((t.matricula / base) * 100) });
   }
-  if (!hayCambio(t)) return null;
+  if (!hayCambio(t, c)) return null;
   const partes: string[] = [];
   const verbo = (x: number) => (x > 0 ? TX.palabras.sube : TX.palabras.baja);
   if (t.ingreso !== null && !esCeroDinero(t.ingreso)) partes.push(poner(L.ingreso, { verbo: verbo(t.ingreso), monto: `${formatoCifra(Math.abs(millones(t.ingreso)))} M$` }));
   if (t.margen !== null && !esCeroDinero(t.margen)) partes.push(poner(L.margen, { verbo: verbo(t.margen), monto: `${formatoCifra(Math.abs(millones(t.margen)))} M$` }));
+  if (cambiaResultado(t, c)) partes.push(poner(L.resultado, { verbo: verbo(t.resultado as number), monto: `${formatoCifra(Math.abs(millones(t.resultado as number)))} M$` }));
   if (partes.length > 0) return poner(L.conDinero, { anio: String(c.anio), partes: partes.join(L.y) });
   const titulos = t.titulados === null ? null : masMenos(t.titulados, "titulado");
   if (titulos) return poner(L.conTitulos, { anio: String(c.anio), desde: String(c.primero), hasta: String(c.anio), cifra: titulos });
@@ -116,7 +128,7 @@ export function frasePrincipal(r: Pick<ResultadoEjecucion, "anios" | "base" | "e
 }
 
 // ---- Tabla de aportes ----
-export type ColumnaPorQue = "matricula" | "egresos" | "ingreso" | "margen";
+export type ColumnaPorQue = "matricula" | "egresos" | "ingreso" | "margen" | "resultado";
 export interface FilaAporte { clave: string; tipo: "variable" | "combinacion" | "total"; etiqueta: string; celdas: string[] }
 export interface TablaAportes { columnas: { id: ColumnaPorQue; texto: string }[]; filas: FilaAporte[]; hayCombinacion: boolean }
 
@@ -135,6 +147,8 @@ export function tablaAportes(r: ResultadoEjecucion): TablaAportes | null {
   ];
   if (c.conIngreso && t.ingreso !== null && partes.every((p) => p.f.ingreso !== null)) defs.push({ id: "ingreso", texto: poner(A.ingreso, { anio: String(c.anio) }), dinero: true, valor: (f) => f.ingreso ?? 0, total: t.ingreso });
   if (c.conMargen && t.margen !== null && partes.every((p) => p.f.margen !== null)) defs.push({ id: "margen", texto: poner(A.margen, { anio: String(c.anio) }), dinero: true, valor: (f) => f.margen ?? 0, total: t.margen });
+  // D151: el resultado de toda la UCN (con el último año de referencia) cuando todos los aportes lo traen.
+  if (t.resultado !== null && partes.every((p) => p.f.resultado !== null)) defs.push({ id: "resultado", texto: poner(A.resultado, { anio: String(c.anio) }), dinero: true, valor: (f) => f.resultado ?? 0, total: t.resultado });
   const texto = (d: Def, v: number) => (d.dinero ? dineroFirmado(v) : enteroFirmado(v));
   const combinado = defs.map((d) => d.total - suma(partes.map((p) => d.valor(p.f))));
   const hayCombinacion = defs.some((d, i) => (d.dinero ? !esCeroDinero(combinado[i]) : !esCeroPersonas(combinado[i])));
@@ -149,11 +163,11 @@ export interface BloqueVariable { tipo: string; nombre: string; efecto: string; 
 
 const GRUPO_SUPONE: Record<string, keyof typeof TX.supone> = {
   matricula_nueva: "matricula_nueva", vacantes: "vacantes", retencion_primer_anio: "tasas", salida_posterior: "tasas", egreso_oportuno: "tasas", titulacion: "titulacion",
-  arancel: "arancel", cobertura_gratuidad: "cobertura_gratuidad", becas_propias: "becas_propias", planta_academica: "costo", honorarios_hora: "costo",
+  arancel: "arancel", cobertura_gratuidad: "cobertura_gratuidad", becas_propias: "becas_propias", planta_academica: "costo", honorarios_hora: "costo", afd: "estado", fbd: "estado",
 };
 
 /** Efecto corto de una variable, para su título: «+1.290 estudiantes en 2036 · +45,2 M$ de ingreso». */
-function efectoCorto(f: ReturnType<typeof cifrasDe>, c: Contexto): string {
+function efectoCorto(f: ReturnType<typeof cifrasDe>, c: Contexto, tipo: string): string {
   const B = TX.bloque;
   const partes: string[] = [];
   if (!esCeroPersonas(f.matricula)) partes.push(poner(B.estudiantes, { cifra: firmado(f.matricula, "estudiante"), anio: String(c.anio) }));
@@ -161,7 +175,14 @@ function efectoCorto(f: ReturnType<typeof cifrasDe>, c: Contexto): string {
   else if (!esCeroPersonas(f.egresos)) partes.push(firmado(f.egresos, "egreso"));
   if (f.ingreso !== null && !esCeroDinero(f.ingreso)) partes.push(poner(B.ingreso, { cifra: dineroFirmado(f.ingreso) }));
   else if (f.margen !== null && !esCeroDinero(f.margen)) partes.push(poner(B.margen, { cifra: dineroFirmado(f.margen) }));
+  if (esDelEstado(tipo) && f.resultado !== null && !esCeroDinero(f.resultado)) partes.push(poner(B.resultado, { cifra: dineroFirmado(f.resultado) }));
   return partes.length > 0 ? partes.join(B.efectoSep) : poner(B.minimo, { anio: String(c.anio) });
+}
+
+/** Paso final de las variables de dinero que no mueven la matrícula: lo que hacen al resultado de toda la UCN (con el último año de referencia); `null` sin salud. */
+function pasoResultado(f: ReturnType<typeof cifrasDe>, c: Contexto): string | null {
+  if (f.resultado === null || esCeroDinero(f.resultado)) return null;
+  return poner(TX.pasos.resultadoUcn, { hasta: String(c.anio), resultado: dineroMovido(f.resultado) });
 }
 
 /** El año del primer efecto de la matrícula (el primero proyectado en que redondea a algo) y su cifra. */
@@ -243,7 +264,7 @@ function pasosDe(k: ContribucionVariable, c: Contexto, anios: readonly number[])
     }
     case "arancel":
       pasos.push(P.arancel, f.ingreso !== null && !esCeroDinero(f.ingreso) ? poner(P.arancelIngreso, { hasta, ingreso: dineroMovido(f.ingreso) }) : null,
-        f.noPercibido !== null && !esCeroDinero(f.noPercibido) ? poner(P.arancelGratuidad, { noPercibido: dineroMovido(f.noPercibido) }) : null);
+        f.noPercibido !== null && !esCeroDinero(f.noPercibido) ? poner(P.arancelGratuidad, { noPercibido: dineroMovido(f.noPercibido) }) : null, pasoResultado(f, c));
       break;
     case "cobertura_gratuidad":
     case "becas_propias": {
@@ -256,7 +277,11 @@ function pasosDe(k: ContribucionVariable, c: Contexto, anios: readonly number[])
     }
     case "planta_academica":
     case "honorarios_hora":
-      pasos.push(k.tipo === "planta_academica" ? P.planta : P.honorarios, f.margen !== null && !esCeroDinero(f.margen) ? poner(k.tipo === "planta_academica" ? P.margenPlanta : P.margen, { hasta, margen: dineroMovido(f.margen) }) : null);
+      pasos.push(k.tipo === "planta_academica" ? P.planta : P.honorarios, f.margen !== null && !esCeroDinero(f.margen) ? poner(k.tipo === "planta_academica" ? P.margenPlanta : P.margen, { hasta, margen: dineroMovido(f.margen) }) : null, pasoResultado(f, c));
+      break;
+    case "afd":
+    case "fbd":
+      pasos.push(P.estado, f.resultado !== null && !esCeroDinero(f.resultado) ? poner(P.estadoResultado, { hasta, resultado: dineroMovido(f.resultado) }) : null);
       break;
     default:
       break;
@@ -270,7 +295,7 @@ export function bloquesPorQue(r: ResultadoEjecucion): BloqueVariable[] {
   return (r.contribuciones ?? []).map((k) => {
     const nada = sinEfecto(k);
     return {
-      tipo: k.tipo, nombre: NOMBRES[k.tipo] ?? k.tipo, sinEfecto: nada, efecto: nada ? TX.sinEfecto : efectoCorto(cifrasDe(k, c), c),
+      tipo: k.tipo, nombre: NOMBRES[k.tipo] ?? k.tipo, sinEfecto: nada, efecto: nada ? TX.sinEfecto : efectoCorto(cifrasDe(k, c), c, k.tipo),
       pasos: nada ? [] : pasosDe(k, c, r.anios), supone: TX.supone[GRUPO_SUPONE[k.tipo] ?? "tasas"],
     };
   });
@@ -283,7 +308,7 @@ export function tipoAbierto(tipos: readonly string[], ultima: string | null): st
 }
 
 // ---- Todo junto ----
-export interface PorQue { frase: string | null; sinVariables: boolean; tabla: TablaAportes | null; bloques: BloqueVariable[]; abierto: string | null }
+export interface PorQue { frase: string | null; sinVariables: boolean; tabla: TablaAportes | null; bloques: BloqueVariable[]; abierto: string | null; notaResultado: string | null }
 
 /**
  * Lo que muestra la sección. Sin aportes (sin variables o una respuesta antigua): solo la frase principal si hay diferencias y, si no, el aviso de que
@@ -292,7 +317,10 @@ export interface PorQue { frase: string | null; sinVariables: boolean; tabla: Ta
 export function porQue(r: ResultadoEjecucion, ultima: string | null): PorQue {
   const frase = frasePrincipal(r);
   const bloques = bloquesPorQue(r);
-  if (bloques.length === 0) return { frase, sinVariables: frase === null, tabla: null, bloques, abierto: null };
+  if (bloques.length === 0) return { frase, sinVariables: frase === null, tabla: null, bloques, abierto: null, notaResultado: null };
   const minimo = bloques.some((b) => !b.sinEfecto) ? poner(TX.efectoMinimo, { anio: String(contexto(r).anio) }) : TX.sinEfectoTotal;
-  return { frase: frase ?? minimo, sinVariables: false, tabla: tablaAportes(r), bloques, abierto: tipoAbierto(bloques.map((b) => b.tipo), ultima) };
+  // El año de referencia de «resultado de la UCN» es siempre el último, aunque en «Salud financiera» se elija otro: se dice.
+  const ref = r.salud?.referencias[r.salud.referencias.length - 1];
+  const conResultado = !!ref && !!r.contribuciones?.some((k) => k.resultado?.some((v) => !esCeroDinero(v)));
+  return { notaResultado: conResultado ? poner(TX.notaResultado, { anio: String(ref.anio) }) : null, frase: frase ?? minimo, sinVariables: false, tabla: tablaAportes(r), bloques, abierto: tipoAbierto(bloques.map((b) => b.tipo), ultima) };
 }

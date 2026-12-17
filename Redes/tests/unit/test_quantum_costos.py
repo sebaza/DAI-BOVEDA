@@ -407,7 +407,7 @@ SQL_044 = RAIZ / "sql" / "core" / "044_quantum_costos.sql"
 
 class FakeConn:
     def __init__(self, existentes=()):
-        self.sql, self.rows, self.existentes, self.en_transaccion = [], [], set(existentes), 0
+        self.sql, self.rows, self.existentes, self.en_transaccion, self.params = [], [], set(existentes), 0, []
 
     @contextlib.contextmanager
     def transaction(self):
@@ -428,6 +428,7 @@ class FakeConn:
 
             def execute(self, sql, params=None):
                 conn.sql.append(sql)
+                conn.params.append(params)
                 self.ultimo = params
 
             def fetchone(self):
@@ -631,3 +632,128 @@ def test_report_shows_the_research_share_by_faculty():
     texto = QC.informe(repartos, doc, FAC, costos, cruce=CRUCE, revisar=[])
     assert "facultad | registrado | repartido | de lo repartido, investigación" in texto
     assert f"{F1} | 1,000.0 | 1,000.0 | 250.0" in texto
+
+
+# ------------------------------------------------------------------------------------------------------ institutional totals (D151)
+def fila_inst(anio=2024, **kw):
+    base = {"anio": anio, "aranceles_pregrado": 1.0, "aranceles_postgrado": 0.0, "afd": 0.0, "fbd": 0.0, "otros_ingresos": 0.0, "ingresos": 1.0,
+            "costos": 1.0, "honorarios": 0.0}
+    return {**base, **kw}
+
+
+def test_leer_institucional_sums_every_unit_by_year_and_splits_other_income():
+    t = texto_r101([
+        {"anio_info": "2023", "aranceles_pregrado": "100", "aranceles_postgrado": "10", "afd": "20", "fbd": "5", "total_ingresos": "150",
+         "total_costos": "120", "honorarios_con_estudiantes": "4", "honorarios_sin_estudiantes": "1", "honorarios_sin_distribuir": "[NULL]"},
+        {"anio_info": "2024", "unidad_analisis": "Facultad Uno", "aranceles_pregrado": "60", "aranceles_postgrado": "[NULL]", "afd": "7", "fbd": "3",
+         "total_ingresos": "80", "total_costos": "50", "honorarios_con_estudiantes": "2"},
+        {"anio_info": "2024", "unidad_analisis": "Facultad Dos", "aranceles_pregrado": "40", "aranceles_postgrado": "8", "afd": "1", "fbd": "0",
+         "total_ingresos": "60", "total_costos": "30", "honorarios_sin_estudiantes": "3"}])
+    a, b = QC.leer_institucional(t)
+    assert (a["anio"], b["anio"]) == (2023, 2024)
+    assert (a["aranceles_pregrado"], a["aranceles_postgrado"], a["afd"], a["fbd"], a["ingresos"], a["costos"], a["honorarios"]) == (100, 10, 20, 5, 150, 120, 5)
+    assert a["otros_ingresos"] == 15
+    assert (b["aranceles_pregrado"], b["aranceles_postgrado"], b["afd"], b["fbd"], b["ingresos"], b["costos"], b["honorarios"]) == (100, 8, 8, 3, 140, 80, 5)
+    assert b["otros_ingresos"] == 140 - 100 - 8 - 8 - 3
+    assert set(a) == {"anio", "aranceles_pregrado", "aranceles_postgrado", "afd", "fbd", "otros_ingresos", "ingresos", "costos", "honorarios"}
+
+
+def test_leer_institucional_requires_its_columns_and_the_block():
+    with pytest.raises(ValueError, match="R101"):
+        QC.leer_institucional("nada")
+    t = texto_r101([{"anio_info": "2024"}]).replace("\tafd\t", "\tafd_x\t")
+    with pytest.raises(ValueError, match="afd"):
+        QC.leer_institucional(t)
+
+
+def test_leer_costos_keeps_its_output_after_sharing_the_block_parser():
+    (c,) = QC.leer_costos(texto_r101([{"rentas_docencia": "10", "total_costos": "20", "aranceles_pregrado": "7"}]))
+    assert c["planta"] == 10 and c["otros"] == 10 and c["aranceles_pregrado"] == 7
+    assert list(c) == ["anio", "unidad", "seccion", "planta", "honorarios", "investigacion", "otros", "total", "aranceles_pregrado"]
+
+
+def test_armar_documento_adds_institucional_only_when_given():
+    assert "institucional" not in doc_mart()["meta"]
+    inst = QC.leer_institucional(texto_r101([{"anio_info": "2024", "aranceles_pregrado": "5", "total_ingresos": "9", "total_costos": "4"}]))
+    costos, inscripciones = mundo_completo()
+    con = QC.armar_documento(reparto(costos, inscripciones), [mat("A", 60)], FAC, QUANTUM, AHORA, institucional=inst)
+    assert con["meta"]["institucional"] == {"anios": inst}
+
+
+def test_reemplazar_institucional_updates_only_that_key_of_the_meta_row_and_is_idempotent():
+    c = FakeConn(existentes=["q202612150905"])
+    assert MC.reemplazar_institucional(c, "q202612150905", [fila_inst()]) == {"quantum_costos_institucional": 1}
+    assert c.en_transaccion == 1 and c.rows == []
+    sql = c.sql[-1].upper()
+    assert "UPDATE NEURAL_MART.QUANTUM_COSTOS" in sql and "CONTENIDO || " in sql and "COD_PROGRAMA = %S" in sql
+    parche, version, clave = json.loads(c.params[-1][0]), c.params[-1][1], c.params[-1][2]
+    assert (version, clave) == ("q202612150905", "meta") and list(parche) == ["institucional"] and parche["institucional"]["anios"][0]["anio"] == 2024
+    c2 = FakeConn(existentes=["q202612150905"])
+    MC.reemplazar_institucional(c2, "q202612150905", [fila_inst()])
+    assert c2.sql == c.sql and not any(w in " ".join(c.sql).upper() for w in ("DELETE", "TRUNCATE", "DROP", "INSERT"))
+
+
+def test_reemplazar_institucional_validates():
+    with pytest.raises(ValueError, match="q1"):
+        MC.reemplazar_institucional(FakeConn(), "q1", [fila_inst()])
+    with pytest.raises(ValueError):
+        MC.reemplazar_institucional(FakeConn(existentes=["q1"]), "q1", [fila_inst()], mart_schema="public")
+    for malo in ([], [{"anio": 2024}], [fila_inst(afd=float("nan"))], [fila_inst(afd="x")]):
+        with pytest.raises(ValueError, match="institucional"):
+            MC.reemplazar_institucional(FakeConn(existentes=["q1"]), "q1", malo)
+    with pytest.raises(ValueError, match="rut"):
+        MC.reemplazar_institucional(FakeConn(existentes=["q1"]), "q1", [fila_inst(rut=1)])
+
+
+def test_solo_institucional_flag_and_latest_version_query():
+    assert QC.leer_argumentos(["--solo-institucional", "q1"]).solo_institucional == "q1"
+    assert QC.leer_argumentos(["--solo-institucional"]).solo_institucional == ""
+    assert QC.leer_argumentos([]).solo_institucional is None
+    sql = MC.sql_ultima_version().upper()
+    assert "ORDER BY CREADO DESC, VERSION_DATOS DESC" in sql and "'META'" in sql and sql.lstrip().startswith("SELECT")
+    assert "reinici" in QC.AYUDA_SOLO_INSTITUCIONAL
+
+
+def test_solo_institucional_uses_the_given_version_and_prints_no_amounts(tmp_path):
+    fuente = tmp_path / "r101.txt"
+    fuente.write_text(texto_r101([{"anio_info": "2023", "aranceles_pregrado": "123456789", "total_ingresos": "987654321", "total_costos": "55"},
+                                  {"anio_info": "2024", "aranceles_pregrado": "5", "total_ingresos": "9", "total_costos": "4"}]), encoding="utf-8")
+    c = FakeConn(existentes=["q9"])
+    version, anios = QC.solo_institucional(c, "q9", fuente)
+    assert (version, anios) == ("q9", [2023, 2024]) and json.loads(c.params[-1][0])["institucional"]["anios"][0]["anio"] == 2023
+    salida = QC.resumen_institucional(version, anios)
+    assert "q9" in salida and "2023" in salida and "2024" in salida and "123456789" not in salida and "987654321" not in salida
+
+
+def test_solo_institucional_without_version_takes_the_latest_meta_row(tmp_path):
+    fuente = tmp_path / "r101.txt"
+    fuente.write_text(texto_r101([{"anio_info": "2024"}]), encoding="utf-8")
+
+    class Ultima(FakeConn):
+        def cursor(self):
+            cur = super().cursor()
+            conn = self
+
+            class Cur:
+                def __enter__(self):
+                    cur.__enter__()
+                    return self
+
+                def __exit__(self, *a):
+                    return False
+
+                def execute(self, sql, params=None):
+                    conn.consultas = getattr(conn, "consultas", []) + [sql]
+                    cur.execute(sql, params)
+
+                def fetchone(self):
+                    return ("q77",) if "ORDER BY creado DESC" in conn.consultas[-1] else cur.fetchone()
+
+                def executemany(self, sql, rows):
+                    cur.executemany(sql, rows)
+
+            return Cur()
+
+    c = Ultima(existentes=["q77"])
+    assert QC.solo_institucional(c, "", fuente)[0] == "q77"
+    assert c.params[-1][1] == "q77"

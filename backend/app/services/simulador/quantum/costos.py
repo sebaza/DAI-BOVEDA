@@ -66,6 +66,10 @@ class Costos:
     no_asignado: Dict[str, float] = field(default_factory=dict)
     # Year the amounts are in (``meta.anio_costos``); ``None`` in documents that do not say (then ``anio_base`` is the year to show).
     anio_costos: int | None = None
+    # D151: totals of the whole university by year (``meta.institucional.anios``, ascending): ``anio``, ``aranceles_pregrado``, ``aranceles_postgrado``,
+    # ``afd``, ``fbd``, ``otros_ingresos``, ``ingresos``, ``costos``, ``honorarios``. ``None`` when the document does not carry them (older versions): the
+    # financial health of the UCN and the AFD / FBD levers are then not offered.
+    institucional: Tuple[Dict[str, float], ...] | None = None
 
 
 @dataclass
@@ -94,6 +98,29 @@ def _tasas(entradas: Sequence[Mapping[str, Any]]) -> np.ndarray | None:
 def _no_asignado(meta: Mapping[str, Any]) -> Dict[str, float]:
     """Direct cost of each bucket of the document (planta + honorarios + otros; ``investigacion`` is already inside planta); ``{}`` without buckets."""
     return {str(b): float(sum(float((v or {}).get(c) or 0.0) for c in _COMPONENTES)) for b, v in (meta.get("buckets") or {}).items()}
+
+
+CAMPOS_INSTITUCIONAL = ("aranceles_pregrado", "aranceles_postgrado", "afd", "fbd", "otros_ingresos", "ingresos", "costos", "honorarios")
+
+
+def _institucional(meta: Mapping[str, Any]) -> Tuple[Dict[str, float], ...] | None:
+    """The institutional totals of ``meta`` as ascending rows of finite floats (``anio`` an int); ``None`` when absent or malformed in any way."""
+    anios = (meta.get("institucional") or {}).get("anios") if isinstance(meta.get("institucional"), Mapping) else None
+    if not isinstance(anios, (list, tuple)) or not anios:
+        return None
+    filas: Dict[int, Dict[str, float]] = {}
+    for f in anios:
+        if not isinstance(f, Mapping):
+            return None
+        try:
+            anio = int(f["anio"])
+            valores = {c: float(f[c]) for c in CAMPOS_INSTITUCIONAL}
+        except (KeyError, TypeError, ValueError):
+            return None
+        if isinstance(f["anio"], bool) or not all(np.isfinite(v) for v in valores.values()) or anio in filas:
+            return None
+        filas[anio] = {"anio": anio, **valores}
+    return tuple(filas[a] for a in sorted(filas))
 
 
 def alinear(docs: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], datos) -> Costos | None:
@@ -135,7 +162,7 @@ def alinear(docs: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], datos) -
     return Costos(version=str(meta["version_datos"]), anio_base=int(meta["anio_base"]), programas=tuple(datos.programas), planta=planta, otros=otros,
                   planta_por_est=t_planta, otros_por_est=t_otros, honorarios_por_est=t_hon, sin_datos=tuple(sin_datos),
                   investigacion=inv if con_inv else None, investigacion_por_est=t_inv if con_inv else None, no_asignado=_no_asignado(meta),
-                  anio_costos=None if meta.get("anio_costos") is None else int(meta["anio_costos"]))
+                  anio_costos=None if meta.get("anio_costos") is None else int(meta["anio_costos"]), institucional=_institucional(meta))
 
 
 def _factor(pct: np.ndarray | None) -> np.ndarray | float:
