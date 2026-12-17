@@ -5,6 +5,7 @@ import { describe, it } from "node:test";
 import type { Banda, FilaIngresoUnidad, ResultadoFinanzas, Serie } from "../quantum";
 import { GRUPOS_PALANCAS, columnasResumen, textoRielActivas, agruparAvisos, contextoAvisos, separarNotas, filtrarUnidades, tarjetasKpi } from "../quantumTablero";
 import { ORDEN_PALANCAS } from "../quantumPalancas";
+import { QUANTUM_TEXTOS } from "../quantumTextos";
 
 const banda = (esperado: number): Banda => ({ esperado, p5: esperado, p50: esperado, p95: esperado, extrapolado: false });
 const serie = (matricula: number[], egresos: number[]): Serie => ({
@@ -149,9 +150,11 @@ describe("grupos de palancas", () => {
   it("cover every lever exactly once, in the order of the form", () => {
     const todas = GRUPOS_PALANCAS.flatMap((g) => g.tipos);
     assert.deepEqual([...todas].sort(), [...ORDEN_PALANCAS].sort());
-    assert.deepEqual(GRUPOS_PALANCAS.map((g) => g.id), ["matricula", "tasas", "finanzas"]);
+    assert.deepEqual(GRUPOS_PALANCAS.map((g) => g.id), ["matricula", "tasas", "finanzas", "estado"]);
     assert.deepEqual(GRUPOS_PALANCAS[1].tipos, ["retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"]);
     assert.deepEqual(GRUPOS_PALANCAS[2].tipos, ["arancel", "cobertura_gratuidad", "becas_propias", "planta_academica", "honorarios_hora"]);
+    assert.deepEqual(GRUPOS_PALANCAS[3].tipos, ["afd", "fbd"]);
+    assert.equal(QUANTUM_TEXTOS.tablero.riel.grupos.estado, "Aportes del Estado");
   });
 });
 

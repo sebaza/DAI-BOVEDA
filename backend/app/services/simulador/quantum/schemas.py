@@ -328,6 +328,77 @@ class ReferenciaCrecimiento(BaseModel):
     matricula_activa: list[float]
 
 
+class ContribucionVariable(BaseModel):
+    """Expected change against the base when ONLY the levers of one ``tipo`` act (all of that type together), over the view scope (D150). Every
+    list is aligned with ``anios`` and holds expectation figures (no band): ``matricula`` is the active enrolment, ``ingresos`` the entrants,
+    ``egresos`` the graduations and ``salidas`` the exits (``eliminacion`` + ``dejo_ucn``). ``titulados`` is ``None`` when titles are not measurable
+    in the scope; the money lists (pesos) are ``None`` without finance data and ``margen`` also without cost data. Isolated runs do not add up to the
+    result of the whole scenario: the levers act on each other."""
+
+    tipo: str
+    matricula: list[float]
+    ingresos: list[float]
+    egresos: list[float]
+    salidas: list[float]
+    titulados: list[float] | None = None
+    ingreso: list[float] | None = None
+    no_percibido: list[float] | None = None
+    margen: list[float] | None = None
+    # D151: change of the result of the WHOLE UCN (financial health, last reference year of the planilla); ``None`` without ``salud``. Unlike the other
+    # money lists it is never limited to the view scope.
+    resultado: list[float] | None = None
+
+
+class FilaHistoriaSalud(BaseModel):
+    """One year of the planilla «Análisis de Ingresos y Costos» added over the whole UCN (pesos of that year)."""
+
+    anio: int
+    aranceles_pregrado: float
+    aranceles_postgrado: float
+    afd: float
+    fbd: float
+    otros_ingresos: float
+    ingresos: float
+    costos: float
+    resultado: float
+
+
+class LadoSalud(BaseModel):
+    """Base or scenario of one reference year, aligned with ``anios`` (expectation, pesos of the reference year without inflation). ``arancel`` is the
+    tuition of all programs scaled so the reference year matches the planilla; ``estado`` is what depends on the State (gratuidad part of the tuition
+    + AFD + FBD); ``resultado_p5`` / ``resultado_p95`` cover only the enrolment error (not amounts, costs or State funds)."""
+
+    arancel: list[float]
+    afd: list[float]
+    fbd: list[float]
+    ingresos: list[float]
+    costos: list[float]
+    resultado: list[float]
+    resultado_p5: list[float]
+    resultado_p95: list[float]
+    estado: list[float]
+
+
+class ReferenciaSalud(BaseModel):
+    """The health of the whole UCN computed with the amounts of the planilla of ``anio``: ``matricula`` is the UCN enrolment of that year the tuition
+    per student is taken from and ``postgrado_otros`` the constant postgraduate and other income."""
+
+    anio: int
+    matricula: float
+    postgrado_otros: float
+    base: LadoSalud
+    escenario: LadoSalud
+
+
+class ResultadoSalud(BaseModel):
+    """Financial health of the whole UCN (D151), independent of the view scope. ``historia``: the planilla by year; ``referencias``: ascending by year
+    (the last two years of the planilla with a UCN enrolment figure)."""
+
+    historia: list[FilaHistoriaSalud]
+    referencias: list[ReferenciaSalud]
+    nota: str
+
+
 class ResultadoEjecucion(BaseModel):
     version_datos: str
     version_vigente: bool
@@ -362,6 +433,10 @@ class ResultadoEjecucion(BaseModel):
     campus: ResultadoCampus | None = None
     # Base with the intake growing linearly (D149); ``None`` when the scope has no base entrants. Optional output: older results lack it.
     referencia_crecimiento: ReferenciaCrecimiento | None = None
+    # Why the figures change (D150): the effect of each lever type on its own, in the order of ``TipoPalanca``; ``None`` without levers. Optional output.
+    contribuciones: list[ContribucionVariable] | None = None
+    # Financial health of the whole UCN (D151): ``None`` without finance, costs or the institutional totals. Optional output.
+    salud: ResultadoSalud | None = None
 
 
 class CatalogoPrograma(BaseModel):

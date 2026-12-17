@@ -147,8 +147,9 @@ export function textoRielActivas(n: number): string {
   return `${R.abrir} (${n <= 0 ? R.ninguna : n === 1 ? R.activa : R.activas.replace("{n}", String(n))})`;
 }
 
-export const GRUPOS_PALANCAS: readonly { id: "matricula" | "tasas" | "finanzas"; tipos: readonly TipoPalanca[] }[] = [
+export const GRUPOS_PALANCAS: readonly { id: "matricula" | "tasas" | "finanzas" | "estado"; tipos: readonly TipoPalanca[] }[] = [
   { id: "matricula", tipos: ["matricula_nueva", "vacantes"] },
   { id: "tasas", tipos: ["retencion_primer_anio", "salida_posterior", "egreso_oportuno", "titulacion"] },
   { id: "finanzas", tipos: ["arancel", "cobertura_gratuidad", "becas_propias", "planta_academica", "honorarios_hora"] },
+  { id: "estado", tipos: ["afd", "fbd"] },
 ];

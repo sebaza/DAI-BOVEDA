@@ -57,7 +57,7 @@ export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal
   const id = useId();
   const esVacantes = tipo === "vacantes";
   // D142: planta académica y honorarios por hora explican en un ⓘ qué mueven y qué no.
-  const ayudaCosto = (TX.costos.ayuda as Partial<Record<TipoPalanca, string>>)[tipo];
+  const ayudaCosto = (TX.costos.ayuda as Partial<Record<TipoPalanca, string>>)[tipo] ?? (TX.estado.ayuda as Partial<Record<TipoPalanca, string>>)[tipo];
   const sinVacantes = esVacantes && pasos === null && !cargando;
   const numero = valorNumerico(e.valor);
   const referencia = e.referencia ?? null;

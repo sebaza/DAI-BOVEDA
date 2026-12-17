@@ -1,5 +1,5 @@
 // Opciones de ECharts de DAI Quantum (funciones puras: datos -> opción). Sin DOM; los datos ya vienen calculados por el backend.
-import type { FilaCohorte, Flujo, MedidaCohorte, PuntoHistorico, PuntoOficial, ReferenciaCrecimiento, ResultadoFinanzas, Serie } from "./quantum";
+import type { FilaCohorte, FilaHistoriaSalud, Flujo, MedidaCohorte, PuntoHistorico, PuntoOficial, ReferenciaCrecimiento, ReferenciaSalud, ResultadoFinanzas, Serie } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 import { formatoCifra } from "./quantum";
 import { PALETA, SUPERFICIE } from "./paleta";
@@ -168,5 +168,47 @@ export function opcionIngresos(fin: ResultadoFinanzas, anios: readonly number[],
       name: nombrePagador(p), type: "line", stack: "ingreso", data: p[vista].map((v) => v / 1e6), showSymbol: false,
       lineStyle: { width: 1, color: COLOR_PAGADOR[p.pagador] ?? PALETA.neutro }, itemStyle: { color: COLOR_PAGADOR[p.pagador] ?? PALETA.neutro }, areaStyle: { color: COLOR_PAGADOR[p.pagador] ?? PALETA.neutro, opacity: 0.55 },
     })),
+  };
+}
+
+/**
+ * Resultado de toda la UCN por año (D151), en millones de pesos: los años de la planilla como histórico sólido, la base punteada, el escenario sólido con su
+ * rango según la matrícula (dos áreas apiladas: piso + ancho, como la matrícula) y una línea marcada en cero, que separa superávit de déficit. El eje incluye el
+ * cero aunque todos los valores sean positivos, para que el signo se lea sin cuentas. Datos de `ref` (un año de referencia), alineados con `anios`.
+ */
+export function opcionSalud(historia: readonly FilaHistoriaSalud[], ref: ReferenciaSalud, anios: readonly number[]): Record<string, unknown> {
+  const T = QUANTUM_TEXTOS.salud.grafico;
+  const eje = unir(historia.map((h) => h.anio), anios);
+  const nulos = (): (number | null)[] => eje.map(() => null);
+  const proyectada = (v: readonly number[]): (number | null)[] => {
+    const d = nulos();
+    anios.forEach((a, i) => { if (v[i] !== undefined) d[eje.indexOf(a)] = v[i] / 1e6; });
+    return d;
+  };
+  const dPlanilla = nulos();
+  for (const h of historia) dPlanilla[eje.indexOf(h.anio)] = (h.ingresos - h.costos) / 1e6;
+  const sinSimbolo = { showSymbol: false, silent: true, tooltip: { show: false } };
+  const LINEA = "path://M0,0h16v2h-16z";
+  const PUNTEADA = "path://M0,0h4v2h-4zM6,0h4v2h-4zM12,0h4v2h-4z";
+  const piso = proyectada(ref.escenario.resultado_p5);
+  const ancho = proyectada(ref.escenario.resultado_p95.map((v, i) => v - ref.escenario.resultado_p5[i]));
+  return {
+    animation: false,
+    grid: { left: 8, right: 16, top: 60, bottom: 8, containLabel: true },
+    legend: { top: 0, data: [{ name: T.planilla, icon: LINEA }, { name: T.base, icon: PUNTEADA }, { name: T.escenario, icon: LINEA }, { name: T.banda, icon: "roundRect" }], itemWidth: 22, itemHeight: 12, itemGap: 16, textStyle: { color: PALETA.muted, fontSize: 13 } },
+    tooltip: { trigger: "axis", valueFormatter: (v: unknown) => (v == null ? "—" : `${formatoCifra(Math.round(Number(v)))} M$`) },
+    xAxis: { type: "category", data: eje.map(String), boundaryGap: false },
+    yAxis: { type: "value", axisLabel: { formatter: (v: number) => formatoCifra(v) }, splitLine: { lineStyle: { color: PALETA.linea } } },
+    series: [
+      // «all»: el rango puede partir bajo cero y ECharts, por omisión, solo apila valores del mismo signo (la banda quedaría sobre el cero).
+      { name: `${T.banda} (suelo)`, type: "line", stack: "banda", stackStrategy: "all", data: piso, lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 }, ...sinSimbolo },
+      { name: T.banda, type: "line", stack: "banda", stackStrategy: "all", data: ancho, lineStyle: { opacity: 0 }, itemStyle: { color: PALETA.azul, opacity: 0.4 }, areaStyle: { color: PALETA.azul, opacity: 0.22 }, ...sinSimbolo },
+      { name: T.planilla, type: "line", data: dPlanilla, itemStyle: { color: PALETA.fg }, lineStyle: { color: PALETA.fg, width: 2.5, type: "solid" }, symbolSize: 6, z: 3 },
+      { name: T.base, type: "line", data: proyectada(ref.base.resultado), itemStyle: { color: PALETA.neutro }, lineStyle: { color: PALETA.neutro, width: 2, type: "dashed" }, showSymbol: false, z: 2 },
+      {
+        name: T.escenario, type: "line", data: proyectada(ref.escenario.resultado), itemStyle: { color: PALETA.azul }, lineStyle: { color: PALETA.azul, width: 2.5, type: "solid" }, symbolSize: 6, z: 4,
+        markLine: { silent: true, symbol: "none", label: { show: true, formatter: T.cero, color: PALETA.muted, position: "insideEndTop" }, lineStyle: { color: PALETA.tierraClara, width: 1.5, type: "solid" }, data: [{ yAxis: 0 }] },
+      },
+    ],
   };
 }

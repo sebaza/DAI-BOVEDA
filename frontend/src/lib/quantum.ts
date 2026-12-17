@@ -4,11 +4,15 @@ import { QUANTUM_TEXTOS } from "./quantumTextos";
 // ---- Escenario (cuerpo de POST/PUT, espejo de palancas.py) ----
 export type TipoAlcance = "ucn" | "sede" | "facultad" | "carreras";
 export interface Alcance { tipo: TipoAlcance; valores: string[] }
-export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_anio" | "salida_posterior" | "egreso_oportuno" | "titulacion" | "arancel" | "cobertura_gratuidad" | "becas_propias" | "planta_academica" | "honorarios_hora";
+export type TipoPalanca = "matricula_nueva" | "vacantes" | "retencion_primer_anio" | "salida_posterior" | "egreso_oportuno" | "titulacion" | "arancel" | "cobertura_gratuidad" | "becas_propias" | "planta_academica" | "honorarios_hora" | "afd" | "fbd";
 /** Palancas de costo (D142): planta académica y honorarios por hora; solo existen con datos de ingresos y de costos (`costos_disponible`) y rigen para la UCN, una sede o una facultad, nunca para carreras sueltas. */
 export const PALANCAS_DE_COSTO: readonly TipoPalanca[] = ["planta_academica", "honorarios_hora"];
-/** Palancas contables: no cambian la matrícula; solo existen cuando hay datos de ingresos cargados (`finanzas_disponible`); las de costo, además, con costos. */
-export const PALANCAS_CONTABLES: readonly TipoPalanca[] = ["arancel", "cobertura_gratuidad", "becas_propias", ...PALANCAS_DE_COSTO];
+/** Aportes del Estado (D151): AFD y FBD, en % del monto de la planilla de ingresos y costos. Son montos de toda la universidad: rigen solo para toda la UCN y existen con datos de ingresos, de costos y de los totales de la planilla. */
+export const PALANCAS_DE_ESTADO: readonly TipoPalanca[] = ["afd", "fbd"];
+/** Variables que conservan su destino al cambiar la vista (nunca se convierten en las carreras de la vista, que el motor rechaza): las de costo y las del Estado. */
+export const PALANCAS_DE_DESTINO_FIJO: readonly TipoPalanca[] = [...PALANCAS_DE_COSTO, ...PALANCAS_DE_ESTADO];
+/** Palancas contables: no cambian la matrícula; solo existen cuando hay datos de ingresos cargados (`finanzas_disponible`); las de costo, además, con costos; las del Estado, además, con los totales de la planilla. */
+export const PALANCAS_CONTABLES: readonly TipoPalanca[] = ["arancel", "cobertura_gratuidad", "becas_propias", ...PALANCAS_DE_COSTO, ...PALANCAS_DE_ESTADO];
 export type UnidadPalanca = "absoluto" | "porcentaje" | "pp" | "personas";
 export interface Aplicacion { modo: "inmediata" | "desde" | "gradual"; desde?: number | null; hasta?: number | null }
 /** Valor histórico de la variable en cada carrera del alcance (D139): el mejor año, el peor año o el promedio de los últimos años; no incluye 2020–2021. */
@@ -219,6 +223,28 @@ export interface ResultadoRadiografia {
 /** Por cohorte de ingreso y año: activos, egresos y titulados esperados (`null` antes de que ingrese; `titulados` es `null` si la titulación no es medible). */
 export interface FilaCohorte { cohorte: number; activos: (number | null)[]; egresos: (number | null)[]; titulados: (number | null)[] | null }
 export type MedidaCohorte = "activos" | "egresos" | "titulados";
+/** Efecto esperado de un tipo de variable por sí solo contra la base (D150), alineado con `anios`; el dinero en pesos. `titulados` es `null` si no se pueden medir; el dinero, sin datos de ingresos (y el margen, sin costos). */
+export interface ContribucionVariable {
+  tipo: string;
+  matricula: number[];
+  ingresos: number[];
+  egresos: number[];
+  salidas: number[];
+  titulados?: number[] | null;
+  ingreso?: number[] | null;
+  no_percibido?: number[] | null;
+  margen?: number[] | null;
+  /** D151: cambio del resultado de TODA la UCN (nunca limitado a la vista), con el último año de referencia; `null` o ausente sin `salud`. */
+  resultado?: number[] | null;
+}
+/** Un año de la planilla «Análisis de Ingresos y Costos» sumada sobre toda la UCN (pesos de ese año). */
+export interface FilaHistoriaSalud { anio: number; aranceles_pregrado: number; aranceles_postgrado: number; afd: number; fbd: number; otros_ingresos: number; ingresos: number; costos: number; resultado: number }
+/** Base o escenario de un año de referencia, alineado con `anios` (pesos del año de referencia). `estado`: lo que depende del Estado (parte con gratuidad del arancel + AFD + FBD). El rango recoge solo el error de la matrícula. */
+export interface LadoSalud { arancel: number[]; afd: number[]; fbd: number[]; ingresos: number[]; costos: number[]; resultado: number[]; resultado_p5: number[]; resultado_p95: number[]; estado: number[] }
+/** La salud de toda la UCN calculada con los montos de la planilla de `anio`; `matricula` es la matrícula de la UCN de ese año; `postgrado_otros` es constante. */
+export interface ReferenciaSalud { anio: number; matricula: number; postgrado_otros: number; base: LadoSalud; escenario: LadoSalud }
+/** Salud financiera de toda la UCN (D151), independiente del alcance de la vista; las referencias van en orden de año. */
+export interface ResultadoSalud { historia: FilaHistoriaSalud[]; referencias: ReferenciaSalud[]; nota: string }
 export interface ResultadoEjecucion {
   version_datos: string;
   version_vigente: boolean;
@@ -253,6 +279,10 @@ export interface ResultadoEjecucion {
   campus?: ResultadoCampus | null;
   /** Base con el ingreso creciendo de a poco (D149); `null` (o ausente en respuestas y paquetes antiguos) cuando el alcance no tiene ingresos base. */
   referencia_crecimiento?: ReferenciaCrecimiento | null;
+  /** Por qué cambian las cifras (D150): el aporte de cada tipo de variable por separado; `null` sin variables y ausente en respuestas y paquetes antiguos. */
+  contribuciones?: ContribucionVariable[] | null;
+  /** Salud financiera de toda la UCN (D151): `null` o ausente sin datos de costos con los totales de la planilla (versiones y paquetes anteriores). */
+  salud?: ResultadoSalud | null;
 }
 export interface CatalogoPrograma { cod_programa: string; nombre: string | null; facultad: string | null; sede: string | null; duracion_nominal_sem: number | null; fuente: string | null }
 export interface PalancaDescriptor {
@@ -409,6 +439,11 @@ export function formatoMillones(pesos: number): string {
   return `${formatoCifra(pesos / 1e6)} M$`;
 }
 
+/** «+10,0 %» / «−4,0 %»: un porcentaje con signo y una decimal (sin signo si redondea a cero). */
+export function formatoPorcentajeFirmado(pct: number): string {
+  return `${conSigno(pct, numeroAbs(Math.abs(pct), 1, true), true)} %`;
+}
+
 /** «+412 (+3,1 %)»; sin porcentaje cuando no está definido. */
 export function formatoDiferencia(abs: number, pct: number | null): string {
   const principal = conSigno(abs, numeroAbs(Math.abs(abs), 1, false), true);
@@ -442,7 +477,8 @@ export function textoAviso(codigo: string, bandas?: BandasObservadas): string {
 /** Diferencia con signo de dos montos YA en millones de pesos, con el porcentaje sobre la base: «+1,5 M$ (+3,1 %)». */
 export function formatoDiferenciaMillones(base: number, escenario: number): string {
   const d = escenario - base;
-  return formatoDiferencia(d, base === 0 ? null : (d / base) * 100).replace(/^([^ ]+)/, "$1 M$");
+  // Sobre una base en cero o negativa (un déficit) el porcentaje no se puede leer.
+  return formatoDiferencia(d, base <= 0 ? null : (d / base) * 100).replace(/^([^ ]+)/, "$1 M$");
 }
 
 // ---- «Comparar dónde rinde» (barrido, espejo de schemas.py) ----

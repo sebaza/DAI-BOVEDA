@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import type { Alcance, CatalogoPrograma, Escenario, PalancaDescriptor } from "../quantum";
-import { PALANCAS_CONTABLES, PALANCAS_DE_COSTO } from "../quantum";
+import { PALANCAS_CONTABLES, PALANCAS_DE_COSTO, PALANCAS_DE_ESTADO } from "../quantum";
 import { reubicarAjustes, sumaFueraDeRango, type ContextoAjustes } from "../quantumAjustes";
 import { fichasAjustes, nombreSugerido, textoCambioAjuste } from "../quantumAjustesVista";
 import {
@@ -32,7 +32,7 @@ const valoresDe = (a: Alcance) => [...a.valores];
 
 describe("the two cost levers in the form", () => {
   it("come after the income levers, in a fixed order, and are accounting levers", () => {
-    assert.deepEqual(ORDEN_PALANCAS.slice(-5), ["arancel", "cobertura_gratuidad", "becas_propias", "planta_academica", "honorarios_hora"]);
+    assert.deepEqual(ORDEN_PALANCAS.slice(-7), ["arancel", "cobertura_gratuidad", "becas_propias", "planta_academica", "honorarios_hora", "afd", "fbd"]);
     assert.deepEqual(PALANCAS_DE_COSTO, ["planta_academica", "honorarios_hora"]);
     for (const t of PALANCAS_DE_COSTO) assert.ok(PALANCAS_CONTABLES.includes(t));
   });
@@ -176,5 +176,58 @@ describe("saved scenarios that hold a cost lever", () => {
   });
   it("without cost descriptors the screen cannot edit it and says so (not exact)", () => {
     assert.equal(desdeEscenario(guardado(UCN, UCN), BASICAS).exacto, false);
+  });
+});
+
+describe("the State levers (AFD and FBD, D151) in the form", () => {
+  const ESTADO = [desc("afd", ["porcentaje"], { minimo: -50, maximo: 50 }), desc("fbd", ["porcentaje"], { minimo: -50, maximo: 50 })];
+  const inicialEstado = () => estadosIniciales([...BASICAS, ...COSTOS, ...ESTADO], true);
+  const conAfd = (e: EstadoPalanca[]) => con(e, "afd", { valor: "10" });
+  it("are accounting levers that come last, start in % at 0 and have names, short names and help", () => {
+    assert.deepEqual(PALANCAS_DE_ESTADO, ["afd", "fbd"]);
+    for (const t of PALANCAS_DE_ESTADO) assert.ok(PALANCAS_CONTABLES.includes(t));
+    assert.deepEqual(inicialEstado().filter((x) => PALANCAS_DE_ESTADO.includes(x.tipo)).map((x) => [x.tipo, x.valor, x.unidad]), [["afd", "0", "porcentaje"], ["fbd", "0", "porcentaje"]]);
+    const P = QUANTUM_TEXTOS.palancas;
+    assert.equal(P.nombres.afd, "Aporte Fiscal Directo (AFD)");
+    assert.equal(P.nombres.fbd, "Fondo Basal por Desempeño (FBD)");
+    assert.equal(P.nombresCortos.afd, "AFD");
+    assert.equal(P.nombresCortos.fbd, "FBD");
+    assert.match(P.estado.ayuda.afd, /no cambia la matrícula/);
+    assert.equal(P.estado.soloUcn, "AFD y FBD se fijan para toda la UCN.");
+  });
+  it("are offered only on the whole UCN, and only when the descriptor carries them", () => {
+    assert.equal(variableOfrecida("afd", UCN, ESTADO), true);
+    assert.equal(variableOfrecida("fbd", MEDICINA, [...COSTOS, ...ESTADO]), true);   // the server decides: it never sends them for another scope
+    assert.equal(variableOfrecida("afd", UCN, BASICAS), false);
+    assert.equal(variableOfrecida("afd", UCN, null), true);
+    assert.equal(variableOfrecida("afd", SEDE, null), false);
+    assert.equal(variableOfrecida("afd", CARRERA, null), false);
+    assert.equal(variableOfrecida("arancel", CARRERA, BASICAS), true);
+  });
+  it("an adjustment made on the UCN stays active as a chip in a faculty view and is sent with the UCN scope, then returns as the main one", () => {
+    const e1 = reubicarAjustes(conAfd(inicialEstado()), CATALOGO, UCN, MEDICINA).estados;
+    const afd = e1.find((e) => e.tipo === "afd")!;
+    assert.equal(afd.valor, "0");
+    assert.deepEqual(afd.extras!.map((x) => [x.destino.tipo, x.valor]), [["ucn", "10"]]);
+    assert.equal(fichasAjustes(e1, ctx(MEDICINA)).filter((f) => f.tipo === "afd").length, 1);
+    assert.equal(resumenAjustes(e1, CATALOGO).filter((f) => f.tipo === "afd").length, 1);
+    for (const vista of [MEDICINA, CARRERA, SEDE]) {
+      const p = palancaDe(escenario(vista === MEDICINA ? e1 : reubicarAjustes(e1, CATALOGO, MEDICINA, vista).estados, vista), "afd");
+      assert.equal(p.alcance.tipo, "ucn");
+      assert.equal(p.valor, 10);
+    }
+    const e2 = reubicarAjustes(e1, CATALOGO, MEDICINA, UCN).estados;
+    assert.equal(e2.find((e) => e.tipo === "afd")!.valor, "10");
+    assert.deepEqual(e2.find((e) => e.tipo === "afd")!.extras ?? [], []);
+  });
+  it("keep the sum of their adjustments inside their range and are rebuilt from a saved scenario", () => {
+    const e = con(inicialEstado(), "fbd", { valor: "40", extras: [{ id: "a1", destino: UCN, valor: "20", unidad: "porcentaje", modo: "inmediata", desde: null, hasta: null, referencia: null }] });
+    assert.ok(sumaFueraDeRango(e, "fbd", ctx(UCN), ESTADO[1]));
+    const g: Escenario = { nombre: "g", alcance_vista: UCN, horizonte_anios: 5, semilla: 1, realizaciones: 500, palancas: [{ tipo: "afd", alcance: UCN, valor: -7, unidad: "porcentaje", aplicacion: { modo: "inmediata", desde: null, hasta: null } }] };
+    const { estados, exacto } = desdeEscenario(g, [...BASICAS, ...ESTADO]);
+    assert.equal(exacto, true);
+    assert.equal(estados.find((x) => x.tipo === "afd")!.valor, "-7");
+    assert.equal(huellaCalculo(escenario(estados, UCN)), huellaCalculo({ ...g, nombre: "x" }));
+    assert.equal(desdeEscenario(g, BASICAS).exacto, false);
   });
 });

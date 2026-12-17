@@ -28,6 +28,7 @@ describe("fuentes Python de Quantum para el navegador", () => {
     assert.ok(py.ARCHIVOS.includes("app/services/simulador/quantum/nucleo.py"));
     assert.ok(py.ARCHIVOS.includes("app/services/simulador/quantum/serializacion.py"));
     assert.ok(py.ARCHIVOS.includes("app/services/simulador/quantum/sugerencias.py"), "el asistente de texto (D144) corre en el navegador");
+    assert.ok(py.ARCHIVOS.includes("app/services/simulador/quantum/salud.py"), "la salud financiera de la UCN (D151) corre en el navegador");
   });
 
   it("every listed file exists in the backend", () => {
