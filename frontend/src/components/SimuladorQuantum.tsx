@@ -37,7 +37,7 @@ import { QuantumPalancas } from "./QuantumPalancas";
 import { QuantumPreparandoMotor } from "./QuantumPreparandoMotor";
 import { MODO_COHORTE_INICIAL, escalarRadiografia, type ModoCohorte } from "../lib/quantumRadiografia";
 import { QuantumRecorrido } from "./QuantumRecorrido";
-import { QuantumMatricula } from "./QuantumResultados";
+import { QuantumMatricula, QuantumNotasGraficos } from "./QuantumResultados";
 import { QuantumPorQue } from "./QuantumPorQue";
 import { QuantumFinanzas } from "./QuantumFinanzas";
 import { QuantumResumen } from "./QuantumResumen";
@@ -447,6 +447,8 @@ function Escenarios({ inicial, ranuraAvisos, vista, onVista }: { inicial: BaseQu
           : resultado && baseVigente ? (
             <div className="min-w-0 space-y-4">
               <QuantumResumen r={resultado} cargando={cargando} titulados={activos.some((e) => e.tipo === "titulacion")} aparte={aparte} onAparte={setAparte} referencia={anioReferencia} />
+              {/* Un solo montaje para las tres pestañas (D155): «Por qué cambia» va justo bajo el resumen, antes del contenido de cada una. En «Finanzas» no ofrece el botón que lleva a esa misma pestaña. */}
+              <QuantumPorQue r={resultado} cargando={cargando} ultima={ultimaMovida} referencia={anioReferencia} onVerFinanzas={resultado.salud && !enFinanzas ? () => irA("finanzas") : undefined} />
               {campusVisto ? (
                 <div id="quantum-vista-campus" tabIndex={-1} className="scroll-mt-20 outline-none" hidden={!enCampus}>
                   {resultado.campus && anio !== null
@@ -466,9 +468,8 @@ function Escenarios({ inicial, ranuraAvisos, vista, onVista }: { inicial: BaseQu
                   <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} alcance={alcanceVista} /></div>
                   {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
                 </section>
+                <QuantumNotasGraficos r={resultado} base={baseVigente} />
               </div>
-              {/* Un solo montaje para todas las pestañas: «Por qué cambia» va tras el contenido principal de la pestaña. */}
-              <QuantumPorQue r={resultado} cargando={cargando} ultima={ultimaMovida} referencia={anioReferencia} onVerFinanzas={resultado.salud ? () => irA("finanzas") : undefined} />
               <div hidden={!enEscenarios} className="min-w-0 space-y-4">
                 {hayDetalle ? <QuantumDetalle alcance={alcanceVista} r={resultado} anio={anio} onAnio={setAnioLinea} cargando={cargando} ajustesDeUnidad={ajustesDeUnidad} hayAjustes={mapaAjustes.size > 0} aparte={aparte} /> : null}
                 {radiografia ? <QuantumRecorrido rad={radiografia} versionDatos={resultado.version_datos} cargando={cargando} modo={modoCohorte} onModo={setModoCohorte} /> : null}

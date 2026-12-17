@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 
 import type { ContribucionVariable, LadoSalud, ReferenciaSalud, ResultadoCampus, ResultadoEjecucion, UnidadCampus } from "../quantum";
 import { cadena } from "../quantumCadena";
-import { COLOR_PASO, altoAportes, altoGrafico, opcionAportes, opcionVariacion } from "../quantumGraficos";
+import { COLOR_PASO, altoAportes, altoAportesPar, altoGrafico, opcionAportes, opcionVariacion } from "../quantumGraficos";
 import { aportesResultado, fraseAportes, fraseVariacion, notaSinEfecto, tablaAportesResultado, tablaVariacion, variacionAnual, type AportesResultado, type Variacion } from "../quantumVariacion";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 
@@ -291,5 +291,9 @@ describe("opción del gráfico «Qué variable mueve el resultado»", () => {
   });
   it("el alto crece con las filas", () => {
     assert.ok(altoAportes(8) > altoAportes(3));
+    // D155: lado a lado no queda más bajo que el gráfico de al lado; apilado en una pantalla angosta, el suyo.
+    assert.equal(altoAportesPar(2, 490), 310);
+    assert.equal(altoAportesPar(2, 310), altoAportes(2));
+    assert.equal(altoAportesPar(12, 490), altoAportes(12));
   });
 });

@@ -96,3 +96,33 @@ export function tablaSalud(s: ResultadoSalud, ref: ReferenciaSalud, anios: reado
   ]);
   return { columnas: [C.anio, C.aranceles, C.afd, C.fbd, C.postgrado, C.ingresos, C.costos, C.base, C.escenario, C.rango], filas: [...historia, ...proyectadas] };
 }
+
+// ---- «Ingresos y costos por año» (D155) ----
+const TIC = TX.grafico.ingresosCostos;
+
+/** La base y el escenario difieren en los ingresos o en los costos de algún año proyectado (a una decimal de M$): solo entonces se dibuja la base. */
+export function hayDiferenciaIngresosCostos(ref: Pick<ReferenciaSalud, "base" | "escenario">, anios: readonly number[]): boolean {
+  return anios.some((_, i) => !igual(ref.base.ingresos[i], ref.escenario.ingresos[i]) || !igual(ref.base.costos[i], ref.escenario.costos[i]));
+}
+
+/** La frase que se lee sobre el gráfico: ingresos y costos del primer y del último año proyectado (con su escenario o, si nada cambia, en la base). */
+export function fraseIngresosCostos(ref: ReferenciaSalud, anios: readonly number[]): string {
+  const lado = hayDiferenciaIngresosCostos(ref, anios) ? ref.escenario : ref.base;
+  const quien = hayDiferenciaIngresosCostos(ref, anios) ? TIC.conEscenario : TIC.enLaBase;
+  const u = anios.length - 1;
+  const cifras = (i: number) => ({ x: enMillones(lado.ingresos[i]), y: enMillones(lado.costos[i]) });
+  const [a, z] = [cifras(0), cifras(u)];
+  const cuerpo = u === 0
+    ? poner(TIC.fraseUnAnio, { quien, a1: String(anios[0]), x1: a.x, y1: a.y })
+    : poner(TIC.frase, { quien, a1: String(anios[0]), x1: a.x, y1: a.y, a2: String(anios[u]), x2: z.x, y2: z.y });
+  return `${cuerpo} ${TIC.cierre}`;
+}
+
+/** Los datos del gráfico en tabla: los años de la planilla (solo en las columnas del escenario) y los proyectados, con la base y el escenario de cada uno. */
+export function tablaIngresosCostos(s: ResultadoSalud, ref: ReferenciaSalud, anios: readonly number[]): TablaSalud {
+  const C = TIC.columnas;
+  const m = enMillones;
+  const historia = s.historia.map((f) => [poner(TX.tabla.planilla, { anio: String(f.anio) }), TX.tabla.sin, m(f.ingresos), TX.tabla.sin, m(f.costos), m(resultadoPlanilla(f))]);
+  const proyectadas = anios.map((a, i) => [String(a), m(ref.base.ingresos[i]), m(ref.escenario.ingresos[i]), m(ref.base.costos[i]), m(ref.escenario.costos[i]), m(ref.escenario.resultado[i])]);
+  return { columnas: [C.anio, C.ingresosBase, C.ingresosEscenario, C.costosBase, C.costosEscenario, C.resultado], filas: [...historia, ...proyectadas] };
+}

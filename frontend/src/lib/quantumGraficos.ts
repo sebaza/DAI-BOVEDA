@@ -5,6 +5,7 @@ import { formatoCifra } from "./quantum";
 import { PALETA, SUPERFICIE } from "./paleta";
 import { diferenciaMillones, igualEnMillones, montoPaso, nombreCortoPaso, nombrePaso, type Cadena, type PasoCadena } from "./quantumCadena";
 import { montoVariacion, type AportesResultado, type Variacion } from "./quantumVariacion";
+import { hayDiferenciaIngresosCostos } from "./quantumSalud";
 
 const unir = (a: readonly number[], b: readonly number[]): number[] => [...new Set([...a, ...b])].sort((x, y) => x - y);
 
@@ -310,6 +311,69 @@ export function opcionSalud(historia: readonly FilaHistoriaSalud[], ref: Referen
   };
 }
 
+/**
+ * «Ingresos y costos por año» (D155): dos líneas, ingresos y costos de toda la UCN en M$, con los años de la planilla y los proyectados en un solo eje. Los años de la
+ * planilla y los del escenario son series distintas del mismo color (no se unen: son cifras contables y una estimación). La base va punteada, más fina y del mismo
+ * tono, solo si difiere del escenario en algún año. Sin suavizar: cada línea toca los datos. La distancia entre las dos líneas es el resultado.
+ */
+export function opcionIngresosCostos(historia: readonly FilaHistoriaSalud[], ref: ReferenciaSalud, anios: readonly number[], ancho: number = ANCHO_POR_DEFECTO): Record<string, unknown> {
+  const T = QUANTUM_TEXTOS.salud.grafico.ingresosCostos;
+  const eje = unir(historia.map((h) => h.anio), anios);
+  const nulos = (): (number | null)[] => eje.map(() => null);
+  const proyectada = (v: readonly number[]): (number | null)[] => {
+    const d = nulos();
+    anios.forEach((a, i) => { if (v[i] !== undefined) d[eje.indexOf(a)] = v[i] / 1e6; });
+    return d;
+  };
+  const planilla = (f: (h: FilaHistoriaSalud) => number): (number | null)[] => {
+    const d = nulos();
+    for (const h of historia) d[eje.indexOf(h.anio)] = f(h) / 1e6;
+    return d;
+  };
+  const conBase = hayDiferenciaIngresosCostos(ref, anios);
+  const LINEA = "path://M0,0h16v2h-16z";
+  const PUNTEADA = "path://M0,0h4v2h-4zM6,0h4v2h-4zM12,0h4v2h-4z";
+  const medidas = [
+    { nombre: T.ingresos, color: PALETA.azul, hoja: planilla((h) => h.ingresos), base: proyectada(ref.base.ingresos), esc: proyectada(ref.escenario.ingresos) },
+    { nombre: T.costos, color: PALETA.tierra, hoja: planilla((h) => h.costos), base: proyectada(ref.base.costos), esc: proyectada(ref.escenario.costos) },
+  ];
+  const leyenda = [
+    ...medidas.map((m) => ({ name: m.nombre, icon: LINEA, itemStyle: { color: m.color } })),
+    ...(conBase ? [{ name: T.base, icon: PUNTEADA, itemStyle: { color: PALETA.neutro } }] : []),
+  ];
+  const mm = (v: number | null): string => (v === null ? "—" : `${formatoCifra(Math.round(v))} M$`);
+  const [ingresos, costos] = [medidas[0], medidas[1]];
+  // Tooltip por año: ingresos, costos y resultado (ingresos − costos); la base solo si ese año difiere de ella.
+  const tooltip = (p: { dataIndex: number } | { dataIndex: number }[]): string => {
+    const k = (Array.isArray(p) ? p[0] : p).dataIndex;
+    const valor = (m: typeof ingresos): number | null => m.hoja[k] ?? m.esc[k];
+    const [vi, vc] = [valor(ingresos), valor(costos)];
+    const linea = (nombre: string, m: typeof ingresos): string => {
+      const v = valor(m);
+      const b = m.base[k];
+      return `${nombre}: ${mm(v)}${conBase && b !== null && v !== null && Math.round(b * 10) !== Math.round(v * 10) ? ` (${T.baseDe.replace("{x}", formatoCifra(Math.round(b)))})` : ""}`;
+    };
+    const resultado = vi !== null && vc !== null ? `<br/>${T.resultado}: ${mm(vi - vc)}` : "";
+    return `${eje[k]}<br/>${linea(T.ingresos, ingresos)}<br/>${linea(T.costos, costos)}${resultado}`;
+  };
+  const serie = (nombre: string, data: (number | null)[], color: string, extra: Record<string, unknown>) => ({ name: nombre, type: "line", smooth: false, data, itemStyle: { color }, ...extra });
+  return {
+    animation: false,
+    grid: { left: 8, right: 16, top: arribaLeyenda(leyenda.map((l) => l.name), ancho), bottom: 8, containLabel: true },
+    legend: { top: 0, data: leyenda, ...LEYENDA, textStyle: { color: PALETA.muted, fontSize: 13 } },
+    tooltip: { trigger: "axis", formatter: tooltip },
+    xAxis: { type: "category", data: eje.map(String), boundaryGap: false },
+    yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => formatoCifra(v) }, splitLine: { lineStyle: { color: PALETA.linea } } },
+    series: [
+      ...(conBase ? medidas.map((m) => serie(T.base, m.base, m.color, { lineStyle: { color: m.color, width: 1.5, type: "dashed" }, showSymbol: false, z: 2 })) : []),
+      ...medidas.flatMap((m) => [
+        serie(m.nombre, m.hoja, m.color, { lineStyle: { color: m.color, width: 2.5, type: "solid" }, symbolSize: 6, z: 3 }),
+        serie(m.nombre, m.esc, m.color, { lineStyle: { color: m.color, width: 2.5, type: "solid" }, symbolSize: 6, z: 4 }),
+      ]),
+    ],
+  };
+}
+
 // ---- «Finanzas» (D152): cascada del ingreso por arancel al resultado de la UCN ----
 export interface BarraPartida { piso: number | null; positivo: number | null; negativo: number | null }
 
@@ -463,6 +527,8 @@ export function opcionVariacion(v: Variacion, anioElegido: number, ancho: number
 
 /** Alto del gráfico de «Qué variable mueve el resultado» en px: una fila por variable, más la combinación y el total. */
 export const altoAportes = (filas: number): number => 24 + filas * 44;
+/** El mismo alto, sin quedar más bajo que el gráfico de «Cambio por año» que va a su lado (D155); en una pantalla angosta van apilados y basta el suyo. */
+export const altoAportesPar = (filas: number, ancho: number): number => Math.max(altoAportes(filas), ancho >= 400 ? 310 : 0);
 
 /**
  * Barras horizontales con el efecto de cada variable sobre el resultado de la UCN en un año, más «Efecto de combinarlas» (si se ve) y el total. Lo que suma va en
@@ -499,7 +565,7 @@ export function opcionAportes(a: AportesResultado): Record<string, unknown> {
       },
     },
     series: [{
-      type: "bar", barCategoryGap: "38%", emphasis: { disabled: true },
+      type: "bar", barCategoryGap: "38%", barMaxWidth: 36, emphasis: { disabled: true },
       markLine: { silent: true, symbol: "none", label: { show: false }, lineStyle: { color: PALETA.tierraClara, width: 1.5, type: "solid" }, data: [{ xAxis: 0 }] },
       data: filas.map((f, k) => ({
         value: valores[k],

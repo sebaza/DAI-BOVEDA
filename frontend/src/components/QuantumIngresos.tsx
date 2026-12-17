@@ -13,15 +13,13 @@ import { filasMedida, sinInvestigacionActiva, textoDiferenciaMillones, type Medi
 import { rangoFirmado } from "../lib/quantumVista";
 import { QuantumGraficoAncho } from "./QuantumGraficoAncho";
 import { BOTON, CARD, ETIQUETA_CAMPO, FILA, INPUT, MarcoGrafico, Metrica, Segmentado, TablaScroll, TD, TH, Titulo, type DatosGrafico } from "./NeuralUI";
-import { opacidadCarga } from "./QuantumResultados";
+import { ALTO_PLOT_TABLERO, opacidadCarga } from "./QuantumResultados";
 
 const TX = QUANTUM_TEXTOS.ingresos;
 const TT = QUANTUM_TEXTOS.tablero.unidades;
 const TXM = QUANTUM_TEXTOS.margen;
 /** Costo y margen salen de un reparto en pesos con ruido de coma flotante: por debajo de medio peso la diferencia cuenta como 0. */
 const TOLERANCIA_PESOS = 0.5;
-/** Alto del área de dibujo del gráfico de ingreso por pagador (la leyenda, el nombre del eje y los rótulos van aparte). */
-const ALTO_PLOT_INGRESOS = 190;
 type Vista = "base" | "escenario";
 
 /** Diferencia en millones con signo y, si existe, el porcentaje sobre la base: «+1,5 M$ (+3,1 %)» (montos en pesos). */
@@ -43,13 +41,21 @@ export function QuantumIngresosGrafico({ fin, anios, cargando }: { fin: Resultad
   const construir = useCallback((ancho: number) => opcionIngresos(fin, anios, vista, ancho), [fin, anios, vista]);
   const frase = useMemo(() => fraseIngresos(fin, anios, vista), [fin, anios, vista]);
   return (
-    <section className={`${CARD} h-full min-w-0 space-y-3 ${opacidadCarga(cargando)}`} aria-label={TX.graficoTitulo} aria-busy={cargando}>
-      <Titulo sub={fin.nota}>{TX.graficoTitulo}</Titulo>
-      <Segmentado etiqueta={TX.vista} valor={vista} onCambio={setVista} opciones={[{ id: "base" as const, label: TX.vistas.base }, { id: "escenario" as const, label: TX.vistas.escenario }]} />
-      {frase ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{frase}</p> : null}
-      <MarcoGrafico descripcion={aria} datos={grafico.tabla}>
-        <QuantumGraficoAncho construir={construir} plot={ALTO_PLOT_INGRESOS} ariaLabel={aria} />
-      </MarcoGrafico>
+    <section className={`${CARD} flex h-full min-w-0 flex-col ${opacidadCarga(cargando)}`} aria-label={TX.graficoTitulo} aria-busy={cargando}>
+      <div className="space-y-3">
+        {/* The «Base | Escenario» selector sits at the right of the title and wraps below it when the card is narrow. */}
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+          <div className="min-w-0 flex-1 basis-56"><Titulo sub={fin.nota}>{TX.graficoTitulo}</Titulo></div>
+          <Segmentado etiqueta={TX.vista} valor={vista} onCambio={setVista} opciones={[{ id: "base" as const, label: TX.vistas.base }, { id: "escenario" as const, label: TX.vistas.escenario }]} />
+        </div>
+        {frase ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{frase}</p> : null}
+      </div>
+      {/* `mt-auto`: with the enrolment card beside it, both x axes end at the bottom of the card. */}
+      <div className="mt-auto pt-3">
+        <MarcoGrafico descripcion={aria} datos={grafico.tabla}>
+          <QuantumGraficoAncho construir={construir} plot={ALTO_PLOT_TABLERO} ariaLabel={aria} />
+        </MarcoGrafico>
+      </div>
     </section>
   );
 }

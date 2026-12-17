@@ -163,3 +163,12 @@ export function tablaFacultades(campus: ResultadoCampus | null | undefined, i: n
   const todo = sumar(campus, i, ap);
   return { filas: visibles, total: todo && filas.every((f) => f.margen) ? { ingreso: todo.ingreso, costo: todo.costo, margen: todo.margen, cambio: todo.margen.escenario - todo.margen.base } : null };
 }
+
+/**
+ * Algo cambia en la tabla por facultad: en alguna fila (o en el total) el ingreso, el costo o el margen del escenario difieren de los de la base a más de una decimal
+ * de M$. Las filas sin cifras no cuentan. Sin cambios, la tabla muestra una sola columna por medida.
+ */
+export function hayCambioFacultades(t: TablaFacultades): boolean {
+  const lados = [...t.filas.flatMap((f) => [f.ingreso, f.costo, f.margen]), ...(t.total ? [t.total.ingreso, t.total.costo, t.total.margen] : [])];
+  return lados.some((l) => l !== null && !igualEnMillones(l.base, l.escenario));
+}
