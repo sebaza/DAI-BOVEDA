@@ -37,7 +37,7 @@ import { QuantumPalancas } from "./QuantumPalancas";
 import { QuantumPreparandoMotor } from "./QuantumPreparandoMotor";
 import { MODO_COHORTE_INICIAL, escalarRadiografia, type ModoCohorte } from "../lib/quantumRadiografia";
 import { QuantumRecorrido } from "./QuantumRecorrido";
-import { QuantumMatricula, QuantumNotasGraficos } from "./QuantumResultados";
+import { PAR_GRAFICOS, QuantumMatricula, QuantumNotasGraficos } from "./QuantumResultados";
 import { QuantumPorQue } from "./QuantumPorQue";
 import { QuantumFinanzas } from "./QuantumFinanzas";
 import { QuantumResumen } from "./QuantumResumen";
@@ -464,7 +464,7 @@ function Escenarios({ inicial, ranuraAvisos, vista, onVista }: { inicial: BaseQu
                 </div>
               ) : null}
               <div hidden={!enEscenarios} className="min-w-0 space-y-4">
-                <section aria-label={TX.tablero.segunda} className="grid items-stretch gap-4 xl:grid-cols-2">
+                <section aria-label={TX.tablero.segunda} className={`${PAR_GRAFICOS} gap-4`}>
                   <div className={`min-w-0 ${resultado.finanzas ? "" : "xl:col-span-2"}`}><QuantumMatricula base={baseVigente} r={resultado} cargando={cargando} alcance={alcanceVista} /></div>
                   {resultado.finanzas ? <div className="min-w-0"><QuantumIngresosGrafico fin={resultado.finanzas} anios={resultado.anios} cargando={cargando} /></div> : null}
                 </section>
