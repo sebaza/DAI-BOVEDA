@@ -16,10 +16,11 @@ const TX = QUANTUM_TEXTOS.tablero.resumen;
 const TXM = QUANTUM_TEXTOS.margen;
 
 /** `aparte` y `onAparte`: «Ver investigación aparte» (D142). El estado vive en el contenedor y la casilla solo se ofrece cuando el margen informa la investigación. */
-export function QuantumResumen({ r, cargando, titulados = false, aparte = false, onAparte }: { r: ResultadoEjecucion; cargando: boolean; titulados?: boolean; aparte?: boolean; onAparte?: (v: boolean) => void }) {
+/** `referencia`: el año de referencia de la planilla elegido en «Finanzas» para la tarjeta «Resultado UCN» (`null`: el más reciente). */
+export function QuantumResumen({ r, cargando, titulados = false, aparte = false, onAparte, referencia = null }: { r: ResultadoEjecucion; cargando: boolean; titulados?: boolean; aparte?: boolean; onAparte?: (v: boolean) => void; referencia?: number | null }) {
   const margen = r.finanzas?.margen ?? null;
   const sinInvestigacion = sinInvestigacionActiva(aparte, margen);
-  const tarjetas = useMemo(() => tarjetasKpi(r, { titulados, sinInvestigacion }), [r, titulados, sinInvestigacion]);
+  const tarjetas = useMemo(() => tarjetasKpi(r, { titulados, sinInvestigacion, referencia }), [r, titulados, sinInvestigacion, referencia]);
   // Destello del fondo solo cuando llega un resultado nuevo (no en cada cambio de `cargando`); el texto no se anima.
   const m = useMovimiento<HTMLDivElement>();
   const anterior = useRef(r);

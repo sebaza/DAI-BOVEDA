@@ -246,6 +246,27 @@ describe("aportes del Estado: AFD y FBD", () => {
     assert.match(porQue(r, null).notaResultado!, new RegExp(`usa los montos de ${anio} `));
     assert.equal(porQue(resultado({ contribuciones: [k("matricula_nueva")] }), null).notaResultado, null);
   });
+  it("reads the result of the UCN with the reference year chosen in Finanzas: sentence, steps and note", () => {
+    const r = rAfd();
+    const ultima = r.salud!.referencias[0];
+    const otra = [0, 80 * M, 80 * M, 80 * M];
+    r.salud!.referencias = [{ ...ultima, anio: 2024, escenario: { ...ultima.escenario, resultado: otra } }, ultima];
+    r.contribuciones![0].resultado_por_referencia = [otra, dAfd];
+    const p = porQue(r, null, 2024);
+    assert.equal(p.frase, "En 2029 la matrícula no cambia, pero el resultado de la UCN sube 80 M$.");
+    assert.equal(p.bloques[0].efecto, "+80 M$ de resultado de la UCN");
+    assert.match(p.notaResultado!, /usa los montos de 2024 /);
+    for (const elegida of [2025, null, 1999]) {
+      assert.match(porQue(r, null, elegida).frase!, /sube 120 M\$/);
+      assert.match(porQue(r, null, elegida).notaResultado!, /usa los montos de 2025 /);
+    }
+    assert.equal(r.contribuciones![0].resultado, dAfd);   // the response itself is not touched
+  });
+  it("keeps the latest year, and says so, when the response has no contributions by reference", () => {
+    const r = rAfd();
+    r.salud!.referencias = [{ ...r.salud!.referencias[0], anio: 2024 }, r.salud!.referencias[0]];
+    assert.match(porQue(r, null, 2024).notaResultado!, /usa los montos de 2025 /);
+  });
   it("is the same in a narrower view: the result of the UCN is never limited to the view", () => {
     const [b] = bloquesPorQue(rAfd());   // the view data (income, margin, enrolment) is all zero, the UCN result is not
     assert.equal(b.sinEfecto, false);

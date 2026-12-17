@@ -3,6 +3,7 @@
 import type { CatalogoPrograma, FilaIngresoUnidad, ResultadoEjecucion, TipoPalanca } from "./quantum";
 import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones, formatoPorcentaje } from "./quantum";
 import { lecturaMargen, sinInvestigacionActiva, textoDiferenciaMillones } from "./quantumMargen";
+import { haySalud, referenciaElegida } from "./quantumSalud";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.tablero;
@@ -10,13 +11,17 @@ const suma = (xs: readonly number[]): number => xs.reduce((a, b) => a + b, 0);
 
 // ---- Resumen (siempre arriba de los resultados) ----
 export interface TarjetaKpi {
-  id: "matricula" | "egresos" | "titulados" | "ingreso" | "margen" | "noPercibido"; etiqueta: string; base: string; escenario: string; diferencia: string;
+  id: "matricula" | "egresos" | "titulados" | "ingreso" | "margen" | "resultadoUcn" | "noPercibido"; etiqueta: string; base: string; escenario: string; diferencia: string;
   /** Una frase aparte bajo la diferencia (la investigación del escenario, en el margen sin investigación). */
   nota?: string;
 }
 
-/** Columnas de la fila de tarjetas desde 1280 px: 6 tarjetas (con titulación y margen) en 3 columnas, para que la última fila no quede con huecos. */
-export const columnasResumen = (n: number): "xl:grid-cols-3" | "xl:grid-cols-4" | "xl:grid-cols-5" => (n >= 6 ? "xl:grid-cols-3" : n > 4 ? "xl:grid-cols-5" : "xl:grid-cols-4");
+/**
+ * Columnas de la fila de tarjetas desde 1280 px, para que la última fila no quede con huecos: 6 tarjetas en 3 columnas; 7 (con titulación y resultado de la UCN)
+ * en 4 columnas con la última a doble ancho (4 + 2 + 1 + 1 sin huecos).
+ */
+export const columnasResumen = (n: number): "xl:grid-cols-3" | "xl:grid-cols-4" | "xl:grid-cols-5" | "xl:grid-cols-4 xl:[&>:last-child]:col-span-2" =>
+  (n >= 7 ? "xl:grid-cols-4 xl:[&>:last-child]:col-span-2" : n >= 6 ? "xl:grid-cols-3" : n > 4 ? "xl:grid-cols-5" : "xl:grid-cols-4");
 
 const cifra = (base: number, escenario: number) => ({ base: formatoCifra(base), escenario: formatoCifra(escenario), diferencia: formatoDiferencia(escenario - base, base === 0 ? null : ((escenario - base) / base) * 100) });
 /** Montos de una tarjeta en M$: desde 10.000 van sin decimal, que ahí no informa y parte la cifra en dos líneas. */
@@ -33,7 +38,8 @@ const millones = (basePesos: number, escenarioPesos: number) => ({
  * no percibido del último año, cada uno de la base al escenario con su diferencia. Todo sale de la respuesta; nada se recalcula.
  */
 /** `titulados`: add the accumulated-titles tile (D141, while the Titulación variable is active), only when titles are measurable. */
-export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas">, opciones: { titulados?: boolean; sinInvestigacion?: boolean } = {}): TarjetaKpi[] {
+/** `referencia`: el año de referencia de la planilla elegido en «Finanzas» para la tarjeta «Resultado UCN»; sin él, el más reciente. */
+export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "escenario" | "finanzas"> & Partial<Pick<ResultadoEjecucion, "salud">>, opciones: { titulados?: boolean; sinInvestigacion?: boolean; referencia?: number | null } = {}): TarjetaKpi[] {
   const R = TX.resumen;
   const u = r.anios.length - 1;
   const anio = r.anios[u];
@@ -51,11 +57,27 @@ export function tarjetasKpi(r: Pick<ResultadoEjecucion, "anios" | "base" | "esce
   if (f) {
     tarjetas.push({ id: "ingreso", etiqueta: R.ingreso.replace("{anio}", String(anio)), ...millones(f.ingreso_base[u].esperado, f.ingreso_escenario[u].esperado) });
     if (f.margen) tarjetas.push(tarjetaMargen(f.margen, u, anio, sinInvestigacionActiva(!!opciones.sinInvestigacion, f.margen)));
+  }
+  const resultadoUcn = tarjetaResultadoUcn(r, u, anio, opciones.referencia ?? null);
+  if (resultadoUcn) tarjetas.push(resultadoUcn);
+  if (f) {
     tarjetas.push(
       { id: "noPercibido", etiqueta: R.noPercibido.replace("{anio}", String(anio)), ...millones(f.no_percibido_base[u], f.no_percibido_escenario[u]) },
     );
   }
   return tarjetas;
+}
+
+/** Resultado de toda la UCN del último año (D152) con los montos del año de referencia elegido; es un saldo, así que la diferencia va sin porcentaje. `null` sin la salud financiera. */
+function tarjetaResultadoUcn(r: Partial<Pick<ResultadoEjecucion, "salud">>, u: number, anio: number, referencia: number | null): TarjetaKpi | null {
+  if (!haySalud(r)) return null;
+  const ref = referenciaElegida(r.salud, referencia);
+  const [b, e] = [ref.base.resultado[u], ref.escenario.resultado[u]];
+  if (b === undefined || e === undefined) return null;
+  return {
+    id: "resultadoUcn", etiqueta: TX.resumen.resultadoUcn.replace("{anio}", String(anio)), ...montosTarjeta(b / 1e6, e / 1e6),
+    diferencia: `${formatoDiferencia((e - b) / 1e6, null)} M$`, nota: TX.resumen.resultadoUcnNota.replace("{ref}", String(ref.anio)),
+  };
 }
 
 /** Margen de docencia del último año (D142). El porcentaje solo se muestra con una base positiva: sobre una base negativa o cero engaña. */

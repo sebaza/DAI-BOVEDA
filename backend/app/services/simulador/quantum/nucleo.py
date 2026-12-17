@@ -484,7 +484,7 @@ def _contribuciones(esc: Escenario, paquete: datos.Paquete, vacantes: Mapping[st
     the scenario itself is reused, so its figures equal the result's difference. Money: the amounts of the sub-scenario times the expected stock of
     its run; cost as ``_margen`` (the fee follows that run's enrolment, the fixed parts the base's, the type's cost levers). ``resultado`` (D151) is the
     change of the result of the WHOLE UCN (``modulo_salud.evaluar`` at the last reference year of ``salud``; ``None`` without it), never limited to the
-    view scope. ``None`` without levers."""
+    view scope, and ``resultado_por_referencia`` (D152) the same at every reference of ``salud``, in its order. ``None`` without levers."""
     if not esc.palancas:
         return None
     motor = paquete.motor
@@ -507,16 +507,17 @@ def _contribuciones(esc: Escenario, paquete: datos.Paquete, vacantes: Mapping[st
 
     if fin is not None:
         base_dinero = dinero(esc.model_copy(update={"palancas": []}), mat_b)
-    ref = None if salud is None or base_salud is None else next(r for r in base_salud.referencias if r.anio == salud.referencias[-1].anio)
+    refs = [] if salud is None or base_salud is None else [next(b for b in base_salud.referencias if b.anio == r.anio) for r in salud.referencias]
 
-    def resultado_ucn(sub: Escenario, mat: np.ndarray) -> np.ndarray:
-        """Result of the whole UCN by year for the stock ``mat`` under the accounting levers of ``sub`` (amounts, cost levers, AFD and FBD)."""
+    def resultado_ucn(sub: Escenario, mat: np.ndarray) -> List[np.ndarray]:
+        """Result of the whole UCN by year at each reference of ``refs`` for the stock ``mat`` under the accounting levers of ``sub`` (amounts, cost
+        levers, AFD and FBD)."""
         _, montos, _ = _montos(sub, motor, fin)
         aj = modulo_costos.resolver_costos(sub, motor)
         afd, fbd = modulo_finanzas.resolver_institucion(sub, motor)
-        return modulo_salud.evaluar(base_salud, ref, costos, mat, mat_b, montos, aj.planta_pct, aj.honorarios_pct, afd, fbd)["resultado"]
+        return [modulo_salud.evaluar(base_salud, ref, costos, mat, mat_b, montos, aj.planta_pct, aj.honorarios_pct, afd, fbd)["resultado"] for ref in refs]
 
-    base_resultado = None if ref is None else resultado_ucn(esc.model_copy(update={"palancas": []}), mat_b)
+    base_resultado = [] if not refs else resultado_ucn(esc.model_copy(update={"palancas": []}), mat_b)
     salida: List[ContribucionVariable] = []
     for tipo in tipos:
         sub = esc.model_copy(update={"palancas": [p for p in esc.palancas if p.tipo == tipo]})
@@ -533,14 +534,15 @@ def _contribuciones(esc: Escenario, paquete: datos.Paquete, vacantes: Mapping[st
         agg = agregar(proy, idx)
         delta = lambda nombre: agg[nombre][0] - agg_b[nombre][0]
         lista = lambda v: None if v is None else [float(x) for x in v]
-        campos: Dict[str, Optional[List[float]]] = {"ingreso": None, "no_percibido": None, "margen": None, "resultado": None}
+        campos: Dict[str, Optional[List[float]]] = {"ingreso": None, "no_percibido": None, "margen": None}
         if fin is not None:
             d = dinero(sub, proy.matricula_activa[0])
             campos.update({n: lista(None if d[n] is None else d[n] - base_dinero[n]) for n in ("ingreso", "no_percibido", "margen")})
-        campos["resultado"] = None if ref is None else lista(resultado_ucn(sub, proy.matricula_activa[0]) - base_resultado)
+        por_ref = None if not refs else [lista(e - b) for e, b in zip(resultado_ucn(sub, proy.matricula_activa[0]), base_resultado)]
         salida.append(ContribucionVariable(
             tipo=tipo, matricula=lista(delta("matricula_activa")), ingresos=lista(delta("ingresos")), egresos=lista(delta("egresos")),
-            salidas=lista(delta("eliminacion") + delta("dejo_ucn")), titulados=lista(delta("titulados")) if medible else None, **campos))
+            salidas=lista(delta("eliminacion") + delta("dejo_ucn")), titulados=lista(delta("titulados")) if medible else None, resultado=por_ref[-1] if por_ref else None,
+            resultado_por_referencia=por_ref, **campos))
     return salida
 
 

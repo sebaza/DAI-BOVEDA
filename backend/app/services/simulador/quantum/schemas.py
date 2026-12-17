@@ -347,6 +347,8 @@ class ContribucionVariable(BaseModel):
     # D151: change of the result of the WHOLE UCN (financial health, last reference year of the planilla); ``None`` without ``salud``. Unlike the other
     # money lists it is never limited to the view scope.
     resultado: list[float] | None = None
+    # D152: the same change at each reference year, in the order of ``salud.referencias`` (the last list equals ``resultado``).
+    resultado_por_referencia: list[list[float]] | None = None
 
 
 class FilaHistoriaSalud(BaseModel):

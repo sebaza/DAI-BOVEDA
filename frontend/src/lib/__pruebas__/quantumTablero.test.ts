@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import type { Banda, FilaIngresoUnidad, ResultadoFinanzas, Serie } from "../quantum";
+import type { Banda, FilaIngresoUnidad, ResultadoFinanzas, ResultadoSalud, Serie } from "../quantum";
 import { GRUPOS_PALANCAS, columnasResumen, textoRielActivas, agruparAvisos, contextoAvisos, separarNotas, filtrarUnidades, tarjetasKpi } from "../quantumTablero";
 import { ORDEN_PALANCAS } from "../quantumPalancas";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
@@ -242,6 +242,45 @@ describe("tarjeta de margen de docencia", () => {
     assert.equal(columnasResumen(5), "xl:grid-cols-5");
     assert.equal(columnasResumen(4), "xl:grid-cols-4");
     assert.equal(columnasResumen(2), "xl:grid-cols-4");
+  });
+});
+
+describe("tarjeta Resultado UCN (Finanzas)", () => {
+  const M = 1e6;
+  const lado = (resultado: number[]) => ({ resultado });
+  const ref = (anio: number, base: number[], esc: number[]) => ({ anio, matricula: 1, postgrado_otros: 0, base: lado(base.map((v) => v * M)), escenario: lado(esc.map((v) => v * M)) });
+  const conSalud = (referencias: ReturnType<typeof ref>[], extra = fin()) => ({ ...r(extra), salud: { historia: [], nota: "", referencias } as unknown as ResultadoSalud });
+  const rs = conSalud([ref(2024, [0, 0, 100], [0, 0, 130]), ref(2025, [0, 0, 300], [0, 0, 250])]);
+  it("shows the last year of the chosen reference, base to scenario, with the difference and no percentage, and says it is the whole UCN", () => {
+    const t = tarjetasKpi(rs, { referencia: 2024 }).find((x) => x.id === "resultadoUcn")!;
+    assert.equal(t.etiqueta, "Resultado UCN 2028");
+    assert.equal(t.base, "100");
+    assert.equal(t.escenario, "130");
+    assert.equal(t.diferencia, "+30 M$");
+    assert.equal(t.nota, "toda la UCN, montos de 2024");
+  });
+  it("uses the latest reference without a choice, and says deficit changes by sign only", () => {
+    const t = tarjetasKpi(rs).find((x) => x.id === "resultadoUcn")!;
+    assert.equal(t.escenario, "250");
+    assert.equal(t.diferencia, "−50 M$");
+    assert.equal(t.nota, "toda la UCN, montos de 2025");
+    const neg = tarjetasKpi(conSalud([ref(2025, [0, 0, -20], [0, 0, -10])])).find((x) => x.id === "resultadoUcn")!;
+    assert.deepEqual([neg.base, neg.escenario, neg.diferencia], ["−20", "−10", "+10 M$"]);
+  });
+  it("goes after the margin tile and before the unreceived one, and also without finanzas", () => {
+    assert.deepEqual(tarjetasKpi(rs).map((x) => x.id), ["matricula", "egresos", "ingreso", "resultadoUcn", "noPercibido"]);
+    assert.deepEqual(tarjetasKpi(conSalud([ref(2025, [0, 0, 1], [0, 0, 1])], null as unknown as ReturnType<typeof fin>)).map((x) => x.id), ["matricula", "egresos", "resultadoUcn"]);
+  });
+  it("is absent without the block, or with no reference", () => {
+    assert.equal(tarjetasKpi(r(fin())).some((x) => x.id === "resultadoUcn"), false);
+    assert.equal(tarjetasKpi(conSalud([])).some((x) => x.id === "resultadoUcn"), false);
+  });
+  it("makes seven tiles fill the grid: four columns with the last card double", () => {
+    assert.equal(columnasResumen(7), "xl:grid-cols-4 xl:[&>:last-child]:col-span-2");
+    assert.equal(columnasResumen(6), "xl:grid-cols-3");
+    const base = conSalud([ref(2025, [0, 0, 1], [0, 0, 1])]);
+    const rt = { ...base, base: { ...base.base, titulados: [5, 80, 90].map(banda) }, escenario: { ...base.escenario, titulados: [5, 85, 99].map(banda) } };
+    assert.equal(tarjetasKpi(rt, { titulados: true }).length, 6);   // no margin block in this fixture
   });
 });
 
