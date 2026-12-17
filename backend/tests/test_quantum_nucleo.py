@@ -361,3 +361,139 @@ def test_a_program_without_students_that_year_does_not_make_the_official_sum_inc
     serie = {**p.serie, "B": [{**f, "matricula_activa": 0.0} for f in p.serie["B"]], "C": [{**f, "matricula_activa": 0} for f in p.serie["C"]]}
     solo = Insumos(version_datos="v1", paquete=replace(p, serie=serie), vacantes={}, fin=None, bt=backtest_falso())
     assert [o.completo for o in nucleo.base(solo, "ucn", "").oficial] == [True]
+
+
+# --------------------------------------------------------------------------- #
+# Why the figures change (D150): the effect of each lever type on its own
+# --------------------------------------------------------------------------- #
+def _con_costos():
+    from tests.test_quantum_costos import insumos_con_costos
+    return insumos_con_costos()
+
+
+def _por_tipo(r) -> dict:
+    return {c.tipo: c for c in r.contribuciones}
+
+
+def _esperado(serie) -> list:
+    return [b.esperado for b in serie]
+
+
+def test_contributions_are_none_without_levers_and_keep_the_engine_version():
+    assert VERSION_MOTOR == "1.9.0"
+    assert nucleo.ejecutar(insumos(), esc()).contribuciones is None
+
+
+def test_a_single_lever_contributes_the_whole_difference_of_the_result():
+    r = nucleo.ejecutar(_con_costos(), esc([palanca("matricula_nueva", 20.0, "porcentaje")], horizonte=5))
+    assert [c.tipo for c in r.contribuciones] == ["matricula_nueva"]
+    c = r.contribuciones[0]
+    d = r.diferencia
+    assert c.matricula == pytest.approx(_esperado(d.matricula_activa)) and c.matricula[-1] > 0
+    assert c.ingresos == pytest.approx(_esperado(d.ingresos))
+    assert c.egresos == pytest.approx(_esperado(d.egresos))
+    assert c.salidas == pytest.approx(np.add(_esperado(d.eliminacion), _esperado(d.dejo_ucn)))
+    assert c.titulados == pytest.approx(_esperado(d.titulados))
+    assert c.ingreso == pytest.approx(_esperado(r.finanzas.ingreso_diferencia))
+    assert c.margen == pytest.approx(_esperado(r.finanzas.margen.margen_diferencia))
+    base_np, esc_np = r.finanzas.no_percibido_base, r.finanzas.no_percibido_escenario
+    assert c.no_percibido == pytest.approx([e - b for b, e in zip(base_np, esc_np)])
+    assert len(c.matricula) == len(r.anios)
+
+
+def test_each_of_two_levers_equals_the_run_of_that_lever_alone():
+    ins = _con_costos()
+    mat, ret = palanca("matricula_nueva", 20.0, "porcentaje"), palanca("retencion_primer_anio", 4.0, "pp")
+    conjunto = _por_tipo(nucleo.ejecutar(ins, esc([mat, ret], horizonte=5)))
+    assert list(conjunto) == ["matricula_nueva", "retencion_primer_anio"]
+    for p in (mat, ret):
+        sola = nucleo.ejecutar(ins, esc([p], horizonte=5))
+        assert sola.contribuciones[0].model_dump() == pytest.approx(conjunto[p["tipo"]].model_dump())
+        c = conjunto[p["tipo"]]
+        assert c.matricula == pytest.approx(_esperado(sola.diferencia.matricula_activa))
+        assert c.margen == pytest.approx(_esperado(sola.finanzas.margen.margen_diferencia))
+
+
+def test_an_accounting_lever_moves_income_but_not_the_stock():
+    ins = _con_costos()
+    r = nucleo.ejecutar(ins, esc([palanca("matricula_nueva", 20.0, "porcentaje"), palanca("arancel", 10.0, "porcentaje")], horizonte=3))
+    arancel = _por_tipo(r)["arancel"]
+    assert arancel.matricula == [0.0] * len(r.anios) and arancel.egresos == [0.0] * len(r.anios) and arancel.salidas == [0.0] * len(r.anios)
+    assert any(abs(v) > 1e-6 for v in arancel.ingreso)
+    assert arancel.margen == pytest.approx(arancel.ingreso)  # the fee does not change the cost
+
+
+def test_cost_levers_move_the_margin_only():
+    r = nucleo.ejecutar(_con_costos(), esc([palanca("planta_academica", 10.0, "porcentaje"), palanca("honorarios_hora", 10.0, "porcentaje")], horizonte=3))
+    planta, honorarios = _por_tipo(r)["planta_academica"], _por_tipo(r)["honorarios_hora"]
+    for c in (planta, honorarios):
+        assert c.matricula == [0.0] * len(r.anios) and c.ingreso == [0.0] * len(r.anios)
+        assert c.margen[-1] < 0
+
+
+def test_titulacion_changes_only_the_titles():
+    r = nucleo.ejecutar(insumos(), esc([palanca("titulacion", 5.0, "pp"), palanca("matricula_nueva", 10.0, "porcentaje")], horizonte=5))
+    t = _por_tipo(r)["titulacion"]
+    assert t.matricula == pytest.approx([0.0] * len(r.anios)) and t.egresos == pytest.approx([0.0] * len(r.anios))
+    assert t.ingresos == pytest.approx([0.0] * len(r.anios)) and t.salidas == pytest.approx([0.0] * len(r.anios))
+    assert t.titulados[-1] > 0 and t.ingreso == pytest.approx([0.0] * len(r.anios))
+
+
+def test_without_finance_data_the_money_lists_are_none():
+    c = nucleo.ejecutar(insumos(con_finanzas=False), esc([palanca("matricula_nueva", 10.0, "porcentaje")])).contribuciones[0]
+    assert c.ingreso is None and c.no_percibido is None and c.margen is None and c.matricula[-1] > 0
+    sin_costos = nucleo.ejecutar(insumos(), esc([palanca("matricula_nueva", 10.0, "porcentaje")])).contribuciones[0]
+    assert sin_costos.ingreso is not None and sin_costos.margen is None
+
+
+def test_several_levers_of_the_same_type_are_one_entry():
+    ins = insumos()
+    a = palanca("matricula_nueva", 10.0, "porcentaje", {"tipo": "carreras", "valores": ["A"]})
+    b = palanca("matricula_nueva", -15.0, "porcentaje", {"tipo": "carreras", "valores": ["B", "C"]})
+    r = nucleo.ejecutar(ins, esc([a, b], horizonte=3))
+    assert [c.tipo for c in r.contribuciones] == ["matricula_nueva"]
+    assert r.contribuciones[0].matricula == pytest.approx(_esperado(r.diferencia.matricula_activa))
+    con_otro = nucleo.ejecutar(ins, esc([a, b, palanca("retencion_primer_anio", 3.0, "pp")], horizonte=3))
+    assert _por_tipo(con_otro)["matricula_nueva"].matricula == pytest.approx(r.contribuciones[0].matricula)
+
+
+def test_a_variable_outside_the_view_scope_contributes_about_nothing():
+    ins = insumos()
+    palancas = [palanca("matricula_nueva", 20.0, "porcentaje", {"tipo": "carreras", "valores": ["A"]}), palanca("arancel", 10.0, "porcentaje", {"tipo": "carreras", "valores": ["A"]})]
+    r = nucleo.ejecutar(ins, esc(palancas, vista={"tipo": "carreras", "valores": ["C"]}, horizonte=3))
+    for c in r.contribuciones:
+        for campo in ("matricula", "ingresos", "egresos", "salidas", "titulados", "ingreso", "no_percibido"):
+            assert getattr(c, campo) == pytest.approx([0.0] * len(r.anios), abs=1e-6)
+
+
+def test_contributions_do_not_touch_the_rest_of_the_result(monkeypatch):
+    ins = insumos()
+    e = esc([palanca("matricula_nueva", 20.0, "porcentaje"), palanca("retencion_primer_anio", 3.0, "pp"), palanca("arancel", 5.0, "porcentaje")], horizonte=3)
+    con = nucleo.ejecutar(ins, e)
+    nucleo.limpiar_caches()
+    monkeypatch.setattr(nucleo, "_contribuciones", lambda *a, **k: None)
+    sin = nucleo.ejecutar(ins, e)
+    assert con.contribuciones and sin.contribuciones is None
+    assert con.model_dump(exclude={"contribuciones"}) == sin.model_dump(exclude={"contribuciones"})
+
+
+def test_contributions_stay_out_of_the_projection_cache_and_respect_cancellation():
+    ins = insumos()
+    e = esc([palanca("matricula_nueva", 20.0, "porcentaje"), palanca("retencion_primer_anio", 3.0, "pp")], horizonte=3)
+    nucleo.ejecutar(ins, e)
+    assert len(nucleo._PROYECCIONES._datos) == 2  # base and scenario only: the isolated runs take no slot
+    nucleo.limpiar_caches()
+    llamadas = []
+    def cancelada():
+        llamadas.append(1)
+        return len(llamadas) > 3
+    with pytest.raises(nucleo.EjecucionCancelada):
+        nucleo.ejecutar(ins, e, cancelada=cancelada)
+
+
+def test_vacancy_levers_resolve_in_isolation_with_the_same_steps():
+    ins = insumos()
+    a = palanca("vacantes", 5.0, "personas", {"tipo": "carreras", "valores": ["A"]})
+    r = nucleo.ejecutar(ins, esc([a, palanca("matricula_nueva", 10.0, "porcentaje", {"tipo": "carreras", "valores": ["B"]})], horizonte=3))
+    sola = nucleo.ejecutar(ins, esc([a], horizonte=3))
+    assert _por_tipo(r)["vacantes"].matricula == pytest.approx(_esperado(sola.diferencia.matricula_activa))

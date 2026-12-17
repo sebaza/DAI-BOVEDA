@@ -219,6 +219,18 @@ export interface ResultadoRadiografia {
 /** Por cohorte de ingreso y año: activos, egresos y titulados esperados (`null` antes de que ingrese; `titulados` es `null` si la titulación no es medible). */
 export interface FilaCohorte { cohorte: number; activos: (number | null)[]; egresos: (number | null)[]; titulados: (number | null)[] | null }
 export type MedidaCohorte = "activos" | "egresos" | "titulados";
+/** Efecto esperado de un tipo de variable por sí solo contra la base (D150), alineado con `anios`; el dinero en pesos. `titulados` es `null` si no se pueden medir; el dinero, sin datos de ingresos (y el margen, sin costos). */
+export interface ContribucionVariable {
+  tipo: string;
+  matricula: number[];
+  ingresos: number[];
+  egresos: number[];
+  salidas: number[];
+  titulados?: number[] | null;
+  ingreso?: number[] | null;
+  no_percibido?: number[] | null;
+  margen?: number[] | null;
+}
 export interface ResultadoEjecucion {
   version_datos: string;
   version_vigente: boolean;
@@ -253,6 +265,8 @@ export interface ResultadoEjecucion {
   campus?: ResultadoCampus | null;
   /** Base con el ingreso creciendo de a poco (D149); `null` (o ausente en respuestas y paquetes antiguos) cuando el alcance no tiene ingresos base. */
   referencia_crecimiento?: ReferenciaCrecimiento | null;
+  /** Por qué cambian las cifras (D150): el aporte de cada tipo de variable por separado; `null` sin variables y ausente en respuestas y paquetes antiguos. */
+  contribuciones?: ContribucionVariable[] | null;
 }
 export interface CatalogoPrograma { cod_programa: string; nombre: string | null; facultad: string | null; sede: string | null; duracion_nominal_sem: number | null; fuente: string | null }
 export interface PalancaDescriptor {
@@ -407,6 +421,11 @@ export function formatoPorcentaje(parte: number): string {
 /** Pesos en millones con coma decimal: «12.345,6 M$». */
 export function formatoMillones(pesos: number): string {
   return `${formatoCifra(pesos / 1e6)} M$`;
+}
+
+/** «+10,0 %» / «−4,0 %»: un porcentaje con signo y una decimal (sin signo si redondea a cero). */
+export function formatoPorcentajeFirmado(pct: number): string {
+  return `${conSigno(pct, numeroAbs(Math.abs(pct), 1, true), true)} %`;
 }
 
 /** «+412 (+3,1 %)»; sin porcentaje cuando no está definido. */

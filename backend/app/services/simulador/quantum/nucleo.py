@@ -15,7 +15,7 @@ import json
 import threading
 from dataclasses import dataclass, replace
 from datetime import date
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, get_args
 
 import numpy as np
 
@@ -28,10 +28,10 @@ from app.services.simulador.quantum.finanzas import AjustesFinanzas, Finanzas
 from app.services.simulador.quantum.identidad import huella, huella_d131
 from app.services.simulador.quantum.motor import VERSION_MOTOR, Ajustes, agregar, proyectar, semestres_del_horizonte, sortear_tasas
 from app.services.simulador.quantum.palancas import (
-    _EFECTO, _anios_proyectados, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, CONTABLES_COSTO, CONTABLES_INGRESO, RANGOS, Alcance, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
+    _EFECTO, _anios_proyectados, _UNIDADES, CON_AFECTA, CON_SUPUESTO, CONTABLES, CONTABLES_COSTO, CONTABLES_INGRESO, RANGOS, Alcance, TipoPalanca, ErrorPalanca, Escenario, Palanca, _con_tramo, _indices, _tramo,
     limite_absoluto, metrica_base, parte_eliminacion, resolver, titulacion_base, validar)
 from app.services.simulador.quantum.schemas import (
-    Banda, BaseQuantum, CarreraCampus, CatalogoPrograma, ComponenteCosto, FilaCohorte, FilaIngresoUnidad, FilaMargenUnidad, Flujo, HistoricoPalanca, IngresoPagador,
+    Banda, BaseQuantum, CarreraCampus, CatalogoPrograma, ComponenteCosto, ContribucionVariable, FilaCohorte, FilaIngresoUnidad, FilaMargenUnidad, Flujo, HistoricoPalanca, IngresoPagador,
     InfoCostosCampus, Metricas, OrigenValidado, PalancaDescriptor, ReferenciaCrecimiento, UnidadCampus,
     FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoCampus, ResultadoEjecucion, ResultadoFinanzas, ResultadoMargen,
     Serie, SerieValidada,
@@ -438,7 +438,63 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
         cohortes=_cohortes(agg_e, proy_e.cohortes_anios, anios, medible), rango=rango, rangos=rangos, huella_d131=d131, titulacion_medible=medible,
         periodos_por_anio=[por_anio.get(a, []) for a in anios], avisos=avisos, supuestos=supuestos, aviso_validacion=modulo_validacion.aviso_validacion(bt),
         finanzas=finanzas, radiografia=radiografia_, campus=_campus(esc, motor, paquete, fin, proy_b, proy_e, montos_b, montos_e, costos),
-        referencia_crecimiento=_referencia_crecimiento(paquete, ajustes_base, esc, idx, cancelada))
+        referencia_crecimiento=_referencia_crecimiento(paquete, ajustes_base, esc, idx, cancelada),
+        contribuciones=_contribuciones(esc, paquete, vacantes, ajustes_base, proy_b, proy_e, idx, medible, fin, costos, cancelada))
+
+
+def _contribuciones(esc: Escenario, paquete: datos.Paquete, vacantes: Mapping[str, List[dict]], ajustes_base: Ajustes, proy_b, proy_e, idx: np.ndarray,
+                    medible: bool, fin: Optional[Finanzas], costos: Optional[Costos], cancelada: Callable[[], bool]) -> Optional[List[ContribucionVariable]]:
+    """Why the figures change (D150): for each lever type of ``esc`` (all its levers together, in the order of ``TipoPalanca``) the expected change
+    against the base over the view scope when ONLY that type acts. Expectation only (zero realizations, deterministic and cheap): the runs are
+    neither cached nor kept in ``_PROYECCIONES``. Accounting levers never move the stock, so they reuse the base run; with a single type the run of
+    the scenario itself is reused, so its figures equal the result's difference. Money: the amounts of the sub-scenario times the expected stock of
+    its run; cost as ``_margen`` (the fee follows that run's enrolment, the fixed parts the base's, the type's cost levers). ``None`` without levers."""
+    if not esc.palancas:
+        return None
+    motor = paquete.motor
+    idx = np.unique(np.asarray(idx, dtype=np.int64))
+    tipos = [t for t in get_args(TipoPalanca) if any(p.tipo == t for p in esc.palancas)]
+    agg_b = agregar(proy_b, idx)
+    mat_b = proy_b.matricula_activa[0]
+
+    def dinero(sub: Escenario, mat: np.ndarray) -> Dict[str, Optional[np.ndarray]]:
+        """Income, unpaid and margin of the view scope for the stock ``mat`` ``(A, P)`` under the accounting levers of ``sub``."""
+        _, montos, _ = _montos(sub, motor, fin)
+        k = fin.n_ingreso
+        ingreso = (mat[:, idx] * montos[:, idx, :k].sum(-1)).sum(-1)
+        no_percibido = (mat[:, idx] * montos[:, idx, k:].sum(-1)).sum(-1)
+        margen = None
+        if costos is not None:
+            aj = modulo_costos.resolver_costos(sub, motor)
+            margen = ingreso - modulo_costos.costo(costos, mat, mat_b, aj.planta_pct, aj.honorarios_pct)[:, idx].sum(-1)
+        return {"ingreso": ingreso, "no_percibido": no_percibido, "margen": margen}
+
+    if fin is not None:
+        base_dinero = dinero(esc.model_copy(update={"palancas": []}), mat_b)
+    salida: List[ContribucionVariable] = []
+    for tipo in tipos:
+        sub = esc.model_copy(update={"palancas": [p for p in esc.palancas if p.tipo == tipo]})
+        if tipo in CONTABLES:
+            proy = proy_b
+        elif len(tipos) == 1:
+            proy = proy_e
+        else:
+            ajustes, _ = resolver(sub, motor, dict(vacantes), paquete.ingresos_base, historia=paquete.historia)
+            with _CANDADO:
+                if cancelada():
+                    raise EjecucionCancelada()
+                proy = proyectar(motor, ajustes, semestres_del_horizonte(esc.horizonte_anios), 0, esc.semilla, semestral=False)
+        agg = agregar(proy, idx)
+        delta = lambda nombre: agg[nombre][0] - agg_b[nombre][0]
+        lista = lambda v: None if v is None else [float(x) for x in v]
+        campos: Dict[str, Optional[List[float]]] = {"ingreso": None, "no_percibido": None, "margen": None}
+        if fin is not None:
+            d = dinero(sub, proy.matricula_activa[0])
+            campos = {n: lista(None if d[n] is None else d[n] - base_dinero[n]) for n in campos}
+        salida.append(ContribucionVariable(
+            tipo=tipo, matricula=lista(delta("matricula_activa")), ingresos=lista(delta("ingresos")), egresos=lista(delta("egresos")),
+            salidas=lista(delta("eliminacion") + delta("dejo_ucn")), titulados=lista(delta("titulados")) if medible else None, **campos))
+    return salida
 
 
 def _campus(esc: Escenario, motor, paquete: datos.Paquete, fin: Optional[Finanzas], proy_b, proy_e, montos_b, montos_e,

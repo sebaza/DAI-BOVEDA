@@ -356,6 +356,8 @@ def test_without_costs_there_is_no_margin_and_everything_else_is_the_same():
     assert b["finanzas"].pop("margen") is not None and a["finanzas"].pop("margen") is None
     # the campus block carries the same cost document (D143): its cost fields are the only other difference
     assert a["campus"].pop("costos") is None and b["campus"].pop("costos") is not None
+    # the per-variable contributions (D150) carry the margin change only with costs
+    assert all(c.pop("margen") is None for c in a["contribuciones"]) and all(c.pop("margen") is not None for c in b["contribuciones"])
     for doc, con_dato in ((a, False), (b, True)):
         for fila in [x for u in doc["campus"]["unidades"] for x in (u, *u["carreras"])]:
             assert all((fila.pop(k) is not None) == con_dato for k in ("costo_base", "costo_escenario"))

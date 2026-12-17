@@ -39,6 +39,7 @@ import { MODO_COHORTE_INICIAL, escalarRadiografia, type ModoCohorte } from "../l
 import { QuantumRadiografia } from "./QuantumRadiografia";
 import { QuantumRadiografiaIngresos } from "./QuantumRadiografiaIngresos";
 import { QuantumMatricula } from "./QuantumResultados";
+import { QuantumPorQue } from "./QuantumPorQue";
 import { QuantumResumen } from "./QuantumResumen";
 
 const TX = QUANTUM_TEXTOS;
@@ -103,6 +104,8 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
   const [anioLinea, setAnioLinea] = useState<number | null>(null);
   // «Ver investigación aparte» (D142): solo cambia cómo se muestra el margen; no es parte del escenario ni se envía al motor.
   const [aparte, setAparte] = useState(false);
+  // Tipo de la última variable que movió la persona (cambiar, agregar o quitar): «Por qué cambia» abre su bloque.
+  const [ultimaMovida, setUltimaMovida] = useState<TipoPalanca | null>(null);
   // Por debajo de 1024 px el riel de palancas es un panel plegable sobre los resultados; desde 1024 px siempre está a la vista.
   const [rielAbierto, setRielAbierto] = useState(false);
   // Confirmación breve de la última acción sobre un ajuste (región en vivo educada, se apaga sola) y el ajuste al que llevar el foco desde una ficha.
@@ -196,6 +199,7 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
   const editado = () => { setMensaje(null); setFalloPagina(null); };
   const cargarGuardado = (g: EscenarioGuardado) => {
     editado();
+    setUltimaMovida(null);
     const { estados: e, exacto } = desdeEscenario(g.escenario, inicial.palancas);
     setAlcance({ tipo: g.escenario.alcance_vista.tipo, valores: [...g.escenario.alcance_vista.valores] });
     setHorizonte(g.escenario.horizonte_anios);
@@ -229,17 +233,20 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
   const ajusteActual = (tipo: TipoPalanca, id: string) => todosLosAjustes(estados).find((a) => a.tipo === tipo && a.id === id);
   const cambiarPalanca = (tipo: TipoPalanca, id: string, parche: ParcheAjuste) => {
     editado();
+    setUltimaMovida(tipo);
     const antes = ajusteActual(tipo, id);
     setEstados((es) => cambiarAjuste(es, tipo, id, parche));
     if (parche.destino && antes) avisar(textoCambioAjuste("destino", tipo, antes.destino && parche.destino && tipo === "vacantes" ? { ...antes, valor: "0" } : antes, parche.destino, ctxAjustes));
   };
   const agregarProbado = (tipo: TipoPalanca, destino: AlcanceEscenario, parte: Partial<ParteAjuste>) => {
     editado();
+    setUltimaMovida(tipo);
     setEstados((es) => agregarAjusteConValor(es, tipo, destino, parte));
     avisar(textoCambioAjuste("agregado", tipo, { valor: parte.valor ?? "0", unidad: parte.unidad ?? "pp", referencia: parte.referencia, afecta: parte.afecta }, destino, ctxAjustes));
   };
   const quitarPalanca = (tipo: TipoPalanca, id: string) => {
     editado();
+    setUltimaMovida(tipo);
     const a = ajusteActual(tipo, id);
     setEstados((es) => quitarAjuste(es, tipo, id));
     if (a) avisar(textoCambioAjuste("quitado", tipo, a, a.destino, ctxAjustes));
@@ -334,6 +341,7 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
   /** «Aceptar y generar escenario» desde texto: reemplaza las variables, no toca ningún escenario guardado (queda en edición, sin guardar) y el motor calcula con la espera de siempre. */
   const generarDesdeTexto = (r: ResultadoTexto) => {
     editado();
+    setUltimaMovida(null);
     setSeleccionId("");
     setEditable(true);
     setEstados(r.estados);
@@ -417,6 +425,7 @@ function Escenarios({ inicial, ranuraAvisos, vista }: { inicial: BaseQuantum; ra
           : resultado && baseVigente ? (
             <div className="min-w-0 space-y-4">
               <QuantumResumen r={resultado} cargando={cargando} titulados={activos.some((e) => e.tipo === "titulacion")} aparte={aparte} onAparte={setAparte} />
+              <QuantumPorQue r={resultado} cargando={cargando} ultima={ultimaMovida} />
               {campusVisto ? (
                 <div hidden={!enCampus}>
                   {resultado.campus && anio !== null

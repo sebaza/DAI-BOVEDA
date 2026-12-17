@@ -328,6 +328,24 @@ class ReferenciaCrecimiento(BaseModel):
     matricula_activa: list[float]
 
 
+class ContribucionVariable(BaseModel):
+    """Expected change against the base when ONLY the levers of one ``tipo`` act (all of that type together), over the view scope (D150). Every
+    list is aligned with ``anios`` and holds expectation figures (no band): ``matricula`` is the active enrolment, ``ingresos`` the entrants,
+    ``egresos`` the graduations and ``salidas`` the exits (``eliminacion`` + ``dejo_ucn``). ``titulados`` is ``None`` when titles are not measurable
+    in the scope; the money lists (pesos) are ``None`` without finance data and ``margen`` also without cost data. Isolated runs do not add up to the
+    result of the whole scenario: the levers act on each other."""
+
+    tipo: str
+    matricula: list[float]
+    ingresos: list[float]
+    egresos: list[float]
+    salidas: list[float]
+    titulados: list[float] | None = None
+    ingreso: list[float] | None = None
+    no_percibido: list[float] | None = None
+    margen: list[float] | None = None
+
+
 class ResultadoEjecucion(BaseModel):
     version_datos: str
     version_vigente: bool
@@ -362,6 +380,8 @@ class ResultadoEjecucion(BaseModel):
     campus: ResultadoCampus | None = None
     # Base with the intake growing linearly (D149); ``None`` when the scope has no base entrants. Optional output: older results lack it.
     referencia_crecimiento: ReferenciaCrecimiento | None = None
+    # Why the figures change (D150): the effect of each lever type on its own, in the order of ``TipoPalanca``; ``None`` without levers. Optional output.
+    contribuciones: list[ContribucionVariable] | None = None
 
 
 class CatalogoPrograma(BaseModel):
