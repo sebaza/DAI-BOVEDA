@@ -10,7 +10,7 @@ Encoding (every value is plain JSON; ``json.dumps(..., allow_nan=False)`` always
   (int keys of the backtest, for instance, survive).
 * ``numpy.ndarray``: ``{"$a": {"dtype": "float64", "forma": [...], "datos": [flat values]}}``; non-finite elements are the strings ``"nan"``,
   ``"inf"``, ``"-inf"`` inside ``datos``.
-* The dataclasses of the package (``Paquete``, ``DatosMotor``, ``Finanzas``): ``{"$o": "<name>", "campos": {field: value}}``.
+* The dataclasses of the package (``Paquete``, ``DatosMotor``, ``Matriculados``, ``Finanzas``): ``{"$o": "<name>", "campos": {field: value}}``.
 
 Top level: ``formato`` (this layout, ``FORMATO``), ``version_motor`` (``VERSION_MOTOR`` of the exporter: the reader refuses another engine),
 ``version_datos``, ``paquete``, ``vacantes`` (the D131 steps with their yearly ``anios``: the curves of D138), ``finanzas`` (``null`` without finance data) and ``backtest`` (``null`` only for inputs without one).
@@ -30,11 +30,11 @@ import numpy as np
 from app.services.simulador.quantum.costos import Costos
 from app.services.simulador.quantum.datos import Paquete
 from app.services.simulador.quantum.finanzas import Finanzas
-from app.services.simulador.quantum.motor import VERSION_MOTOR, DatosMotor
+from app.services.simulador.quantum.motor import VERSION_MOTOR, DatosMotor, Matriculados
 from app.services.simulador.quantum.nucleo import Insumos
 
 FORMATO = 1
-_OBJETOS = {c.__name__: c for c in (Paquete, DatosMotor, Finanzas, Costos)}
+_OBJETOS = {c.__name__: c for c in (Paquete, DatosMotor, Matriculados, Finanzas, Costos)}
 _NO_FINITOS = {"nan": math.nan, "inf": math.inf, "-inf": -math.inf}
 
 

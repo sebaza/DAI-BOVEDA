@@ -10,7 +10,9 @@ semesters (``AAAA20`` of the cut year, then both semesters of each projected yea
 4. ``cambio_programa`` events are split with ``destinos``: the in-scope part is at risk in slot 1 of the destination from the next semester on,
    the last column (out of scope) leaves the system.
 
-Annual figures: ``matricula_activa[a]`` is the stock right after the step of ``a``10 (for the cut year, the initial stock). The flows of a year
+Annual figures: the stock of year ``a`` is taken right after the step of ``a``10 (for the cut year, the initial stock). ``matricula_activa[a]``
+is the ENROLLMENT of ``a``10 when the data version describes it (``DatosMotor.matriculados``, D157; see ``Matriculados``), else that stock; the
+enrollment is read from the stock and the egresses and never changes them, so the flows still close on the stock. The flows of a year
 add up its two semesters and are dated by the semester of the event; an incoming transfer carries the date of its outgoing leg, so the transfers
 inside any scope net to zero within each year. Transfer flows are kept only on the edges of ``destinos`` (its non-zero entries). Titles convert
 egresses with the program's lag distribution and linked share, in expectation, and are never taken from the stock again.
@@ -34,7 +36,7 @@ from typing import Callable, Dict, List, Literal, Optional, Sequence, Tuple, Uni
 
 import numpy as np
 
-VERSION_MOTOR = "1.9.0"
+VERSION_MOTOR = "1.10.0"
 EVENTOS = ("egreso", "cambio_programa", "eliminacion", "dejo_ucn", "sigue")
 _EGRESO, _CAMBIO, _ELIMINACION, _DEJO, _SIGUE = range(5)
 _FLUJOS = ("ingresos", "traslados_entrantes", "egresos", "cambio_programa", "eliminacion", "dejo_ucn")
@@ -60,6 +62,31 @@ def _hilos() -> int:
 _SOLO_SIGUE = np.array([0.0, 0.0, 0.0, 0.0, 1.0])
 
 
+GRUPOS_SLOT = (2, 4)  # enrolled shares by completed slots: 1-2, 3-4 and 5 or more
+
+
+@dataclass(frozen=True, eq=False)
+class Matriculados:
+    """Who is enrolled in an ``AAAA10`` semester (D157), given the stock and the egresses. The stock holds open episodes: some are interrupted
+    (not enrolled), a Plan Comun episode is enrolled under its specialty, and whoever egressed (complete curriculum) can stay enrolled until the
+    degree exam without being in the stock. Enrollment of program ``d`` in year ``a``::
+
+        sum_g stock[d, g] * en_carrera[d, g]  +  sum_e stock[otra_par[e, 0], g] * otra_parte[e, g]   (otra_par[e, 1] == d)
+        + sum_l egresses[d, l semesters before] * permanencia[d, l]  +  fuera[d] * permanencia_fuera ** a
+
+    ``g`` are the groups of ``GRUPOS_SLOT``. Transferees moved in that same semester are left out (they start in the next one and were counted in
+    their origin). The cut year is not estimated: it is ``corte``, the enrollment on record."""
+
+    corte: np.ndarray  # (P,) enrolled at the cut
+    en_carrera: np.ndarray  # (P, G) share of the stock enrolled under its own code (with those who leave during the semester)
+    otra_par: np.ndarray  # (E, 2) int: program of the episode, program of the enrollment
+    otra_parte: np.ndarray  # (E, G)
+    permanencia: np.ndarray  # (P, L) share still enrolled ``l`` semesters after the egress (0 past L)
+    previos: np.ndarray  # (N, 4): program, entry cohort, lag at the cut, people who egressed up to the cut
+    fuera: np.ndarray  # (P,) enrolled at the cut outside the modelled population (entered before 2015, mostly)
+    permanencia_fuera: float  # yearly share of them still enrolled
+
+
 @dataclass(frozen=True, eq=False)
 class DatosMotor:
     """Engine inputs of one data version. ``alfa`` rows past a program's ``j_max`` repeat its tail row; ``destinos`` rows add up to 1 (last
@@ -81,6 +108,7 @@ class DatosMotor:
     n_riesgo: Optional[np.ndarray] = None  # (P, J)
     j_max: Optional[np.ndarray] = None  # (P,) int
     fuente: Optional[Tuple[str, ...]] = None
+    matriculados: Optional[Matriculados] = None  # ``None`` (data versions before D157): the enrollment is the stock
 
 
 @dataclass(frozen=True, eq=False)
@@ -99,7 +127,7 @@ class Ajustes:
 class Proyeccion:
     """Projection by year and program; index 0 of the realization axis is the expectation. ``flujo_traslados[r, a, e]`` is the transfer flow
     on edge ``aristas[e] = (origin p, destination d)`` (``d == P``: out of scope). ``cohortes_activos``, ``cohortes_egresos`` and
-    ``cohortes_titulados`` ``[c, a, p]`` (expectation only) are the active stock, egresses and titles of entry cohort ``cohortes_anios[c]`` in
+    ``cohortes_titulados`` ``[c, a, p]`` (expectation only) are the enrollment, egresses and titles of entry cohort ``cohortes_anios[c]`` in
     calendar year ``anios[a]``. ``saturada[p]``: a lever pushed some event row of ``p`` above 1 in the expectation and it was rescaled.
     ``semestral`` (on request) holds the per-semester stock carried into each semester (before that semester's entrants), ``(R+1, S+1, P)``
     (the last entry is the stock after the last semester), and the per-semester flows, ``(R+1, S, P)``; with ``semestral="esperanza"`` only
@@ -281,7 +309,8 @@ class _Azar:
 
 def _trayectoria(x: np.ndarray, tasas: np.ndarray, cal: _Calendario, ingresos: np.ndarray, mult: np.ndarray, cambia_mult: np.ndarray,
                  destinos: np.ndarray, aristas: np.ndarray, sorteo, salida: Dict[str, np.ndarray],
-                 semestral: Optional[Dict[str, np.ndarray]], cohortes: Optional[Dict[str, np.ndarray]]) -> np.ndarray:
+                 semestral: Optional[Dict[str, np.ndarray]], cohortes: Optional[Dict[str, np.ndarray]],
+                 matriculados: Optional[Matriculados] = None) -> np.ndarray:
     """Runs every semester on ``x``. Monte Carlo: ``x`` is ``(b, P, J)`` (one row per realization). Expectation: ``x`` is ``(C, P, J)`` (one row
     per entry cohort; ``cohortes`` receives ``activos`` ``(C, A, P)`` and ``egresos_sem`` ``(C, S, P)``) and the other outputs are summed over
     cohorts. ``salida`` and ``semestral`` are views of the output rows of this batch. Rates are recomputed only in the semesters where
@@ -295,7 +324,7 @@ def _trayectoria(x: np.ndarray, tasas: np.ndarray, cal: _Calendario, ingresos: n
         return slice(c, c + 1) if cohortes is not None else slice(None)
 
     def medir(a: int) -> None:
-        por_programa = x.sum(-1)
+        por_programa = x.sum(-1) if matriculados is None else _matricula_del_stock(x, matriculados)
         salida["matricula_activa"][:, a] = reducir(por_programa)
         if cohortes is not None:
             cohortes["activos"][:, a] = por_programa
@@ -339,6 +368,47 @@ def _trayectoria(x: np.ndarray, tasas: np.ndarray, cal: _Calendario, ingresos: n
     if semestral is not None:
         semestral["stock"][:, -1] = reducir(x.sum(-1))
     return saturada
+
+
+def _matricula_del_stock(x: np.ndarray, m: Matriculados) -> np.ndarray:
+    """``(n, P)`` enrolled people of the stock ``x`` ``(n, P, J)`` after an ``AAAA10`` step; index ``k`` holds who completed ``k`` slots and index
+    0 the transferees that only start in the next semester."""
+    a, b = GRUPOS_SLOT
+    grupos = np.stack([x[..., 1:a + 1].sum(-1), x[..., a + 1:b + 1].sum(-1), x[..., b + 1:].sum(-1)], axis=-1)  # (n, P, G)
+    total = (grupos * m.en_carrera).sum(-1)
+    if len(m.otra_par):
+        np.add.at(total, (slice(None), m.otra_par[:, 1]), (grupos[:, m.otra_par[:, 0]] * m.otra_parte).sum(-1))
+    return total
+
+
+def _sumar_egresados(matricula: np.ndarray, egresos_sem: np.ndarray, m: Matriculados, por_cohorte: Optional[Sequence[int]]) -> None:
+    """Adds to ``matricula`` ``(n, A, P)`` the people who egressed and are still enrolled, and those outside the population; ``egresos_sem`` is
+    ``(n, S, P)``. Semester ``s`` is ``2a - 1 - s`` semesters before ``a``10. ``por_cohorte``: the cohort years of the first axis (a cohort not
+    in it goes to the nearest one); ``None``: every row holds the whole population."""
+    semestres, largo, p = egresos_sem.shape[1], m.permanencia.shape[1], matricula.shape[2]
+    programa, cohorte, rezago = (m.previos[:, i].astype(np.int64) for i in range(3))
+    fila = None if por_cohorte is None else np.clip(cohorte - por_cohorte[0], 0, len(por_cohorte) - 1)
+    for a in range(matricula.shape[1]):
+        for s in range(max(0, 2 * a - largo), min(semestres, 2 * a)):
+            matricula[:, a] += egresos_sem[:, s] * m.permanencia[:, 2 * a - 1 - s]
+        vivos = rezago + 2 * a < largo
+        quedan = m.previos[vivos, 3] * m.permanencia[programa[vivos], rezago[vivos] + 2 * a]
+        ajenos = m.fuera * m.permanencia_fuera ** a
+        if fila is None:
+            matricula[:, a] += np.bincount(programa[vivos], weights=quedan, minlength=p) + ajenos
+        else:
+            np.add.at(matricula, (fila[vivos], a, programa[vivos]), quedan)
+            matricula[0, a] += ajenos
+
+
+def _fijar_corte(matricula: np.ndarray, corte: np.ndarray, por_cohorte: bool) -> None:
+    """The cut year is the enrollment on record: every realization takes it and the cohorts share it in proportion to their estimate."""
+    if not por_cohorte:
+        matricula[:, 0] = corte
+        return
+    total = matricula[:, 0].sum(0)
+    matricula[:, 0] *= np.where(total > 0, corte / np.where(total > 0, total, 1.0), 0.0)
+    matricula[0, 0] += np.where(total > 0, 0.0, corte)
 
 
 def _anual(por_semestre: np.ndarray, anio_sem: np.ndarray, anios: int) -> np.ndarray:
@@ -401,7 +471,7 @@ def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones
     x[cal.cohorte_slot, :, np.arange(j)] = stock.T
     cambia_mult = np.r_[True, np.any(mult[1:] != mult[:-1], axis=(1, 2, 3))]
     saturada = _trayectoria(x, _medias(alfa)[None], cal, ingresos, mult, cambia_mult, destinos, aristas, _Esperanza(),
-                            vista(salida, slice(0, 1)), vista(detalle, slice(0, 1)), cohortes)
+                            vista(salida, slice(0, 1)), vista(detalle, slice(0, 1)), cohortes, datos.matriculados)
 
     bloques = [(inicio, min(inicio + _BLOQUE, realizaciones)) for inicio in range(0, realizaciones, _BLOQUE)]
     hijos = semilla_proceso.spawn(len(bloques)) if bloques else []
@@ -411,7 +481,7 @@ def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones
         sorteo = _Azar(np.random.default_rng(hijo))
         filas_ = slice(1 + inicio, 1 + fin)
         _trayectoria(sorteo.entero(stock, (fin - inicio, p, j)), tasas[inicio:fin], cal, ingresos, mult, cambia_mult, destinos, aristas,
-                     sorteo, vista(salida, filas_), None if semestral == "esperanza" else vista(detalle, filas_), None)
+                     sorteo, vista(salida, filas_), None if semestral == "esperanza" else vista(detalle, filas_), None, datos.matriculados)
 
     hilos = min(_hilos(), len(bloques))
     if hilos > 1:
@@ -420,6 +490,12 @@ def proyectar(datos: DatosMotor, ajustes: Ajustes, semestres: int, realizaciones
     else:
         for bloque, hijo in zip(bloques, hijos):
             correr(bloque, hijo)
+
+    if datos.matriculados is not None:
+        for matricula, egresos_sem, anios_cohorte in ((salida["matricula_activa"], salida["egresos_sem"], None),
+                                                      (cohortes["activos"], cohortes["egresos_sem"], cal.cohortes_anios)):
+            _sumar_egresados(matricula, egresos_sem, datos.matriculados, anios_cohorte)
+            _fijar_corte(matricula, datos.matriculados.corte, anios_cohorte is not None)
 
     return Proyeccion(
         anios=list(cal.anios), periodos=list(cal.periodos), matricula_activa=salida["matricula_activa"], ingresos=salida["ingresos"],

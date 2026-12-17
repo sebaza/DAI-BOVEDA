@@ -116,7 +116,7 @@ export const UNIDAD_ALCANCE = (a: Alcance | undefined): string => {
   return { sede: U.sedes, facultad: U.facultades, carreras: U.carreras }[a.tipo];
 };
 
-/** «De las 14.270 personas que pasan por la UCN en 2039, 12.923 siguen activas…»: `null` en un año sin flujos (el de corte) o sin su matrícula. */
+/** «14.270 personas pasan por la UCN en 2039. La matrícula activa del otro gráfico es 12.923…»: `null` en un año sin flujos (el de corte) o sin su matrícula. */
 export function textoPasanEnElAnio(r: Pick<ResultadoEjecucion, "anios" | "flujos" | "escenario">, anio: number, alcance?: Alcance): string | null {
   const flujo = r.flujos.find((f) => f.anio === anio);
   const activa = r.escenario.matricula_activa[r.anios.indexOf(anio)];
@@ -125,7 +125,7 @@ export function textoPasanEnElAnio(r: Pick<ResultadoEjecucion, "anios" | "flujos
     .replace("{anio}", String(anio)).replace("{activas}", entero(activa.esperado));
 }
 
-/** Tabla de datos del Sankey: el total que pasa por el año, cada flujo y, al final, la matrícula activa que se mide tras las salidas del primer semestre. */
+/** Tabla de datos del Sankey: el total que pasa por el año, cada flujo y, al final, la matrícula activa (los matriculados del primer semestre). */
 export function filasTablaFlujo(f: Flujo, matriculaActiva: number | null): string[][] {
   const N = NODOS_SANKEY;
   const filas: [string, number][] = [

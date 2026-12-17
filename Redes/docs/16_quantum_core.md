@@ -30,7 +30,7 @@ Hay un solo motor: el backtest corre con el mismo código que se sirve, así que
 - **Población:** el pregrado de DAI Neural, es decir, las filas de `neural_mart.snapshot_t3` con `k = 0` (la misma de `vista_historica`). Postgrado, planes especiales y continuidad de estudios quedan fuera.
 - **Desenlaces:** cinco, mutuamente excluyentes: `egreso`, `cambio_programa`, `eliminacion`, `dejo_ucn` y `sigue`. Las clases de salida son exactamente las de `vista_historica.clasificar` (más la eliminación académica). Un traslado cuenta como cambio de programa solo donde `programa_traslados.cuenta_abandono`. La interrupción no es salida.
 - **Semestre desde el ingreso `j`:** semestres regulares desde la admisión; `j = 1` es el semestre de admisión.
-- **Matrícula activa anual:** el stock del primer semestre del año (`AAAA10`) medido **después** de que entra la cohorte nueva y de las salidas de ese semestre (egresos, cambios de programa, eliminaciones y salidas de la UCN). Cuenta, por tanto, a quienes siguen al terminar el primer semestre, no a todas las personas que pasan por el año: el gráfico de flujos suma quienes vienen del año anterior más los ingresos y los traslados entrantes («Personas que pasan en el año»), una cifra mayor (D149). Los flujos del año suman sus dos semestres. Con un horizonte de `H` años el motor da `2H + 1` pasos semestrales desde 202620 (hasta el `AAAA20` del último año), así que cada año proyectado tiene sus dos semestres y solo el año de corte es de medio año (solo 202620). La respuesta informa los semestres de cada año en `periodos_por_anio`, el CSV en la columna `periodos` y la página rotula el año de corte («2026 (solo 2.º semestre)»). Es la definición de DAI Neural, **no** la cifra oficial (SIES), que se cuenta de otra forma.
+- **Matrícula activa anual:** desde D157 (sección 32), las personas matriculadas en `AAAA10`. Antes de D157, y en las versiones de datos sin el bloque `matriculados`, el stock del primer semestre del año (`AAAA10`) medido **después** de que entra la cohorte nueva y de las salidas de ese semestre (egresos, cambios de programa, eliminaciones y salidas de la UCN). Cuenta, por tanto, a quienes siguen al terminar el primer semestre, no a todas las personas que pasan por el año: el gráfico de flujos suma quienes vienen del año anterior más los ingresos y los traslados entrantes («Personas que pasan en el año»), una cifra mayor (D149). Los flujos del año suman sus dos semestres. Con un horizonte de `H` años el motor da `2H + 1` pasos semestrales desde 202620 (hasta el `AAAA20` del último año), así que cada año proyectado tiene sus dos semestres y solo el año de corte es de medio año (solo 202620). La respuesta informa los semestres de cada año en `periodos_por_anio`, el CSV en la columna `periodos` y la página rotula el año de corte («2026 (solo 2.º semestre)»). Es la definición de DAI Neural, **no** la cifra oficial (SIES), que se cuenta de otra forma.
 - **Cohortes nuevas:** entran solo en `AAAA10`, en `j = 1`.
 - **Titulación:** Redes mide por programa la proporción de egresos con fila enlazada en `neural_core.titulacion` y la distribución del rezago egreso → título. El motor convierte egresos en titulados por año y por cohorte sin restarlos del stock. Los egresos anteriores al corte no se convierten, así que la titulación de los primeros años proyectados queda subestimada (supuesto servido con cada resultado). Con una proporción enlazada menor a 0,80 la página muestra solo egresos y el aviso «titulación no medible con los datos actuales». En la UCN la proporción enlazada es 0,9254 (7.337 egresos).
 
@@ -123,6 +123,8 @@ Sesgo de la matrícula activa del motor (proyectado − observado): +1.361 en 20
 - **Rango por serie.** Cada serie se ensancha con su propia escala y su propia cobertura: la matrícula con las de matrícula, los egresos con las de egresos y cada salida por causa (cambio de programa, eliminación, dejó la UCN) con las de salidas. Ingresos, traslados entrantes y titulados no se validan con años pasados y muestran solo el rango del Monte Carlo. La respuesta dice el rango de cada serie (`rangos`: `ensanchado_backtest`, `monte_carlo` o `solo_monte_carlo`), el CSV lo trae por fila y la página lo explica en «Metodología y validación».
 
 ## 9. Conciliación con el dato oficial (SIES)
+
+> Esta tabla es del stock de estudios abiertos, la definición anterior a D157. La matrícula vigente y su comparación están en la sección 32.
 
 La matrícula activa de Quantum no es la oficial. En la UCN, frente a `mv_matricula_carrera`:
 
@@ -722,3 +724,50 @@ Sin ningún cambio, la tarjeta solo pide mover una variable en «Escenarios». S
 **Límites.** (1) La igualdad de altura de las tarjetas y la alineación de los ejes dependen de CSS y se verificaron en pantalla (390, 1280 y 1440 px) el 17-12-2026, no en pruebas. (2) El gráfico de ingresos y costos usa los montos de un solo año de referencia, el elegido arriba; no cubre error en los montos ni los aportes del Estado.
 
 **Para Pages.** Solo hay que reconstruir y subir el frontend: no hay ruta ni dato nuevo, ni `wh-api` que desplegar. Verificación en Pages en `docs/github-pages.md`.
+
+## 32. La matrícula activa es la matrícula registrada (D157)
+
+**Versión del motor:** 1.10.0 (antes 1.9.0). Cambian la matrícula, los ingresos y los costos; no cambian las tasas, los egresos, las salidas ni los flujos.
+
+**Problema.** La matrícula activa era el stock: los estudios abiertos después de las salidas de `AAAA10`. El total de 2026 (12.143) coincidía con SIES (12.139) y con la cuenta de la DAI (12.159), pero por compensación. Medido en `202610`:
+
+| | Personas |
+|---|---|
+| Stock (estudios abiertos) | 12.143 |
+| − En interrupción, sin matrícula | −591 |
+| + Egresaron (malla completa) y siguen matriculados; 322 son de Derecho | +357 |
+| + Salen durante el semestre, matriculados al 30 de abril | +157 |
+| + Matriculados fuera de la población (67 ingresaron antes de 2015) | +93 |
+| **Matrícula registrada** | **12.159** |
+
+Por carrera el error era grande: Derecho 552 y 580 contra 712 y 761, y Plan Común de Ingeniería Civil 164 contra 58. De esas 164 personas, 52 estaban matriculadas en Plan Común, 96 en su especialidad (D47 une ambos episodios bajo el código de Plan Común) y 16 en interrupción.
+
+**Método** (`evaluation/quantum_matricula.py`, `motor.Matriculados`). El stock y los flujos no se tocan. La matrícula se lee de ellos en cada `AAAA10`:
+
+```
+matrícula[d] = Σ_g stock[d, g] · en_carrera[d, g]  +  Σ_{o≠d} stock[o, g] · en_otra[o→d, g]
+             + Σ_l egresos[d, l semestres antes] · permanencia[d, l]  +  fuera[d] · 0,6^años
+```
+
+- `g` son los semestres cumplidos: 1–2, 3–4 y 5 o más. `en_carrera` incluye a quienes salen durante el semestre. `en_otra` solo existe para Plan Común.
+- Las proporciones se miden con los tres últimos cortes y se contraen con 30 pseudo-personas (hacia la UCN, y la permanencia tras el egreso hacia la facultad). En Derecho sigue matriculado el 89 % en el semestre del egreso, cerca del 70 % dos años después y el 33 % a los cuatro; en el resto, casi nadie.
+- El año de corte no se estima: es la matrícula registrada por carrera. También lo son la historia y lo observado en la validación.
+- Quien se traslada durante `AAAA10` cuenta en su carrera de origen ese año y en la de destino desde el siguiente. Por eso «Cuántos quedan de cada generación» ahora suma la matrícula: antes faltaban unas 125 personas desde 2027.
+
+**Validación con años pasados** (cada origen usa solo cortes hasta su fecha; error absoluto medio relativo, WAPE, contra la definición de cada columna):
+
+| Origen | Total, antes | Total, ahora | Por carrera, antes | Por carrera, ahora |
+|---|---|---|---|---|
+| 202010 | 3,0 % | 4,4 % | 14,5 % | 14,5 % |
+| 202110 | 6,2 % | 3,8 % | 12,4 % | 11,5 % |
+| 202210 | 3,7 % | 2,1 % | 9,2 % | 8,4 % |
+
+Desde 202210 el motor le gana a la persistencia (3,6 %) y ahora también a la tendencia lineal (4,0 %). Desde 202010 y 202110 la persistencia le gana (1,7 % y 2,0 %): a esas poblaciones les faltan las cohortes anteriores a 2015.
+
+**Efecto.** La base UCN a 10 años llega a 12.909,6 (antes 12.918,4). Cambia la composición: el ingreso de Derecho, que estaba cerca de 23 % bajo, queda con su matrícula completa.
+
+**Límites.** (1) Las proporciones se suponen constantes y no responden a las variables: subir la retención no baja la proporción en interrupción. (2) El motor sigue proyectando de más, entre 1,5 % y 2,6 % desde 2022. (3) La matrícula sigue sin ser la cifra SIES, que pasa por la revisión del Ministerio (20 personas de diferencia en 2026). (4) El gráfico de flujos sigue contando estudios abiertos, así que su total no es la matrícula; la página lo explica.
+
+**Cargar los datos** (en `Redes/`, con `DEV_*`): `python -m evaluation.quantum_matricula` mide y escribe `artefactos/quantum_matricula.json` (solo lectura, agregados); `python -m evaluation.quantum_matricula --cargar VERSION` crea una versión nueva a partir de `VERSION`, que no se modifica. Una ejecución completa de `quantum_documento` ya lo incluye. Una versión sin el bloque `matriculados` funciona como antes.
+
+**Para Pages.** Orden en `docs/github-pages.md` (D157).

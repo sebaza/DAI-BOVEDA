@@ -134,7 +134,7 @@ export const NODOS_SANKEY = {
 } as const;
 
 /**
- * Sankey de un año proyectado con un nodo central «Personas que pasan en el año» (no es la matrícula activa, que se mide después de las salidas del primer semestre): quienes vienen del año anterior + ingresos + traslados entrantes entran
+ * Sankey de un año proyectado con un nodo central «Personas que pasan en el año» (no es la matrícula activa, que cuenta a los matriculados del primer semestre): quienes vienen del año anterior + ingresos + traslados entrantes entran
  * al nodo y egresos, cambio de programa, eliminación, dejó la UCN y quienes siguen salen de él. Cada vínculo es un valor servido por el backend
  * (que cuadra: previo + entradas − salidas = siguen); no se reparte ni se inventa ningún flujo entre pares.
  */
