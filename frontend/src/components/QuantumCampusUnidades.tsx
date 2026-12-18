@@ -3,20 +3,22 @@
 // Partes de la vista «Campus» que se repiten por sede (una sola o las dos juntas): total, lista de unidades y los textos que las acompañan en el mapa.
 import { cambioMargen } from "../lib/campusCambio";
 import type { MarcaEscena } from "../lib/campusEscena";
-import { ordenarPorMargen, totalMargen, totalSede, type MarcaCampus, type MedidaCampus, type ValorCampus } from "../lib/campusUnidades";
-import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones, formatoMillones, type ResultadoCampus } from "../lib/quantum";
+import { textoCambioRazon, etiquetaRazon } from "../lib/campusDocentes";
+import { ordenarPorMargen, totalDocentes, totalMargen, totalSede, type MarcaCampus, type MedidaCampus, type ValorCampus } from "../lib/campusUnidades";
+import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones, formatoMillones, formatoUnDecimal, type ResultadoCampus } from "../lib/quantum";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { Metrica } from "./NeuralUI";
 import { CambioMargen, IngresoYCosto, TarjetaMargen, textoMargen } from "./QuantumCampusMargen";
 
 const TX = QUANTUM_TEXTOS.campus;
-/** Las medidas de una sola columna; «margen» tiene sus propias piezas. */
-export type MedidaSimple = Exclude<MedidaCampus, "margen">;
+/** Las medidas de una sola columna con cifras enteras o en pesos; «margen» y «docentes» (una razón) tienen sus propias piezas. */
+export type MedidaSimple = Exclude<MedidaCampus, "margen" | "docentes">;
 export const cifra = (v: number, m: MedidaSimple): string => (m === "alumnos" ? formatoCifra(Math.round(v)) : formatoMillones(v));
 export const cambio = (v: ValorCampus, m: MedidaSimple): string => (m === "alumnos" ? formatoDiferencia(Math.round(v.diferencia), v.pct) : formatoDiferenciaMillones(v.base / 1e6, v.escenario / 1e6));
 
 /** Dentro del mapa solo cabe una línea: el valor y, si cambió, el porcentaje. */
-const textoSimple = (v: ValorCampus, m: MedidaSimple): string => {
+const textoSimple = (v: ValorCampus, m: MedidaSimple | "docentes"): string => {
+  if (m === "docentes") return etiquetaRazon(v);
   const valor = m === "alumnos" ? cifra(v.escenario, m) : `${formatoCifra(Math.round(v.escenario / 1e6))} M$`;
   return v.pct === null || Math.abs(v.pct) < 0.05 ? valor : `${valor} · ${v.pct > 0 ? "+" : "−"}${formatoCifra(Math.abs(v.pct))} %`;
 };
@@ -30,13 +32,19 @@ export const paraMapa = (marcas: readonly MarcaCampus[], medida: MedidaCampus, a
 }));
 
 /** `nombre` completa «Total …»: el de una sede o «de las dos sedes». */
-export function Total({ campus, sedes, nombre, medida, aparte, i, anio, sinMarco }: {
+export function Total({ campus, sedes, nombre, medida, aparte, i, anio, sinMarco, facultad }: {
   campus: ResultadoCampus; sedes: string | readonly string[]; nombre: string; medida: MedidaCampus; aparte: boolean; i: number; anio: number; sinMarco?: boolean;
+  /** Hay una facultad elegida: el total de estudiantes por profesor sale de sus filas y no de la sede o la UCN. */
+  facultad?: string | null;
 }) {
-  const etiqueta = (medida !== "margen" ? TX.total : aparte ? TX.totalMargenAparte : TX.totalMargen).replace("{sede}", nombre).replace("{anio}", String(anio));
+  const etiqueta = (medida === "docentes" ? TX.totalDocentes : medida !== "margen" ? TX.total : aparte ? TX.totalMargenAparte : TX.totalMargen).replace("{sede}", nombre).replace("{anio}", String(anio));
   if (medida === "margen") {
     const t = totalMargen(campus, sedes, i, aparte);
     return t ? <TarjetaMargen etiqueta={etiqueta} m={t} aparte={aparte} sinMarco={sinMarco} /> : null;
+  }
+  if (medida === "docentes") {
+    const d = totalDocentes(campus, sedes, i, facultad != null);
+    return d ? <Metrica etiqueta={etiqueta} valor={formatoUnDecimal(d.escenario)} detalle={`${TX.ficha.base}: ${formatoUnDecimal(d.base)} · ${textoCambioRazon(d)}`} /> : null;
   }
   const t = totalSede(campus, sedes, medida, i);
   return t ? <Metrica etiqueta={etiqueta} valor={cifra(t.escenario, medida)} detalle={`${TX.ficha.base}: ${cifra(t.base, medida)} · ${cambio(t, medida)}`} /> : null;

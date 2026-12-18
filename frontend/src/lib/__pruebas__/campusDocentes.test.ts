@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { detalleDocentes, facultadesOrdenadas, filaDe, fraseDocentes, hayCambio, hayDocentes, razon, razonesEn, textoDiferencia, textoRazon } from "../campusDocentes";
+import { detalleDocentes, etiquetaRazon, textoCambioRazon, facultadesOrdenadas, filaDe, fraseDocentes, hayCambio, hayDocentes, razon, razonesEn, textoDiferencia, textoRazon } from "../campusDocentes";
 import type { DocentesCampus, FilaDocentes } from "../quantum";
 
 const ANIOS = [2026, 2027, 2028];
@@ -105,5 +105,20 @@ describe("detalleDocentes y textos", () => {
     assert.equal(textoDiferencia(-0.46), "−0,5");
     assert.equal(textoDiferencia(0.01), "0,0");
     assert.equal(textoDiferencia(null), "—");
+  });
+});
+
+describe("textos de la razón en el mapa", () => {
+  it("writes the value alone without a difference and with the percentage when there is one", () => {
+    assert.equal(etiquetaRazon({ escenario: 29.5, diferencia: 0, pct: 0 }), "29,5");
+    assert.equal(etiquetaRazon({ escenario: 29.52, diferencia: 0.04, pct: 0.1 }), "29,5");
+    assert.equal(etiquetaRazon({ escenario: 32.4, diferencia: 2.9, pct: 9.8 }), "32,4 · +9,8 %");
+    assert.equal(etiquetaRazon({ escenario: 27, diferencia: -3, pct: -10 }), "27,0 · −10,0 %");
+    assert.equal(etiquetaRazon({ escenario: 27, diferencia: -3, pct: null }), "27,0");
+  });
+  it("writes the signed change with its percentage, or says there is none", () => {
+    assert.equal(textoCambioRazon({ diferencia: 2.9, pct: 9.8 }), "+2,9 (+9,8 %)");
+    assert.equal(textoCambioRazon({ diferencia: -3, pct: null }), "−3,0");
+    assert.equal(textoCambioRazon({ diferencia: 0.01, pct: 0.03 }), "Sin cambio frente a la base");
   });
 });
