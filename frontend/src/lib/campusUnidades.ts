@@ -1,13 +1,14 @@
 // Vista «Campus» de DAI Quantum (D143), parte pura: qué edificios del modelo 3D corresponden a cada unidad académica (sede + facultad), valores por año,
 // alto de las columnas y color según el cambio. Sin DOM ni three.js, para poder probarla.
-import type { ResultadoCampus, UnidadCampus } from "./quantum";
+import { filaDe, razon } from "./campusDocentes";
+import type { PlantaCampus, ResultadoCampus, UnidadCampus } from "./quantum";
 
 export const SEDES_CAMPUS = ["Antofagasta", "Coquimbo"] as const;
 export type SedeCampus = (typeof SEDES_CAMPUS)[number];
-/** `margen`: ingreso por arancel y costo directo de docencia, lado a lado; su valor es la resta. */
-export type MedidaCampus = "alumnos" | "ingresos" | "margen";
+/** `margen`: ingreso por arancel y costo directo de docencia, lado a lado; su valor es la resta. `docentes`: estudiantes por profesor de planta (una razón: no se suma). */
+export type MedidaCampus = "alumnos" | "ingresos" | "margen" | "docentes";
 /** Lo que trae el resultado por unidad y carrera. */
-type SerieCampus = "alumnos" | "ingresos" | "costos" | "investigacion";
+type SerieCampus = "alumnos" | "ingresos" | "costos" | "investigacion" | "docentes";
 
 /** `ancla`: edificio sobre el que se apoya la columna; `edificios`: los que se destacan (ids de OpenStreetMap, los de `extras.osm` del modelo). */
 export interface UbicacionUnidad { corto: string; ancla: string; edificios: readonly string[]; referencial?: boolean }
@@ -80,9 +81,9 @@ export const nombreCorto = (u: Identidad): string => ubicacionDe(u)?.corto ?? u.
 
 // ---- Valores ----
 export interface ValorCampus { base: number; escenario: number; diferencia: number; pct: number | null }
-type Series = Pick<UnidadCampus, "matricula_base" | "matricula_escenario" | "ingreso_base" | "ingreso_escenario" | "costo_base" | "costo_escenario" | "investigacion_base" | "investigacion_escenario">;
+type Series = Pick<UnidadCampus, "matricula_base" | "matricula_escenario" | "ingreso_base" | "ingreso_escenario" | "costo_base" | "costo_escenario" | "investigacion_base" | "investigacion_escenario" | "planta">;
 
-const seriesDe = (s: Series, serie: SerieCampus): readonly [readonly number[], readonly number[]] | null => {
+const seriesDe = (s: Series, serie: Exclude<SerieCampus, "docentes">): readonly [readonly number[], readonly number[]] | null => {
   const [b, e] = {
     alumnos: [s.matricula_base, s.matricula_escenario], ingresos: [s.ingreso_base, s.ingreso_escenario],
     costos: [s.costo_base, s.costo_escenario], investigacion: [s.investigacion_base, s.investigacion_escenario],
@@ -91,8 +92,16 @@ const seriesDe = (s: Series, serie: SerieCampus): readonly [readonly number[], r
 };
 const comparar = (base: number, escenario: number): ValorCampus => ({ base, escenario, diferencia: escenario - base, pct: base > 0 ? ((escenario - base) / base) * 100 : null });
 
+/** Estudiantes por JCE de planta en el año `i`; `null` si falta la fila, el año o las jornadas. */
+function razonEn(p: PlantaCampus | undefined, i: number): ValorCampus | null {
+  const base = p ? razon(p.matricula_base[i], p.jce_base[i]) : null;
+  const escenario = p ? razon(p.matricula_escenario[i], p.jce_escenario[i]) : null;
+  return base === null || escenario === null ? null : comparar(base, escenario);
+}
+
 /** Valor de una unidad o carrera en el año de posición `i`; `null` si no hay datos de esa serie o de ese año. */
 export function valorEn(s: Series, serie: SerieCampus, i: number): ValorCampus | null {
+  if (serie === "docentes") return razonEn(s.planta, i);
   const par = seriesDe(s, serie);
   if (!par || par[0][i] === undefined || par[1][i] === undefined) return null;
   return comparar(par[0][i], par[1][i]);
@@ -104,6 +113,28 @@ const unidadesDe = (campus: ResultadoCampus, sedes: string | readonly string[]):
 export function totalSede(campus: ResultadoCampus, sedes: string | readonly string[], serie: SerieCampus, i: number): ValorCampus | null {
   const valores = unidadesDe(campus, sedes).map((u) => valorEn(u, serie, i)).filter((v) => v !== null);
   return valores.length === 0 ? null : sumar(valores);
+}
+
+// ---- Estudiantes por profesor ----
+/** Une a cada unidad la fila de su facultad del bloque de planta (misma clave sede|facultad); la razón no se suma, así que no sale de las carreras. Sin fila, sin columna. */
+export function conPlanta(campus: ResultadoCampus): ResultadoCampus {
+  const filas = new Map((campus.docentes?.filas ?? []).filter((f) => f.nivel === "facultad").map((f) => [claveUnidad(f), f] as const));
+  return { ...campus, unidades: campus.unidades.map((u) => { const f = filas.get(claveUnidad(u)); return f ? { ...u, planta: f } : u; }) };
+}
+
+/**
+ * Total de la sede o de las dos: sin filtro, la fila de la sede o de la UCN (incluyen la planta sin asignar a carreras, como el panel de planta); con una facultad,
+ * estudiantes y JCE de sus filas sumados y recién entonces divididos: nunca promedio ni suma de razones.
+ */
+export function totalDocentes(campus: ResultadoCampus, sedes: string | readonly string[], i: number, filtrada: boolean): ValorCampus | null {
+  const lista = [sedes].flat();
+  if (!filtrada) {
+    const fila = campus.docentes ? (lista.length === 1 ? filaDe(campus.docentes, "sede", lista[0]) : filaDe(campus.docentes, "ucn")) : null;
+    return razonEn(fila ?? undefined, i);
+  }
+  const propias = unidadesDe(campus, lista).flatMap((u) => (u.planta ? [u.planta] : []));
+  const suma = (k: keyof PlantaCampus): number[] => [propias.reduce((a, p) => a + (p[k][i] ?? 0), 0)];
+  return propias.length === 0 ? null : razonEn({ matricula_base: suma("matricula_base"), matricula_escenario: suma("matricula_escenario"), jce_base: suma("jce_base"), jce_escenario: suma("jce_escenario") }, 0);
 }
 
 export const tieneIngresos = (campus: ResultadoCampus): boolean => campus.unidades.some((u) => seriesDe(u, "ingresos") !== null);
@@ -165,7 +196,10 @@ export const ALTO_MAXIMO = 240;
 
 /** Una sola escala por medida: el mayor valor de las dos sedes, todos los años, base y escenario. Así un alto significa lo mismo en toda la vista. Ingreso y costo la comparten. */
 export function maximoEscala(campus: ResultadoCampus, medida: MedidaCampus): number {
-  const series: readonly SerieCampus[] = medida === "margen" ? ["ingresos", "costos"] : [medida];
+  if (medida === "docentes") {
+    return campus.unidades.reduce((m, u) => (u.planta?.matricula_base ?? []).reduce((m2, _, i) => { const v = razonEn(u.planta, i); return v ? Math.max(m2, v.base, v.escenario) : m2; }, m), 0);
+  }
+  const series: readonly Exclude<SerieCampus, "docentes">[] = medida === "margen" ? ["ingresos", "costos"] : [medida];
   return campus.unidades.flatMap((u) => series.map((s) => seriesDe(u, s))).reduce((m, par) => (par ? Math.max(m, ...par[0], ...par[1]) : m), 0);
 }
 

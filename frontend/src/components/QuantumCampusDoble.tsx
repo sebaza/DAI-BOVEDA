@@ -30,7 +30,7 @@ export function QuantumCampusDoble({ campus, facultad, nivel, apilado, marcas, m
   const distancia = Math.max(0, ...Object.values(propias));
   return (
     <div className="min-w-0 space-y-5">
-      <Total campus={campus} sedes={SEDES_CAMPUS} nombre={facultad ?? TX.deLasDos} medida={medida} aparte={aparte} i={i} anio={anio} />
+      <Total campus={campus} sedes={SEDES_CAMPUS} nombre={facultad ?? TX.deLasDos} medida={medida} aparte={aparte} i={i} anio={anio} facultad={facultad} />
       {/* La leyenda y cómo mover el mapa van antes de los mapas: se leen antes de mirarlos. */}
       <div className="space-y-2">
         <p className="text-sm text-[var(--portal-muted)]">{TX.ayuda}</p>
@@ -41,7 +41,7 @@ export function QuantumCampusDoble({ campus, facultad, nivel, apilado, marcas, m
           <section key={s} aria-label={TX.sedesLargas[s]} className="flex min-w-0 flex-col overflow-hidden rounded-lg border-2 border-[var(--ucn-azul-borde)]">
             <header className="flex-1 space-y-2 border-b-2 border-[var(--ucn-azul-borde)] bg-[var(--ucn-azul-suave)] px-4 py-3">
               <h4 className="text-lg font-semibold text-[var(--portal-fg)]">{TX.sedesLargas[s]}</h4>
-              <Total sinMarco campus={campus} sedes={s} nombre={facultad ? `${facultad}, ${TX.sedes[s]}` : TX.sedes[s]} medida={medida} aparte={aparte} i={i} anio={anio} />
+              <Total sinMarco campus={campus} sedes={s} nombre={facultad ? `${facultad}, ${TX.sedes[s]}` : TX.sedes[s]} medida={medida} aparte={aparte} i={i} anio={anio} facultad={facultad} />
             </header>
             <QuantumCampusMapa sede={s} compacto ancho={apilado} marcas={enMapa[s]} seleccion={seleccion} onSeleccion={onSeleccion} aria={aria(s)} distancia={distancia} onDistancia={anotar} />
           </section>

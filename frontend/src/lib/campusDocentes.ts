@@ -1,6 +1,6 @@
 // Indicador «Estudiantes por profesor de planta» de la vista Campus (D158), parte pura: razón estudiantes / JCE por año, filas ordenadas y frase de lectura.
 // Es un indicador: no mueve ninguna cifra del modelo. La planta viene del documento de costos y solo cambia si se mueve «Planta académica».
-import { formatoUnDecimal, formatoUnDecimalFirmado, type DocentesCampus, type FilaDocentes } from "./quantum";
+import { formatoPorcentajeFirmado, formatoUnDecimal, formatoUnDecimalFirmado, type DocentesCampus, type FilaDocentes } from "./quantum";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.campus.docentes;
@@ -70,6 +70,13 @@ export const textoDiferencia = (v: number | null): string => (v === null ? "—"
 
 /** Alguna fila cambia frente a la base (lo que se ve con una decimal): solo entonces la tabla separa base, escenario y diferencia. */
 export const hayCambio = (filas: readonly RazonDocentes[]): boolean => filas.some((r) => r.diferencia !== null && Math.abs(r.diferencia) >= MINIMO);
+
+/** Una cifra de estudiantes por profesor en el mapa: «29,5», o «32,4 · +9,8 %» si cambia frente a la base (sin ruido cuando la décima no lo distingue). */
+export const etiquetaRazon = (v: { escenario: number; diferencia: number; pct: number | null }): string =>
+  v.pct === null || Math.abs(v.diferencia) < MINIMO ? formatoUnDecimal(v.escenario) : `${formatoUnDecimal(v.escenario)} · ${formatoPorcentajeFirmado(v.pct)}`;
+/** Cambio frente a la base con signo y una decimal, más el porcentaje si lo hay; «sin cambio» si la décima no lo distingue. */
+export const textoCambioRazon = (v: { diferencia: number; pct: number | null }): string =>
+  Math.abs(v.diferencia) < MINIMO ? QUANTUM_TEXTOS.campus.margen.sinCambio : `${formatoUnDecimalFirmado(v.diferencia)}${v.pct === null ? "" : ` (${formatoPorcentajeFirmado(v.pct)})`}`;
 
 /** Hay algo que mostrar: el documento trae la fila de la UCN con al menos una cifra. */
 export const hayDocentes = (d: DocentesCampus | null | undefined): d is DocentesCampus => {

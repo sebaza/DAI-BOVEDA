@@ -4,9 +4,9 @@ import { describe, it } from "node:test";
 
 import {
   ALTO_MAXIMO, BANDA_NEUTRA, COLOR_BAJA, COLOR_COSTO, COLOR_INGRESO, COLOR_INVESTIGACION, COLOR_NEUTRO, COLOR_SUBE, SEDES_CAMPUS, UBICACIONES, UBICACIONES_UNIDADES, altoColumna, carrerasSinCosto, claveUnidad, colorCambio, filasCampus,
-  marcasDeSede, margenEn, maximoEscala, nombreCorto, ordenarPorMargen, tieneCostos, tieneIngresos, tieneInvestigacion, totalMargen, totalSede, ubicacionDe, valorEn,
+  conPlanta, marcasDeSede, margenEn, maximoEscala, nombreCorto, ordenarPorMargen, tieneCostos, tieneIngresos, tieneInvestigacion, totalDocentes, totalMargen, totalSede, ubicacionDe, valorEn,
 } from "../campusUnidades";
-import type { ResultadoCampus, UnidadCampus } from "../quantum";
+import type { DocentesCampus, FilaDocentes, ResultadoCampus, UnidadCampus } from "../quantum";
 
 const unidad = (sede: string, facultad: string, base: number[], escenario: number[], ingresos: [number[], number[]] | null = null): UnidadCampus => ({
   sede, facultad, matricula_base: base, matricula_escenario: escenario, ingreso_base: ingresos?.[0] ?? null, ingreso_escenario: ingresos?.[1] ?? null, carreras: [],
@@ -276,5 +276,73 @@ describe("research seen apart", () => {
     assert.equal(m.columnas[1].corte?.alto, 0);
     const [n2] = marcasDeSede({ unidades: [conInvestigacion(DERECHO, [-1e8, -1e8])], costos }, "Antofagasta", "margen", 1, true);
     assert.equal(n2.columnas[1].corte?.alto, n2.columnas[1].alto);
+  });
+});
+
+describe("students per professor on the map", () => {
+  const fd = (nivel: FilaDocentes["nivel"], sede: string, facultad: string, mb: number[], me: number[], jb: number[], je: number[] = jb): FilaDocentes =>
+    ({ nivel, sede, facultad, matricula_base: mb, matricula_escenario: me, jce_base: jb, jce_escenario: je });
+  const DOC: DocentesCampus = {
+    anio: 2026, anio_pesos: 2025, personas: 1, jce: 1, personas_hora: 1, jce_hora: 1, sin_asignar: {},
+    filas: [
+      fd("ucn", "", "", [1000, 1000], [1000, 1200], [40, 40]),
+      fd("sede", "Antofagasta", "", [500, 500], [500, 600], [20, 20]),
+      fd("sede", "Coquimbo", "", [500, 500], [500, 600], [20, 20]),
+      fd("facultad", "Antofagasta", JURIDICAS, [300, 300], [300, 360], [10, 10]),
+      fd("facultad", "Antofagasta", "Facultad de Humanidades", [200, 200], [200, 240], [5, 5]),
+      fd("facultad", "Coquimbo", JURIDICAS, [100, 100], [100, 100], [0, 0]),
+    ],
+  };
+  const unidades = ["Antofagasta|" + JURIDICAS, "Antofagasta|Facultad de Humanidades", "Coquimbo|" + JURIDICAS, "Coquimbo|Facultad de Medicina"].map((k) => {
+    const [s, f] = k.split("|");
+    return unidad(s, f, [100, 100], [100, 100]);
+  });
+  const conP: ResultadoCampus = conPlanta({ unidades, docentes: DOC });
+
+  it("joins each unit with its faculty row and leaves the others without staff", () => {
+    assert.ok(conP.unidades[0].planta);
+    assert.equal(conP.unidades[3].planta, undefined);
+    assert.equal(conP.docentes, DOC);
+  });
+  it("gives the ratio of base and scenario with its difference, and null without row or without JCE", () => {
+    const v = valorEn(conP.unidades[0], "docentes", 1)!;
+    assert.deepEqual([v.base, v.escenario], [30, 36]);
+    assert.ok(Math.abs(v.diferencia - 6) < 1e-9 && Math.abs(v.pct! - 20) < 1e-9);
+    assert.equal(valorEn(conP.unidades[2], "docentes", 1), null);
+    assert.equal(valorEn(conP.unidades[3], "docentes", 1), null);
+    assert.equal(valorEn(conP.unidades[0], "docentes", 9), null);
+    assert.equal(valorEn(unidades[0], "docentes", 1), null);
+  });
+  it("uses the largest ratio of every unit, year, base and scenario as the one scale, never NaN", () => {
+    assert.equal(maximoEscala(conP, "docentes"), 48);
+    assert.equal(maximoEscala({ unidades }, "docentes"), 0);
+    assert.equal(maximoEscala(conPlanta({ unidades, docentes: { ...DOC, filas: [fd("facultad", "Antofagasta", JURIDICAS, [5], [5], [0])] } }), "docentes"), 0);
+  });
+  it("draws one column per unit with a ratio and none for the rest", () => {
+    assert.deepEqual(marcasDeSede(conP, "Antofagasta", "docentes", 1).map((m) => m.valor.escenario), [36, 48]);
+    assert.deepEqual(marcasDeSede(conP, "Coquimbo", "docentes", 1), []);
+    assert.equal(marcasDeSede(conP, "Antofagasta", "docentes", 1)[1].columnas[0].alto, ALTO_MAXIMO);
+  });
+  it("takes the campus total from its row and the two-campus total from the UCN row, which are not the mean of the units", () => {
+    const sede = totalDocentes(conP, "Antofagasta", 1, false)!;
+    assert.deepEqual([sede.base, sede.escenario], [25, 30]);
+    const ucn = totalDocentes(conP, SEDES_CAMPUS, 1, false)!;
+    assert.deepEqual([ucn.base, ucn.escenario], [25, 30]);
+    assert.notEqual(sede.escenario, (36 + 48) / 2);
+  });
+  it("with a faculty filter divides the sum of students by the sum of JCE of its rows in the campuses", () => {
+    const f = conPlanta({ unidades: unidades.filter((u) => u.facultad === JURIDICAS), docentes: DOC });
+    const dos = totalDocentes(f, SEDES_CAMPUS, 1, true)!;
+    assert.ok(Math.abs(dos.base - 40) < 1e-9 && Math.abs(dos.escenario - 46) < 1e-9);
+    assert.ok(Math.abs(totalDocentes(f, "Antofagasta", 1, true)!.escenario - 36) < 1e-9);
+    assert.equal(totalDocentes(f, "Coquimbo", 1, true), null);
+  });
+  it("has no total without staff", () => {
+    assert.equal(totalDocentes({ unidades }, "Antofagasta", 1, false), null);
+  });
+  it("leaves students and margin untouched", () => {
+    assert.equal(valorEn(conP.unidades[0], "alumnos", 1)!.escenario, 100);
+    assert.equal(maximoEscala(conP, "alumnos"), 100);
+    assert.equal(totalSede(conP, "Antofagasta", "alumnos", 1)!.escenario, 200);
   });
 });
