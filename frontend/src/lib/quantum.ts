@@ -62,7 +62,11 @@ export interface UnidadCampus { sede: string; facultad: string; depende?: string
 /** Todas las carreras del motor, sea cual sea el alcance de la vista (el mapa muestra siempre la universidad completa). */
 /** Origen de las series de costo docente directo: versión, año base (pesos de ese año) y carreras con alumnos proyectados que usan un promedio por estudiante. */
 export interface InfoCostosCampus { version_costos: string; anio_base: number; anio_costos: number; carreras_sin_datos: string[] }
-export interface ResultadoCampus { unidades: UnidadCampus[]; costos?: InfoCostosCampus | null }
+/** Una fila del indicador de estudiantes por profesor de planta (D158): la UCN, una sede o un par sede-facultad, con estudiantes y jornadas completas equivalentes (JCE) de planta por año (orden de `anios`). */
+export interface FilaDocentes { nivel: "ucn" | "sede" | "facultad"; sede: string; facultad: string; matricula_base: number[]; matricula_escenario: number[]; jce_base: number[]; jce_escenario: number[] }
+/** Planta del documento de costos: año de la nómina y de los pesos del reparto, personas y JCE de planta y de honorarios, las filas y, por sede, los JCE del año de corte sin asignar a carreras. */
+export interface DocentesCampus { anio: number; anio_pesos: number; personas: number; jce: number; personas_hora: number; jce_hora: number; filas: FilaDocentes[]; sin_asignar: Record<string, number> }
+export interface ResultadoCampus { unidades: UnidadCampus[]; costos?: InfoCostosCampus | null; docentes?: DocentesCampus | null }
 // ---- Resultado (espejo de schemas.py) ----
 export type RangoSerie = "monte_carlo" | "ensanchado_backtest" | "solo_monte_carlo";
 export interface Banda { esperado: number; p5: number; p50: number; p95: number; extrapolado: boolean }
@@ -439,6 +443,16 @@ export function formatoPorcentaje(parte: number): string {
 /** Pesos en millones con coma decimal: «12.345,6 M$». */
 export function formatoMillones(pesos: number): string {
   return `${formatoCifra(pesos / 1e6)} M$`;
+}
+
+/** «31,0»: una decimal fija y coma decimal. */
+export function formatoUnDecimal(n: number): string {
+  return conSigno(n, numeroAbs(Math.abs(n), 1, true), false);
+}
+
+/** «+3,2» / «−0,4»: una decimal fija con signo (sin signo si redondea a cero). */
+export function formatoUnDecimalFirmado(n: number): string {
+  return conSigno(n, numeroAbs(Math.abs(n), 1, true), true);
 }
 
 /** «+10,0 %» / «−4,0 %»: un porcentaje con signo y una decimal (sin signo si redondea a cero). */

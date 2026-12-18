@@ -70,6 +70,11 @@ class Costos:
     # ``afd``, ``fbd``, ``otros_ingresos``, ``ingresos``, ``costos``, ``honorarios``. ``None`` when the document does not carry them (older versions): the
     # financial health of the UCN and the AFD / FBD levers are then not offered.
     institucional: Tuple[Dict[str, float], ...] | None = None
+    # D158: permanent staff in full-time equivalents (JCE) allocated to each program (``(P,)``, 0 for a program the document does not list) and the
+    # ``meta.docentes`` block (``anio``, ``anio_pesos``, ``personas``, ``jce``, ``personas_hora``, ``jce_hora``, ``por_sede``). Both ``None`` unless the
+    # document carries them well formed: an older version, or a malformed one, gives exactly the results it always gave.
+    jce: np.ndarray | None = None
+    docentes: Dict[str, Any] | None = None
 
 
 @dataclass
@@ -123,6 +128,49 @@ def _institucional(meta: Mapping[str, Any]) -> Tuple[Dict[str, float], ...] | No
     return tuple(filas[a] for a in sorted(filas))
 
 
+_ENTEROS_DOCENTES = ("anio", "anio_pesos", "personas", "personas_hora")
+
+
+def _docentes(meta: Mapping[str, Any], entradas: Mapping[str, Mapping[str, Any]], programas: Sequence[str]) -> Tuple[np.ndarray, Dict[str, Any]] | None:
+    """``(jce per program, meta.docentes)`` when the document carries the staff well formed (finite numbers, positive total, ``por_sede`` a mapping, at
+    least one program row with ``jce``, none negative or non-finite); ``None`` otherwise. Staff is never borrowed: programs not listed get 0."""
+    d = meta.get("docentes")
+    if not isinstance(d, Mapping) or not isinstance(d.get("por_sede"), Mapping):
+        return None
+
+    def numero(x: Any) -> float | None:
+        if isinstance(x, bool) or not isinstance(x, (int, float, np.integer, np.floating)) or not np.isfinite(x):
+            return None
+        return float(x)
+
+    try:
+        bloque: Dict[str, Any] = {c: int(d[c]) for c in _ENTEROS_DOCENTES if numero(d[c]) is not None}
+        if len(bloque) != len(_ENTEROS_DOCENTES):
+            return None
+        for c in ("jce", "jce_hora"):
+            v = numero(d[c])
+            if v is None or v < 0:
+                return None
+            bloque[c] = v
+        por_sede = {str(k): numero(v) for k, v in d["por_sede"].items()}
+    except (KeyError, TypeError, ValueError):
+        return None
+    if bloque["jce"] <= 0 or any(v is None or v < 0 for v in por_sede.values()):
+        return None
+    bloque["por_sede"] = por_sede
+    if not any("jce" in e for e in entradas.values()):
+        return None
+    jce = np.zeros(len(programas))
+    for i, cod in enumerate(programas):
+        e = entradas.get(cod)
+        if e is not None and "jce" in e:
+            v = numero(e["jce"])
+            if v is None or v < 0:
+                return None
+            jce[i] = v
+    return jce, bloque
+
+
 def alinear(docs: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], datos) -> Costos | None:
     """Aligns the program documents to ``datos.programas`` (rules in the module docstring); ``None`` when no program has data of its own."""
     entradas: Dict[str, Mapping[str, Any]] = {str(d["cod_programa"]): d for d in docs}
@@ -159,10 +207,12 @@ def alinear(docs: Sequence[Mapping[str, Any]], meta: Mapping[str, Any], datos) -
             planta[i], otros[i], inv[i] = (float(e.get(c) or 0.0) for c in ("planta", "otros", "investigacion"))
         else:
             t_planta[i], t_otros[i], t_inv[i] = tasas[0], tasas[1], tasas[3]
+    docentes = _docentes(meta, entradas, datos.programas)
     return Costos(version=str(meta["version_datos"]), anio_base=int(meta["anio_base"]), programas=tuple(datos.programas), planta=planta, otros=otros,
                   planta_por_est=t_planta, otros_por_est=t_otros, honorarios_por_est=t_hon, sin_datos=tuple(sin_datos),
                   investigacion=inv if con_inv else None, investigacion_por_est=t_inv if con_inv else None, no_asignado=_no_asignado(meta),
-                  anio_costos=None if meta.get("anio_costos") is None else int(meta["anio_costos"]), institucional=_institucional(meta))
+                  anio_costos=None if meta.get("anio_costos") is None else int(meta["anio_costos"]), institucional=_institucional(meta),
+                  jce=None if docentes is None else docentes[0], docentes=None if docentes is None else docentes[1])
 
 
 def _factor(pct: np.ndarray | None) -> np.ndarray | float:
@@ -203,3 +253,51 @@ def sin_datos_con_matricula(costos: Costos, *matriculas: np.ndarray) -> List[str
     for m in matriculas:
         con |= (np.asarray(m, dtype=float) > 0).any(0)
     return [c for c in costos.sin_datos if con[costos.programas.index(c)]]
+
+
+def docentes_campus(costos: Costos, sede: Sequence[str], facultad: Sequence[str], matricula_base: np.ndarray, matricula_escenario: np.ndarray,
+                    planta_pct: np.ndarray | None = None) -> Dict[str, Any] | None:
+    """Students per permanent professor (D158), pure: rows of the UCN, each sede and each (sede, faculty) with yearly ``(A,)`` series, or ``None``
+    when the cost document carries no staff.
+
+    ``sede`` / ``facultad`` are the program attributes in engine order; ``matricula_*`` are ``(A, P)``. A faculty's JCE is the sum of its programs'
+    (the allocation of ``Redes``); a sede's is the physical staff of the document (``meta.docentes.por_sede``: allocated plus a residual of institutes and
+    centres), the UCN's the sum of its sedes. The base JCE is the same every year. In the scenario each program's JCE moves with ``planta_pct``
+    (``(A, P)``, the ``planta_academica`` lever); a sede's residual moves only in the years when ALL the programs of the sede share the same percentage.
+    Faculties without JCE or without students in every year are left out. ``sin_asignar`` is the cut-year JCE of each sede not allocated to its programs."""
+    if costos.jce is None or costos.docentes is None:
+        return None
+    mb, me = np.asarray(matricula_base, dtype=float), np.asarray(matricula_escenario, dtype=float)
+    anios = mb.shape[0]
+    factor = np.broadcast_to(_factor(planta_pct), mb.shape)
+    jce_p = costos.jce
+    por_sede = costos.docentes["por_sede"]
+    filas: List[Dict[str, Any]] = []
+    sin_asignar: Dict[str, float] = {}
+    fila_sede: Dict[str, Dict[str, Any]] = {}
+
+    def fila(nivel: str, s: str, f: str, miembros: Sequence[int], extra_b: float = 0.0, extra_e: np.ndarray | None = None) -> Dict[str, Any]:
+        base = float(jce_p[miembros].sum()) + extra_b
+        esc = (jce_p[None, miembros] * factor[:, miembros]).sum(-1) + (np.full(anios, extra_b) if extra_e is None else extra_e)
+        return {"nivel": nivel, "sede": s, "facultad": f, "matricula_base": [float(v) for v in mb[:, miembros].sum(-1)],
+                "matricula_escenario": [float(v) for v in me[:, miembros].sum(-1)], "jce_base": [base] * anios, "jce_escenario": [float(v) for v in esc]}
+
+    sedes = sorted({s or "" for s in sede})
+    for s in sedes:
+        miembros = [i for i, x in enumerate(sede) if (x or "") == s]
+        propio = float(jce_p[miembros].sum())
+        residuo = por_sede[s] - propio if s in por_sede else 0.0
+        residuo = 0.0 if abs(residuo) < 1e-9 else residuo
+        pct = (factor[:, miembros] - 1.0) * 100.0
+        comun = np.where(np.ptp(pct, axis=1) <= 1e-9, pct[:, 0], 0.0)
+        sin_asignar[s] = residuo
+        fila_sede[s] = fila("sede", s, "", miembros, residuo, residuo * (1.0 + comun / 100.0))
+    ucn = {c: [float(v) for v in np.sum([f[c] for f in fila_sede.values()], axis=0)] for c in ("matricula_base", "matricula_escenario", "jce_base", "jce_escenario")}
+    filas.append({"nivel": "ucn", "sede": "", "facultad": "", **ucn})
+    filas += [fila_sede[s] for s in sedes]
+    for s, f in sorted({(x or "", y) for x, y in zip(sede, facultad)}):
+        miembros = [i for i in range(len(sede)) if (sede[i] or "") == s and facultad[i] == f]
+        if jce_p[miembros].sum() <= 0 or not (mb[:, miembros].sum() > 0 or me[:, miembros].sum() > 0):
+            continue
+        filas.append(fila("facultad", s, f, miembros))
+    return {"filas": filas, "sin_asignar": sin_asignar}

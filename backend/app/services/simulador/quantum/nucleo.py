@@ -33,7 +33,7 @@ from app.services.simulador.quantum.palancas import (
     limite_absoluto, metrica_base, parte_eliminacion, resolver, titulacion_base, validar)
 from app.services.simulador.quantum.schemas import (
     Banda, BaseQuantum, CarreraCampus, CatalogoPrograma, ComponenteCosto, ContribucionVariable, FilaCohorte, FilaIngresoUnidad, FilaMargenUnidad, Flujo, HistoricoPalanca, IngresoPagador,
-    InfoCostosCampus, Metricas, OrigenValidado, PalancaDescriptor, ReferenciaCrecimiento, UnidadCampus,
+    DocentesCampus, FilaDocentes, InfoCostosCampus, Metricas, OrigenValidado, PalancaDescriptor, ReferenciaCrecimiento, UnidadCampus,
     FilaBarrido, GrupoBarrido, PuertaValidacion, PuntoHistorico, PuntoOficial, ResultadoBarrido, ResultadoCampus, ResultadoEjecucion, ResultadoFinanzas, ResultadoMargen, ResultadoSalud,
     Serie, SerieValidada,
     SolicitudBarrido, Validacion)
@@ -581,7 +581,11 @@ def _campus(esc: Escenario, motor, paquete: datos.Paquete, fin: Optional[Finanza
         unidades.append(UnidadCampus(sede=sede, facultad=facultad, carreras=carreras, **{c: suma(c) for c in (
             "matricula_base", "matricula_escenario", "ingreso_base", "ingreso_escenario", "costo_base", "costo_escenario",
             "investigacion_base", "investigacion_escenario")}))
-    return ResultadoCampus(unidades=unidades, costos=info)
+    doc = None if costos is None else modulo_costos.docentes_campus(costos, motor.sede, motor.facultad, mat_b, mat_e, aj.planta_pct)
+    docentes = None if doc is None else DocentesCampus(
+        **{c: costos.docentes[c] for c in ("anio", "anio_pesos", "personas", "jce", "personas_hora", "jce_hora")},
+        filas=[FilaDocentes(**f) for f in doc["filas"]], sin_asignar=doc["sin_asignar"])
+    return ResultadoCampus(unidades=unidades, costos=info, docentes=docentes)
 
 
 def _de_alcance(avisos: Sequence[str], codigos: set) -> List[str]:

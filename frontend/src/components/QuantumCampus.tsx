@@ -12,6 +12,7 @@ import {
 import type { ResultadoCampus, UnidadCampus } from "../lib/quantum";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { BOTON, CARD, FILA, SELECT, Insignia, Metrica, PocosCasos, Segmentado, TablaScroll, TD, TH, Titulo } from "./NeuralUI";
+import { QuantumCampusDocentes } from "./QuantumCampusDocentes";
 import { QuantumCampusDoble } from "./QuantumCampusDoble";
 import { QuantumCampusMapa } from "./QuantumCampusMapa";
 import { DetalleMargen, LeyendaMargen, nombreSede, TablaMargen } from "./QuantumCampusMargen";
@@ -123,6 +124,7 @@ export function QuantumCampus({ campus: completo, anios, anio, onAnio, cargando,
           onUnidades={nivel === "facultades" && cuantasUnidades(elegida.unidad) > 1 ? () => { setNivel("unidades"); elegirFacultad(elegida.unidad.facultad); } : null}
           onFacultad={elegida.unidad.depende ? () => { const u = elegida.unidad; setNivel("facultades"); setFacultad(null); setSeleccion(`${u.sede}|${u.depende}`); } : null} /> : <p className="text-sm text-[var(--portal-muted)]">{TX.elegir}</p>}
       </div>
+      <QuantumCampusDocentes docentes={completo.docentes} anios={anios} anio={anio} i={i} />
       <details className="rounded-md border border-[var(--boveda-linea)] px-3 py-2">
         <summary className="min-h-8 cursor-pointer text-sm font-semibold text-[var(--portal-fg)]">{TX.tabla.titulo}</summary>
         <div className="mt-2">

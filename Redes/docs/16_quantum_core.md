@@ -798,3 +798,23 @@ Desde 202210 el motor le gana a la persistencia (3,6 %) y ahora también a la te
 **Cargar los datos** (en `Redes/`, con `DEV_*`): `python -m evaluation.quantum_matricula` mide y escribe `artefactos/quantum_matricula.json` (solo lectura, agregados); `python -m evaluation.quantum_matricula --cargar VERSION` crea una versión nueva a partir de `VERSION`, que no se modifica. Una ejecución completa de `quantum_documento` ya lo incluye. Una versión sin el bloque `matriculados` funciona como antes.
 
 **Para Pages.** Orden en `docs/github-pages.md` (D157).
+
+## 33. Estudiantes por profesor de planta (D158)
+
+**Versión del motor:** 1.10.0, sin cambios. Es un indicador y todo es opcional: un paquete o un documento de costos sin planta da exactamente los resultados de siempre.
+
+**Qué muestra.** En la pestaña «Campus» de DAI Simulador, bajo la ficha de la unidad y sobre la tabla de cifras: una frase de lectura, tres cifras (UCN, Antofagasta, Coquimbo) y una tabla por facultad con estudiantes, JCE de planta, la razón en el año de corte, en la base, en el escenario y su diferencia. Compara el año elegido con el corte y con la base. Las columnas de base, escenario y diferencia aparecen solo si alguna facultad cambia frente a la base; si no, la tabla lleva una sola columna del año elegido. No tiene efecto sobre nada.
+
+**Definición.** Estudiantes (la misma matrícula esperada de las unidades) divididos por las JCE de planta. Planta es contrato indefinido o a plazo fijo; la JCE es horas semanales entre 44. Los profesores por hora (honorarios) y las filas sin contrato (becarios) quedan fuera y se informan aparte.
+
+**Fuente.** El listado de académicos del SIES (hoja `academicos_f`). Es una nómina de un año; el archivo no se guarda en el repositorio.
+
+**Reparto.** Cada unidad del SIES se cruza con una unidad y sección de costos (tabla `UNIDADES` de `quantum_docentes.py`) y se reparte entre las carreras con `repartir` de la capa de costos y los créditos del último año completo (2025). Una facultad es la suma de sus carreras. Una sede es su planta física (carreras más institutos y centros sin carreras); la UCN, la suma de las sedes. Una unidad con planta que no esté en la tabla es un error que la nombra. Se escribe solo si lo repartido más lo no asignado suma la fuente y al menos 80 % de las JCE llega a carreras.
+
+**Variable.** «Planta académica» multiplica la planta del escenario: un 10 % más de gasto se toma como un 10 % más de JCE. Lo no asignado de una sede solo se mueve en los años en que todas sus carreras tienen el mismo porcentaje. Sin variable, la planta es fija en todos los años.
+
+**Límites.** (1) Menos estudiantes por profesor no es por sí solo mejor calidad. (2) Un departamento que dicta ramos a otras carreras cuenta donde enseña, no donde está su sede administrativa. (3) La planta es la del año de la nómina, no una proyección. (4) Las JCE de institutos y centros cuentan en la UCN y en las sedes, no en las facultades.
+
+**Cargar los datos** (en `Redes/`, con `DEV_*`): `python -m evaluation.quantum_docentes --extraer RUTA.xlsx` escribe `artefactos/quantum_docentes.json` (ignorado por git; solo totales). `python -m evaluation.quantum_docentes --cargar [VERSION]` crea una versión nueva de `quantum_costos` con la planta por carrera y `meta.docentes`, sin tocar la anterior. Después, reinicie el backend local.
+
+**Para Pages.** Orden en `docs/github-pages.md` (D158).

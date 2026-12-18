@@ -310,11 +310,39 @@ class InfoCostosCampus(BaseModel):
     carreras_sin_datos: list[str]
 
 
+class FilaDocentes(BaseModel):
+    """One row of the students-per-professor indicator (D158): the whole UCN, a sede or a (sede, faculty) pair, with the yearly students and the
+    permanent staff in full-time equivalents (JCE) of the base and the scenario (aligned with ``ResultadoEjecucion.anios``)."""
+
+    nivel: Literal["ucn", "sede", "facultad"]
+    sede: str
+    facultad: str
+    matricula_base: list[float]
+    matricula_escenario: list[float]
+    jce_base: list[float]
+    jce_escenario: list[float]
+
+
+class DocentesCampus(BaseModel):
+    """Permanent staff of the cost document: the year of the staff list and of the credit weights that allocated it, the people and JCE of planta
+    and of hourly teachers (those two are not in any ratio), the rows, and per sede the cut-year JCE not allocated to its programs."""
+
+    anio: int
+    anio_pesos: int
+    personas: int
+    jce: float
+    personas_hora: int
+    jce_hora: float
+    filas: list[FilaDocentes]
+    sin_asignar: dict[str, float]
+
+
 class ResultadoCampus(BaseModel):
     """Expectation row (no bands) of every program of the engine, whatever the view scope: the campus map always shows the whole university."""
 
     unidades: list[UnidadCampus]
     costos: InfoCostosCampus | None = None
+    docentes: DocentesCampus | None = None
 
 
 class ReferenciaCrecimiento(BaseModel):
