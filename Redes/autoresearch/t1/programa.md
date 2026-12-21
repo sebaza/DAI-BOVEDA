@@ -97,9 +97,10 @@ Quitar código con el mismo resultado es una mejora.
 ## Confirmación única
 
 El ganador y el incumbente se **congelan antes de mirar**. La confirmación se hace una sola vez sobre la cohorte 2025 con
-`k=2`, cuyo horizonte se cierra con 2026-II, cuando esas etiquetas estén cargadas. **No está implementada en este piloto.**
+`k=2`, cuando estén cargados los estados de **2027-I**: el horizonte es 2026-II y una etiqueta cuenta como observada solo si hay
+estados de un período posterior. Está registrada con el experimento 34 como único candidato; los pasos están en `confirmacion.md`.
 Las cohortes 2022 y 2023 ya fueron usadas por muchos experimentos anteriores y no se usan aquí. Para `k=1`, la siguiente
-cohorte virgen (2026-I) se cierra solo con 2027-I; por eso el piloto usa `k=2`.
+cohorte virgen (2026-I) tendrá etiquetas solo al cargar 2027-II; por eso el piloto usa `k=2`.
 
 ## GitHub Pages
 

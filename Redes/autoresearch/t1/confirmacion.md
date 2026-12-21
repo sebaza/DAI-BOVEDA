@@ -1,8 +1,8 @@
 # Confirmación única del piloto T1 (cohorte 2025, `k=2`)
 
 Decide si el experimento 34 reemplaza a la línea base del piloto en T1 `k=2`. Se hace **una sola vez**, con estudiantes que
-ningún experimento vio. Esta guía reemplaza la sección «Confirmación única» de `programa.md`, que no se edita porque está
-bloqueado por hash y dice, por error, que las etiquetas estarán al cerrar 2026-II.
+ningún experimento vio. La sección «Confirmación única» de `programa.md` se corrigió al terminar la ronda, así que ese archivo ya
+no coincide con el bloqueo local de los 40 experimentos. La versión que usó la ronda está en el commit 81e9718.
 
 ## Cuándo
 
