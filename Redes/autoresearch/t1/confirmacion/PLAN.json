@@ -1,0 +1,83 @@
+{
+  "candidato": {
+    "archivo": "candidato.py",
+    "id": 34,
+    "sha256": "a5507596f9bd3c29701c039524ee6adaa7cb2b2583bb3f1f6df9324a05e3788c"
+  },
+  "dependencias": {
+    "autoresearch/t1/confirmar.py": "d1bf5f2c6eb4fc9b27254ef119a94990f5672f93f62871a40e4fe55e77d64721",
+    "autoresearch/t1/congelar.py": "3fae9133d29367e27748593c73dc065a848fed1e7057807d48ed1483119b6907",
+    "autoresearch/t1/corredor.py": "f746d65380d2a4380f983e29660d49079b014e3730340baff557dc78f332c51c",
+    "autoresearch/t1/evaluar.py": "3cf4ce841964a81b6ae994cdd41f225ca3f6915ec35e315ba0527aa1538d09f3",
+    "autoresearch/t1/particiones.py": "975fd09eca6591cf690d54a7e4b2ee9138c9e9867e32df6b0c7ed30fa4cf2352",
+    "autoresearch/t1/sinteticos.py": "8189a77a7559dd7783d31c6ff0bca374b9be87b12e72cd1b5db480982711a6e3",
+    "evaluation/metrics.py": "4ed086550fbfb8d94142af25d0db7431a6efbfac405c0da041f89772707fa9cd",
+    "evaluation/metrics_t45.py": "5f05220006f66e8d389dd91d367f70320b68c7141263723f5b89c618d9d9dd79",
+    "models/catboost_modelo.py": "d62c32041c169c390b7702701fff89d65fffcbe280b1ccd031be00a8ee379858",
+    "models/data.py": "5fbdf997bcd6c83252a77bf69af60ab1280cec6da193e362a4c8e7c58fe53bb1",
+    "models/logistica.py": "120048c470715d0b096e458b991077dd4af5904e591fdde55311337c3a4f214b",
+    "models/vars_nuevas_data.py": "ecb723a7b9574e2f9a2cb7c085d161ab0801ed9fc3a588f98d046112b384b431",
+    "pipelines/marts/rules.py": "f64e5b557a18a64a9b4072fb2dda768211b3fff8b71ebc890867c9b5e3474b58",
+    "pipelines/normalize/models.py": "f88af1f18d25c9e7d5b54aae88f3d2bff9db5e9ed50c584f70649a402ea128c6",
+    "pipelines/normalize/states.py": "5bdd3a6bd920e42612687e409b5ac1fc84d5c7aff14c71c50dd9acc97ed12685",
+    "pipelines/snapshots/features.py": "97f72792fe5f54d3a7e636be2a356b5185a50f6e0d1af60a6be8625f9770ec23",
+    "pipelines/snapshots/features_beneficios.py": "1a5ceaadaab8ccfaef71af35d2102a3e88e42fa1dd1a3558f1ab58659662a6bb",
+    "pipelines/snapshots/features_ramos_basicos.py": "2e13210c1b382be674c59245a0410912392daca134e19525c4f728b87183336e",
+    "pipelines/snapshots/features_t1_nuevas.py": "bba20f6d59e78d134a73318e59788d65a903218e13bc01e782ef3d2de4e92e06",
+    "pipelines/snapshots/features_tipo_ramo.py": "f5382009f1ebefa8424595446f54a060ccf1e5280fb1f8cf3ed7288dad459f45",
+    "pipelines/snapshots/features_variables.py": "a4f9b19763865453652d9295812cb97d16a1842b101967e9a0b3a0d27f56f1c8",
+    "pipelines/snapshots/malla_avance.py": "2fe1864f9139a84670ab11187bd3728a5aecdba3583bc1753961c3ddc4668f40",
+    "pipelines/snapshots/rules.py": "1ffe86795a7563177890c37c1c169673a55904b9a95ffb209bc787419f8a837a",
+    "pipelines/snapshots/rules_beneficios.py": "56553b277592cd5b18a51b7f811a8f97336651a927c2ee5caee7f6c1eba697af",
+    "pipelines/snapshots/rules_t2.py": "0b2be938b59fc4c723c2e06deba034fb854be293cc5d85110e548541fdb634cc",
+    "pipelines/snapshots/rules_t3.py": "bcf3dc5b3070c117f9c66a7e26d6f8440d88569376e650c0e8800115e7d2069b",
+    "pipelines/snapshots/rules_variables.py": "b3c2fa0b6dfd1534714f02440ba2a0ebd846b7874eee98d59dba4955dcf474b6",
+    "pipelines/snapshots/t1.py": "510a9fca70e1a3160735be2a7161f980e4844ab6071bfc0c83ea46f4ebeac764"
+  },
+  "entrenamiento": "observed k=2 rows of cohorts 2015..2024 whose periodo_horizonte <= the minimum periodo_corte of the test rows, minus every person in the test set",
+  "fecha_registro": "2026-12-21",
+  "linea_base": {
+    "archivo": "linea_base.py",
+    "id": 0,
+    "sha256": "486f722099d09d06d067db0ecc71eec6f23e870bfae501d7db91dd6df157f59e"
+  },
+  "metrica": "ap",
+  "n_boot": 2000,
+  "poblacion": {
+    "cohorte": 2025,
+    "k": 2,
+    "nota": "second-semester admissions close a year later and are excluded",
+    "periodo_horizonte": "202620"
+  },
+  "regla_decision": {
+    "ic": 0.95,
+    "margen_eo": 0.02,
+    "texto": "Confirmed iff the lower bound of the 95 % person-grouped paired bootstrap CI of delta AP (candidate - baseline) is > 0, the point delta of the Brier score is <= 0 and |ln(E/O)| of the candidate does not exceed the baseline's by more than the margin (the same three conditions that kept an experiment in the pilot)."
+  },
+  "semillas": {
+    "bootstrap": 20270101,
+    "codigos": 20261218,
+    "modelo": 2026
+  },
+  "validacion": {
+    "candidato": {
+      "ap_media": 0.5643679100726979,
+      "brier_media": 0.06791058515921311,
+      "eo_media": 0.11840093075762376
+    },
+    "linea_base": {
+      "ap_media": 0.513937649914128,
+      "brier_media": 0.07525560466618286,
+      "eo_media": 0.18616513952059
+    }
+  },
+  "version_plan": 1,
+  "versiones": {
+    "catboost": "1.2.8",
+    "numpy": "2.2.6",
+    "pandas": "2.2.3",
+    "python": "3.11.5",
+    "scikit-learn": "1.6.1",
+    "scipy": "1.17.1"
+  }
+}
