@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 import pandas as pd
 
+from evaluation import quantum_origen as QO
 from evaluation import quantum_tasas as QT
 from pipelines.marts import quantum_tasas as MQ
 from pipelines.marts.rules import base_ordinal
@@ -132,9 +133,14 @@ def cargar_enlaces(conn) -> Dict[str, Any]:
             "admision": {(q, str(c)): a for q, c, a in zip(adm["persona_key"], adm["cod_programa"], adm["primera_admision"])}}
 
 
-def conteos_de(entradas: Mapping[str, Any]) -> Dict[str, Any]:
-    """``conteos`` of the inputs of ``quantum_documento.cargar_entradas``."""
-    return conteos(*(entradas[k] for k in ("t3", "traslados", "matricula", "especialidad", "admision")))
+def conteos_de(entradas: Mapping[str, Any], conocidos: Optional[Mapping[str, pd.DataFrame]] = None) -> Dict[str, Any]:
+    """``conteos`` of the inputs of ``quantum_documento.cargar_entradas``. ``origenes`` holds, per backtest origin, the last cuts up to it counted
+    on the episodes as known at that origin (``conocidos``, computed here when missing): the production counts know who came back later."""
+    traslados, matricula, especialidad, admision = (entradas[k] for k in ("traslados", "matricula", "especialidad", "admision"))
+    conocidos = QO.conocidos(entradas, QT.ORIGENES) if conocidos is None else conocidos
+    doc = conteos(entradas["t3"], traslados, matricula, especialidad, admision)
+    return {**doc, "origenes": {o: {"cortes": [conteos_corte(d, traslados, matricula, especialidad, admision, c, ultimo=o)
+                                               for c in [c for c in CORTES if c <= o][-CORTES_ESTIMACION:]]} for o, d in conocidos.items()}}
 
 
 def leer_version(conn, version: str, mart_schema: str = "neural_mart") -> Dict[str, Any]:
@@ -230,7 +236,8 @@ def _a_matricula(filas: List[Dict[str, Any]], matricula: Mapping[int, int]) -> L
 
 def aplicar(doc: Mapping[str, Any], conteo: Mapping[str, Any]) -> Dict[str, Any]:
     """``doc`` (a Quantum document) with the ``matriculados`` block in every program and backtest origin, and the enrollment on record as
-    ``matricula_activa`` of the history and of what the backtest compares. Nothing else changes; the fingerprint is recomputed."""
+    ``matricula_activa`` of the history and of what the backtest compares. Nothing else changes; the fingerprint is recomputed. An origin built
+    with what was known at its date (``conocido_en_origen``) takes the counts of that same date; an older one keeps the counts it was built with."""
     corte = doc["meta"]["corte"]
     bloques = estimar(conteo, corte, {p["cod_programa"]: str(p["facultad"]) for p in doc["programas"]})
     interrupcion = _interrupcion(conteo, corte)
@@ -243,7 +250,10 @@ def aplicar(doc: Mapping[str, Any], conteo: Mapping[str, Any]) -> Dict[str, Any]
         programas.append({**p, "matriculados": bloques[cod], "interrupcion_pct": interrupcion.get(cod), "serie": _a_matricula(p["serie"], registro[cod])})
     origenes = []
     for o in doc["backtest"]["origenes"]:
-        de = estimar(conteo, o["origen"], {c: str(e.get("facultad")) for c, e in o["programas"].items()})
+        if o.get("conocido_en_origen") and o["origen"] not in conteo.get("origenes", {}):
+            raise ValueError(f"no enrollment counts as known at {o['origen']}: run python -m evaluation.quantum_matricula again")
+        propio = conteo["origenes"][o["origen"]] if o.get("conocido_en_origen") else conteo
+        de = estimar(propio, o["origen"], {c: str(e.get("facultad")) for c, e in o["programas"].items()})
         origenes.append({**o, "programas": {c: {**e, "matriculados": de[c]} for c, e in o["programas"].items()},
                          "observado": {c: _a_matricula(f, registro.get(c, {})) for c, f in o["observado"].items()}})
     meta = {**doc["meta"], "huella": MQ.huella(programas), "definiciones": _definiciones(doc["meta"]["definiciones"])}
