@@ -22,6 +22,7 @@ import pandas as pd
 
 from evaluation import facultades as FA
 from evaluation import quantum_matricula as QM
+from evaluation import quantum_origen as QO
 from evaluation import quantum_tasas as QT
 from evaluation import vista_historica as VH
 from evaluation.grupos_facultad import poner_facultad
@@ -74,7 +75,7 @@ SUPUESTOS = [
     "Las tasas de egreso dan más peso a los años recientes (vida media de 2 años) y dejan fuera el último periodo de la ventana, cuyo registro de egresos aún está incompleto.",
     "Se supone que los traslados se reparten entre programas de destino como en la ventana de tasas.",
     "Se supone que el rezago entre egreso y titulación es el observado entre los egresos ya enlazados a un título.",
-    "En el backtest, cada origen se censura en su fecha: una salida explícita se conoce en su propio periodo, una salida por ausencia solo tras un periodo regular sin matrícula, y un traslado solo si su primer periodo de destino no es posterior al origen.",
+    "En el backtest, cada origen usa solo los estados y títulos de periodos hasta su fecha: quien figuraba como salida cuenta como salida aunque después haya vuelto, una salida por ausencia se conoce solo tras un periodo regular sin matrícula, y un traslado solo si su primer periodo de destino no es posterior al origen.",
     "Los ingresos futuros no se proyectan: el simulador los recibe como supuesto o como palanca.",
 ]
 
@@ -122,8 +123,8 @@ def _entero(v: Any) -> Optional[int]:
 
 # ------------------------------------------------------------------------------------------------------ database
 def cargar_entradas(conn) -> Dict[str, Any]:
-    """The inputs of the document, every query bounded at ``CORTE``: ``t3`` (with ``facultad``), ``traslados``, ``titulos``, ``matricula`` and
-    ``programas`` (the program dictionary)."""
+    """The inputs of the document, every query bounded at ``CORTE``: ``t3`` (with ``facultad``), ``traslados``, ``titulos``, ``matricula``,
+    ``programas`` (the program dictionary) and ``hechos`` (states and titles, only for what each backtest origin knew)."""
     programas = FA.cargar_programas(conn)
     t3 = poner_facultad(VH._leer(conn, Q_T3, (QT.CORTE, QT.CORTE, QT.CORTE)), programas)
     t3["cod_programa"] = t3["cod_programa"].astype(str)
@@ -133,7 +134,8 @@ def cargar_entradas(conn) -> Dict[str, Any]:
     return {"programas": programas, "t3": VH.con_eliminado_academico(acotar_cambio_programa(t3, traslados)),
             "traslados": traslados,
             "titulos": VH._leer(conn, Q_TITULOS, (FECHA_LIMITE,)),
-            "matricula": VH._leer(conn, VH.Q_MATRICULA, (ANIO_DESDE, ANIO_HASTA, QT.CORTE)), **QM.cargar_enlaces(conn)}
+            "matricula": VH._leer(conn, VH.Q_MATRICULA, (ANIO_DESDE, ANIO_HASTA, QT.CORTE)), **QM.cargar_enlaces(conn),
+            "hechos": QO.cargar_hechos(conn, QT.CORTE, FECHA_LIMITE)}
 
 
 # ------------------------------------------------------------------------------------------------------ yearly history (D139)
@@ -164,8 +166,9 @@ def reemplazar_oficial(conn, version_datos: str, oficial: Optional[Mapping[str, 
 
 
 # ------------------------------------------------------------------------------------------------------ document
-def _origen(e: Mapping[str, Any]) -> Dict[str, Any]:
-    """One backtest origin in the shape of the document (``observado`` keeps the active enrollment, the egresses and the sum of the exits)."""
+def _origen(e: Mapping[str, Any], conocido: bool = False) -> Dict[str, Any]:
+    """One backtest origin in the shape of the document (``observado`` keeps the active enrollment, the egresses and the sum of the exits).
+    ``conocido``: its inputs come from ``quantum_origen.conocido_en``, not from the final episodes."""
     cods = sorted(set(e["tasas"]) | set(e["stock"]))
     programas = {c: {"tasas": e["tasas"].get(c), "stock_inicial": e["stock"].get(c, []), "destinos": e["destinos"].get(c, {}),
                      "titulacion": e["titulacion"].get(c), "facultad": e["facultad"].get(c),
@@ -173,7 +176,7 @@ def _origen(e: Mapping[str, Any]) -> Dict[str, Any]:
     observado = {c: [{"anio": r["anio"], "matricula_activa": r["matricula_activa"], "egresos": r["egresos"],
                       "salidas": r["cambio_programa"] + r["eliminacion"] + r["dejo_ucn"]} for r in filas]
                  for c, filas in e["observado"].items()}
-    return {"origen": e["origen"], "ventana_corta": bool(e["ventana_corta"]), "programas": programas,
+    return {"origen": e["origen"], "ventana_corta": bool(e["ventana_corta"]), "conocido_en_origen": conocido, "programas": programas,
             "ingresos_reales": e["ingresos_reales"], "observado": observado}
 
 
@@ -199,7 +202,8 @@ def construir_con(entradas: Mapping[str, Any], oficial: Optional[Mapping[str, An
             "duracion_nominal_sem": _entero(t["duracion_nominal_sem"]), "tasas": tasas.get(cod), "stock_inicial": stock.get(cod, []),
             "interrupcion_pct": interr.get(cod), "ingresos_base": int(entrantes.get(cod, 0)), "destinos": dest.get(cod, {}),
             "titulacion": tit.get(cod), "serie": serie.get(cod, []), "oficial": oficial_de(oficial, cod)})
-    origenes = [_origen(QT.entradas_backtest(t3, traslados, titulos, matricula, o)) for o in QT.ORIGENES]
+    conocidos = QO.conocidos(entradas, QT.ORIGENES)
+    origenes = [_origen(QT.entradas_backtest(t3, traslados, titulos, matricula, o, conocido=conocidos.get(o)), o in conocidos) for o in QT.ORIGENES]
     meta = {"version_datos": version_datos(ahora), "corte": QT.CORTE, "ventana": list(QT.VENTANA), "causa_hasta": QT.CAUSA_HASTA,
             "m": QT.M_CONTRACCION, "min_riesgo": QT.MIN_RIESGO, "huella": MQ.huella(programas),
             "definiciones": DEFINICIONES, "supuestos": SUPUESTOS}
@@ -207,7 +211,7 @@ def construir_con(entradas: Mapping[str, Any], oficial: Optional[Mapping[str, An
         meta["oficial_ucn"] = oficial_ucn_anual(oficial)
     doc = {"meta": meta, "programas": programas, "backtest": {"origenes": origenes}, "historia": historia_de(t3)}
     if "especialidad" in entradas:  # D157: the enrollment on record instead of the stock of open episodes
-        doc = QM.aplicar(doc, QM.conteos_de(entradas))
+        doc = QM.aplicar(doc, QM.conteos_de(entradas, conocidos))
     prohibidas = sorted(set(MQ.claves_de_persona(doc)))
     if prohibidas:
         raise ValueError(f"the document holds person-level keys: {', '.join(prohibidas)}")

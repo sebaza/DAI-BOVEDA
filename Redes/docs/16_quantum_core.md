@@ -13,6 +13,7 @@ DAI Quantum es una evolución del módulo DAI Simulador (ruta `/simulador`): la 
 | Capa | Pieza | Qué hace |
 |---|---|---|
 | Redes | `evaluation/quantum_tasas.py` | funciones puras: exposición, tasas por programa y semestre desde el ingreso, stock, series, traslados, titulación y entradas del backtest |
+| Redes | `evaluation/quantum_origen.py` | los episodios como estaban registrados en la fecha de cada origen del backtest (sección 8) |
 | Redes | `evaluation/quantum_documento.py` | arma el documento agregado `artefactos/quantum_tasas.json` desde las tablas `neural_*` (solo lectura) |
 | Redes | `pipelines/marts/quantum_tasas.py`, `sql/core/042_quantum_tasas.sql` | escribe una versión nueva en `neural_mart.quantum_tasas`; nunca borra ni actualiza |
 | Backend | `services/simulador/quantum/datos.py` | lee el mart y arma objetos inmutables (único lugar con SQL del mart) |
@@ -122,6 +123,47 @@ Sesgo de la matrícula activa del motor (proyectado − observado): +1.361 en 20
 - **Cobertura.** El rango 5–95 % del Monte Carlo cubre 0 en todos los plazos (1 a 6 años): las bandas son demasiado angostas (≈ ±0,6 %) frente a un sesgo residual de ≈ 3 %. Por eso el rango se **ensancha**: donde la cobertura del backtest en el plazo es menor a 0,80, se suma linealmente `1,96 × escala(plazo) × esperado` a ambos lados (extremo inferior en 0), con la escala de error de nivel medida en el backtest, como en D129. La cobertura ensanchada es 1,0 en todos los plazos, pero es **dentro de la muestra**: la escala se calibra con los mismos tres orígenes, así que 1,0 es por construcción. Con tres orígenes la cobertura es además gruesa (pasos de 1/3).
 - **Rango por serie.** Cada serie se ensancha con su propia escala y su propia cobertura: la matrícula con las de matrícula, los egresos con las de egresos y cada salida por causa (cambio de programa, eliminación, dejó la UCN) con las de salidas. Ingresos, traslados entrantes y titulados no se validan con años pasados y muestran solo el rango del Monte Carlo. La respuesta dice el rango de cada serie (`rangos`: `ensanchado_backtest`, `monte_carlo` o `solo_monte_carlo`), el CSV lo trae por fila y la página lo explica en «Metodología y validación».
 
+### Solo lo que se sabía en cada origen
+
+> Regla vigente en el código. Rige en la aplicación desde la primera versión de datos generada con ella; las anteriores conservan la regla de la Tarea 6b.
+
+**Problema.** `censurar_en` parte de los episodios finales. Ahí no existe la salida de quien figuraba como salida en el origen y después volvió, así que el origen «sabía» quién iba a volver. En producción eso no se sabe. La validación resultaba optimista en egresos y salidas.
+
+**Regla** (`evaluation/quantum_origen.py`). Para cada origen, el evento de cada episodio se resuelve de nuevo con las reglas de T3 y solo con los estados y títulos de periodos hasta el origen:
+
+- Quien figuraba como salida cuenta como salida, aunque después haya vuelto. Sale del stock y entra en las tasas de salida.
+- Las proporciones de matrícula (D157) del origen se cuentan con esos mismos episodios.
+- La duración nominal de cada carrera es la de los episodios conocidos en el origen. Dos especialidades de Ingeniería Civil (8553 y 8693) bajaron después de 12 a 10 semestres.
+- Lo observado, contra lo que se compara, sigue siendo el registro final.
+
+**La proyección no cambia.** Las tasas, el stock y la huella de producción son idénticos, y la base UCN a 10 años sigue en 12.909,6 (`tests/integration/test_quantum_origen_db.py`).
+
+**Error (WAPE, valor esperado, total UCN).** Datos al 23-12-2026. 202310 se midió en memoria: no está en `ORIGENES`.
+
+| Origen | Egresos, antes | Egresos, ahora | Matrícula, antes | Matrícula, ahora | Salidas, antes | Salidas, ahora |
+|---|---|---|---|---|---|---|
+| 202010 | 41,2 % | 44,4 % | 7,3 % | 6,5 % | 18,9 % | 20,9 % |
+| 202110 | 27,8 % | 35,0 % | 4,7 % | 2,6 % | 18,9 % | 20,6 % |
+| 202210 | 24,9 % | 31,7 % | 2,2 % | 0,4 % | 21,7 % | 25,2 % |
+| 202310 | 22,2 % | 28,7 % | 0,4 % | 2,1 % | 24,0 % | 31,2 % |
+
+El motor proyecta egresos de menos y salidas de más. En matrícula los dos errores se compensan en parte, así que un error bajo ahí no significa que los flujos estén bien. En 202210 el motor sigue ganando a la persistencia en matrícula y egresos, y no hay aviso.
+
+**Rango probable** (UCN, mitad del ancho como porcentaje del valor esperado):
+
+| Serie | Regla | 2027 | 2028 | 2029 | 2030 | 2031 | 2032 a 2036 |
+|---|---|---|---|---|---|---|---|
+| Matrícula | antes | ±3,5 | ±6,9 | ±11,3 | ±14,5 | ±20,4 | ±29 |
+| Matrícula | ahora | ±5,0 | ±5,2 | ±7,6 | ±11,1 | ±16,5 | ±26 |
+| Egresos | antes | ±51 | ±63 | ±70 | ±82 | ±100 | ±101 |
+| Egresos | ahora | ±61 | ±75 | ±81 | ±91 | ±103 | ±104 |
+| Salidas | antes | ±28 | ±40 | ±55 | ±73 | ±77 | ±77 |
+| Salidas | ahora | ±30 | ±50 | ±71 | ±93 | ±93 | ±94 |
+
+En egresos y salidas el extremo inferior se corta en 0, así que el rango no es simétrico en los plazos largos.
+
+**Límites.** (1) La fecha de un hecho es su periodo académico: si un estado se registró tarde, el origen lo ve igual. (2) La separación entre eliminación y salida de la UCN usa el último estado final; no afecta la validación, que compara la suma de las salidas. (3) Las vueltas posteriores a 202610 no se conocen.
+
 ## 9. Conciliación con el dato oficial (SIES)
 
 > Esta tabla es del stock de estudios abiertos, la definición anterior a D157. La matrícula vigente y su comparación están en la sección 32.
@@ -149,7 +191,7 @@ La diferencia grande antes de 2022 se debe a la **truncación por la izquierda**
 ## 10. Lo que no considera y límites conocidos
 
 - **No modela admisión ni demanda** (postulaciones, puntajes, elasticidades), capacidad (secciones, docentes, salas), ni el efecto de una carrera sobre otra. Las finanzas son solo la capa contable de ingresos por arancel (D134, sección 13): sin respuesta de la matrícula al precio. Las vacantes solo usan lo que mide D131.
-- **No modela el reingreso.** Una salida es definitiva, como en T3. Cerca del 27 % de las salidas explícitas recientes se reincorporan, y el motor no tiene flujo de reingreso. En producción esos reingresos quedan fuera del stock, así que la proyección probablemente **subestima en torno a 2 %** (≈ 250–300 personas). El backtest no lo ve, porque conserva en el stock a quienes aún no se sabía que saldrían.
+- **No modela el reingreso.** Una salida es definitiva, como en T3. Cerca del 27 % de las salidas explícitas recientes se reincorporan, y el motor no tiene flujo de reingreso. En producción esos reingresos quedan fuera del stock, así que la proyección probablemente **subestima en torno a 2 %** (≈ 250–300 personas). El backtest lo refleja desde que cada origen usa solo lo registrado hasta su fecha (sección 8): quien figuraba como salida y volvió falta en el stock del origen, igual que en producción.
 - **Ritmo de egreso que cambió después de 2022 (D133).** La tasa de egreso en la banda `j` = duración nominal … nominal + 2 subió de 0,148 en la ventana de 202210 a 0,236 (2023), 0,295 (2024) y 0,304 (2025), y los egresos anuales de la UCN pasaron de 927 (2021) a 1.475, 1.572 y 1.469 (2023–2025). Con la corrección (pesos recientes y, en producción, sin el último periodo) la producción da 1.439 y 1.493 egresos en 2027 y 2028, contra 1.306 y 1.405 antes. **El backtest no puede validar la corrección:** el cambio ocurrió después de sus orígenes, así que las tasas que se pueden estimar en 202010, 202110 y 202210 no lo contienen. Medido en la versión de datos q202612031430, con los pesos en cada origen y la exclusión solo en producción, el WAPE de egresos del origen 202210 pasa de 0,280 a 0,268 (sesgo −421 a −403; el motor gana a la persistencia, 0,267 contra 0,390), el de 202110 de 0,304 a 0,295 y el de 202010 de 0,529 a 0,523: mejora poco, porque la tasa que se puede estimar en esos orígenes no contiene el cambio. La vida media es un supuesto: con 2, 4 y 6 semestres los egresos de 2027 son 1.479, 1.439 y 1.422.
 - **No se puede separar egreso más rápido de egreso registrado antes.** Los datos muestran dos cosas a la vez: las cohortes recientes egresan más (el egreso acumulado hasta `j` = 12 de las cohortes de duración nominal 10 sube de 18,5 % en la cohorte 2015 a 39,3 % en la 2020) y el egreso se registra antes respecto de la última matrícula (la proporción con rezago de un semestre baja de 79 % a 7 % entre 2020 y 2025). No hay forma de saber con estos datos cuánto es término real más rápido y cuánto es un cambio en el momento del registro; la corrección trata ambos como ritmo observado y lo extiende al horizonte, supuesto que no se puede probar con años pasados.
 - **Egresos subproyectados** en el backtest (sesgo −696, −433 y −421; WAPE 0,28–0,53). Las tasas de egreso de la ventana vienen de las cohortes 2015–2017 que egresaron en 2020–2022, años de pandemia; en 202310 los egresos de los semestres `j ≥ 10` quedan unos 30 % bajo lo observado.

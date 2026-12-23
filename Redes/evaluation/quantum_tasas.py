@@ -422,12 +422,15 @@ def _ventana(origen: str) -> Tuple[str, bool]:
 
 
 def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.DataFrame, matricula: pd.DataFrame, origen: str,
-                      auditar: bool = False) -> Dict[str, Any]:
+                      auditar: bool = False, conocido: Optional[pd.DataFrame] = None) -> Dict[str, Any]:
     """Inputs of the backtest at ``origen`` (one of ``ORIGENES``): only information of periods up to ``origen`` enters the rates, the stock,
     the destinations and the graduation lags; what happened after it is returned apart as ``observado`` / ``ingresos_reales``.
     Rates, stock and graduation read ``censurar_en(t3, traslados, origen)``: an exit or transfer that was not yet knowable at ``origen`` (an absence
     exit needs its period to be over, an explicit one is known in its own period, a transfer needs ``primer_periodo_destino <= origen``) is not an event, exactly as in a
     real run at that date; ``destinos`` uses the same transfer-date filter.
+    ``conocido`` (``quantum_origen.conocido_en``) replaces that frame: ``censurar_en`` reads the final episodes, where an exit undone by a later
+    return never happened, so on its own it lets the origin know who came back. The nominal length of each program is then also the one of the
+    episodes known at the origin (two programs were shortened later). Without it the older rule is used.
 
     The rate window is the ``VENTANA_SEM`` regular periods ending at ``origen`` (as ``VENTANA`` in production), clipped at
     ``PRIMER_PERIODO`` and flagged ``ventana_corta`` when clipped; the cause
@@ -437,7 +440,9 @@ def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.Dat
         raise ValueError(f"origen must be one of {ORIGENES}, got {origen!r}")
     desde, corta = _ventana(origen)
     causa_hasta = min(origen, CAUSA_HASTA)
-    conocido = censurar_en(t3, traslados, origen)
+    duracion_de = t3 if conocido is None else conocido
+    if conocido is None:
+        conocido = censurar_en(t3, traslados, origen)
     expo, expo_causa = exposicion(conocido, desde, origen), exposicion(conocido, desde, causa_hasta)
     observado = serie(t3, matricula, traslados, int(origen[:4]) + 1, 2026)
     por_prog = t3.assign(cod_programa=t3["cod_programa"].astype(str)).groupby("cod_programa")
@@ -449,7 +454,8 @@ def entradas_backtest(t3: pd.DataFrame, traslados: pd.DataFrame, titulos: pd.Dat
         "facultad": por_prog["facultad"].first().to_dict(),
         "ingresos_reales": {k: {r["anio"]: r["ingresos"] for r in v} for k, v in observado.items()}, "observado": observado}
     if "duracion_nominal_sem" in t3:
-        salida["duracion_nominal_sem"] = {k: int(v) for k, v in por_prog["duracion_nominal_sem"].first().items()}
+        duracion = duracion_de.assign(cod_programa=duracion_de["cod_programa"].astype(str)).groupby("cod_programa")["duracion_nominal_sem"].first()
+        salida["duracion_nominal_sem"] = {k: int(v) for k, v in duracion.items()}
     if auditar:
         usados = [{"fuente": "exposicion", "periodo": x} for x in sorted(expo["periodo"].unique())]
         usados += [{"fuente": "exposicion_causa", "periodo": x} for x in sorted(expo_causa["periodo"].unique())]
