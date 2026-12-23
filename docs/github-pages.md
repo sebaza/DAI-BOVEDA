@@ -255,6 +255,14 @@ La pestaña «Escenarios» funciona en Pages con las palancas en vivo, sin servi
 - **Comprobar antes de escribir:** la salida dice `Costs per program: INCLUDED`. Si la base local no tiene costos, no se publica nada.
 - **Quitarlos:** publicar de nuevo sin `--con-costos`. No hace falta cambiar `wh-api` ni el frontend.
 
+**Conteos de menos de 10 estudiantes.** El publicador los suma a otros antes de publicar (`scripts/_agrupar_simulador.py`) y se niega si queda un conteo directo de 1 a 9. No tiene opción para apagarlo y no cambia la base ni la Bóveda local.
+
+- **Alcance:** reduce la exposición directa de grupos chicos; no es una anonimización completa. Las tasas se publican exactas y pueden permitir estimaciones. El paquete sigue detrás del PIN.
+- **Qué cambia en Pages:** las carreras que hoy tienen menos de 10 estudiantes o ingresos aparecen dentro de «Otras carreras», y los semestres y años con menos de 10 se suman a otros sin cambiar los totales de la UCN. Las cifras de Pages difieren levemente de las locales.
+- **Qué no se publica:** egresos y salidas por carrera y año, insumos de la validación, perfil de quienes entran por vacantes y la respuesta antigua de Vacantes.
+- **Vacantes:** se mantienen todos los pasos. Un paso de 5 es un cambio hipotético de cupos, no un conteo de estudiantes. Las carreras que pasan a «Otras carreras» no tienen esta variable.
+- **Comprobar:** la salida dice `No direct count under 10 left`.
+
 **Estudiantes por profesor de planta (D158).** El motor no cambia (sigue en 1.10.0): el indicador viaja en los datos de costos. Orden: (1) cargar la planta en la base local (`python -m evaluation.quantum_docentes --extraer RUTA.xlsx` y luego `--cargar`, en `Redes/`) y reiniciar el backend local; (2) fusionar y esperar a que Pages publique el frontend; (3) publicar los datos con `--con-costos`. En otro orden nada se rompe: Pages sigue funcionando y solo oculta el indicador hasta que lleguen los datos. No hay que desplegar `wh-api`.
 
 **Estudiantes por profesor en el mapa (D159).** Es solo frontend: los datos ya llegaron con D158. Basta fusionar y esperar a que Pages publique el frontend; no hay que publicar datos ni desplegar `wh-api`. Si el paquete publicado no trae planta, la opción no aparece y el resto se ve como siempre.

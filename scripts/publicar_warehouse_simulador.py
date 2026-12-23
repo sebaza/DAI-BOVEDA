@@ -18,6 +18,12 @@ The direct teaching cost per program (salaried staff, hourly staff, other, and i
 `--con-costos`: whoever holds the shared PIN of the site can then read it. With the flag, the publication aborts if the local database has no cost
 document; without it the site hides cost, margin and research. The output always says which of the two it is.
 
+SMALL GROUPS
+------------
+The published copy holds no direct count of 1 to 9 people: `_agrupar_simulador` joins them with others («otros») before anything is checked or
+written, and the publication aborts if one is left. It has no switch. This reduces the direct exposure of small groups; it is not a full
+anonymisation: rates are published as they are and may allow estimates. The local database and the local site are untouched.
+
 The access gate is overridden with a fixed user without personal data (`exportador@local`).
 
 WRITING
@@ -63,6 +69,7 @@ for _p in (str(BACKEND), str(Path(__file__).resolve().parent)):
 
 from sqlalchemy import create_engine, text  # noqa: E402
 
+from _agrupar_simulador import agrupar_paquete, conteos_chicos, vaciar_vacantes  # noqa: E402
 from _guardas_publicacion import (  # noqa: E402
     problemas_reemplazo_simulador, respuestas_no_disponibles, revisar_codigo)
 from _neural_publicacion import revisar_identidad  # noqa: E402
@@ -75,10 +82,11 @@ RUTAS_CODIGO = ("backend/app", "backend/sql", "scripts")
 MOTOR_QUANTUM = "backend/app/services/simulador/quantum"   # Pages runs the engine built from main
 VAR_ORIGEN_ALTERNA = "NEURAL_DATABASE_URL"   # the simulator reads the Neural database
 VAR_DESTINO = "SIMULADOR_WH_DATABASE_URL"
-VERSION_EXPORTADOR = "2026-12-15"
+VERSION_EXPORTADOR = "2026-12-23"
 RUTA_PAQUETE = "/simulador/quantum/paquete"
 RUTA_ASISTENTE = "/simulador/quantum/asistente/contexto"
-RUTAS = ("/simulador/vacantes", RUTA_PAQUETE, RUTA_ASISTENTE)
+RUTA_VACANTES = "/simulador/vacantes"
+RUTAS = (RUTA_VACANTES, RUTA_PAQUETE, RUTA_ASISTENTE)
 DDL = BACKEND / "sql" / "011_simulador_publicacion_warehouse.sql"
 TABLAS = ("simulador_respuesta", "simulador_publicacion")
 
@@ -125,6 +133,23 @@ def recolectar(origen: str, salida=print, *, con_costos: bool = False) -> list[t
         app.dependency_overrides.pop(router_simulador._usuario, None)
         app.dependency_overrides.pop(get_neural_conn, None)
         engine.dispose()
+
+
+def agrupar_respuestas(respuestas: list[tuple[str, str, bytes]], salida=print) -> list[tuple[str, str, bytes]]:
+    """The same routes with the groups of 1 to 9 people joined with others. Aborts if any is left."""
+    nuevas: list[tuple[str, str, bytes]] = []
+    for ruta, consulta, cuerpo in respuestas:
+        if ruta == RUTA_PAQUETE:
+            cuerpo, resumen = agrupar_paquete(cuerpo)
+            malos = conteos_chicos(json.loads(cuerpo))
+            if malos:
+                raise PublicacionError("Counts under 10 people are left in " + ", ".join(malos[:10]) + ": nothing was published.")
+            salida(f"Small groups joined: {resumen['carreras']} programs into {resumen['grupos']}, {resumen['semestres']} semester counts, "
+                   f"{resumen['previos']} earlier-egress counts. Rates are published as they are. No direct count under 10 left.")
+        elif ruta == RUTA_VACANTES:
+            cuerpo = vaciar_vacantes(cuerpo)
+        nuevas.append((ruta, consulta, cuerpo))
+    return nuevas
 
 
 # ---------------------------------------------------------------------------
@@ -306,7 +331,7 @@ def main(argv: list[str] | None = None) -> int:
             finally:
                 eng_o.dispose()
                 eng_d.dispose()
-        respuestas = recolectar(origen, con_costos=args.con_costos)
+        respuestas = agrupar_respuestas(recolectar(origen, con_costos=args.con_costos))
         return publicar(destino or None, args.esquema, respuestas, args.dry_run,
                         permitir_incompletos=args.permitir_datos_incompletos)
     except PublicacionError as exc:
