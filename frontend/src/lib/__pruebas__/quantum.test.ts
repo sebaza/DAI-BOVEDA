@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { escenarioBase, formatoPorcentaje, formatoCifra, formatoDiferencia, formatoMillones, textoAviso, AVISOS_CONOCIDOS } from "../quantum";
+import { separarNotas } from "../quantumTablero";
 import { QUANTUM_TEXTOS } from "../quantumTextos";
 
 describe("formatoPorcentaje", () => {
@@ -67,6 +68,11 @@ describe("avisos", () => {
     assert.ok((AVISOS_CONOCIDOS as readonly string[]).includes("vacantes_sin_trayectoria"));
     assert.notEqual(textoAviso("vacantes_sin_trayectoria"), QUANTUM_TEXTOS.avisos.desconocido);
     assert.match(textoAviso("vacantes_sin_trayectoria"), /tasas promedio/);
+  });
+  it("explains that titulación was left out where its titles cannot be measured and keeps that notice in sight", () => {
+    assert.ok((AVISOS_CONOCIDOS as readonly string[]).includes("titulacion_omitida"));
+    assert.match(textoAviso("titulacion_omitida"), /no se aplicó/);
+    assert.deepEqual(separarNotas(["titulacion_omitida"]).visibles, ["titulacion_omitida"]);
   });
   it("explains the finance notices, with the program code where there is one", () => {
     assert.notEqual(textoAviso("contable_sin_efecto_matricula"), QUANTUM_TEXTOS.avisos.desconocido);

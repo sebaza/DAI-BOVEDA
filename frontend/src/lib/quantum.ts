@@ -313,7 +313,7 @@ export interface PalancaDescriptor {
   historico?: HistoricoPalanca | null;
   /** D141, solo retención de primer año y salida posterior: parte (0 a 1) de las salidas que es eliminación académica en el alcance; `null` sin dato. */
   parte_eliminacion?: number | null;
-  /** D141, solo `titulacion`: `false` si los titulados no se pueden medir en el alcance (menos del 80 % de los egresos se enlaza a un título); entonces el servidor rechaza la variable. */
+  /** D141, solo `titulacion`: `false` si los titulados no se pueden medir en el alcance (menos del 80 % de los egresos se enlaza a un título); entonces el servidor deja fuera la variable y avisa. */
   medible?: boolean | null;
 }
 /** Franja observada de una variable, en su unidad (puntos o %): un valor por año y las referencias del alcance (promedio ponderado por ingresantes). */
@@ -470,7 +470,7 @@ export function formatoDiferencia(abs: number, pct: number | null): string {
 }
 
 // ---- Avisos ----
-export const AVISOS_CONOCIDOS = ["matricula_no_oficial", "titulacion_no_medible", "ensanchado_backtest", "extrapolado", "aviso_validacion", "supuesto_efecto", "vacantes_d131_vigente", "vacantes_sin_trayectoria", "contable_sin_efecto_matricula"] as const;
+export const AVISOS_CONOCIDOS = ["matricula_no_oficial", "titulacion_no_medible", "titulacion_omitida", "ensanchado_backtest", "extrapolado", "aviso_validacion", "supuesto_efecto", "vacantes_d131_vigente", "vacantes_sin_trayectoria", "contable_sin_efecto_matricula"] as const;
 const PREFIJO_SATURADA = "saturada:";
 /** Avisos que llevan el código de la carrera: `finanzas_sin_datos:`, `cobertura_recortada:` y `vacantes_omitida:` (`<cod>`). */
 const PREFIJOS_CON_CARRERA: readonly (readonly [string, "finanzasSinDatos" | "coberturaRecortada" | "vacantesOmitida" | "referenciaSinHistoria"])[] = [["finanzas_sin_datos:", "finanzasSinDatos"], ["cobertura_recortada:", "coberturaRecortada"], ["vacantes_omitida:", "vacantesOmitida"], ["referencia_sin_historia:", "referenciaSinHistoria"]];

@@ -176,11 +176,36 @@ def test_titulacion_run_moves_only_titles():
     assert r.radiografia.model_dump() == base.radiografia.model_dump()
 
 
-def test_titulacion_is_rejected_when_titles_are_not_measurable_in_the_view():
+def test_titulacion_is_left_out_with_a_notice_when_titles_are_not_measurable_in_the_view():
+    """The lever is dropped for that view only: every other figure is the one of the scenario without it, instead of rejecting the scenario."""
     ins = replace(insumos(), paquete=hacer_paquete(prop_titulo=0.5))
-    with pytest.raises(ErrorPalanca, match="titul"):
-        nucleo.ejecutar(ins, esc([palanca_dict("titulacion", 5.0, "pp")]))
-    nucleo.ejecutar(ins, esc([palanca_dict("retencion_primer_anio", 2.0, "pp")]))  # the other levers still run
+    otra, titulacion = palanca_dict("retencion_primer_anio", 2.0, "pp"), palanca_dict("titulacion", 5.0, "pp")
+    con, sin = nucleo.ejecutar(ins, esc([otra, titulacion])), nucleo.ejecutar(ins, esc([otra]))
+    assert "titulacion_omitida" in con.avisos and "titulacion_omitida" not in sin.avisos
+    assert con.titulacion_medible is False and con.escenario.titulados is None and "titulados" not in con.acumulado
+    fuera = {"avisos"}
+    assert con.model_dump(exclude=fuera) == sin.model_dump(exclude=fuera)
+    assert [a for a in con.avisos if a != "titulacion_omitida"] == sin.avisos
+    assert [c.tipo for c in con.contribuciones] == ["retencion_primer_anio"]
+
+
+def test_titulacion_alone_in_a_view_without_measurable_titles_gives_the_base():
+    ins = replace(insumos(), paquete=hacer_paquete(prop_titulo=0.5))
+    r = nucleo.ejecutar(ins, esc([palanca_dict("titulacion", 5.0, "pp")]))
+    assert "titulacion_omitida" in r.avisos and r.escenario == r.base and r.contribuciones is None
+
+
+def test_titulacion_for_the_ucn_still_acts_where_titles_are_measurable():
+    """Only the view decides: the same scenario runs in a program without measurable titles (left out) and in the whole UCN (applied)."""
+    paquete = hacer_paquete()
+    prop = np.asarray(paquete.motor.prop_titulo, dtype=float).copy()
+    prop[0] = 0.3
+    ins = replace(insumos(), paquete=replace(paquete, motor=replace(paquete.motor, prop_titulo=prop)))
+    codigos = list(paquete.motor.programas)
+    lever = [palanca_dict("titulacion", 5.0, "pp")]
+    ver = lambda i: nucleo.ejecutar(ins, esc(lever, {"tipo": "carreras", "valores": [codigos[i]]}))
+    assert "titulacion_omitida" in ver(0).avisos
+    assert "titulacion_omitida" not in ver(1).avisos and ver(1).acumulado["titulados"] > 0
 
 
 def test_descriptor_of_the_new_lever_and_of_the_exit_share():

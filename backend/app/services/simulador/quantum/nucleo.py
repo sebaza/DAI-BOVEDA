@@ -382,14 +382,17 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
     motor = paquete.motor
     ajustes_base, _ = resolver(esc.model_copy(update={"palancas": []}), motor, dict(vacantes), paquete.ingresos_base, historia=paquete.historia)
     proy_b = _proyeccion(paquete, usada, ajustes_base, esc, cancelada)
+    idx = _indices(esc.alcance_vista, motor, "alcance_vista")
+    medible = _titulacion_medible(proy_b, motor, idx)
+    # Titles that cannot be measured in this view: the lever is left out here (with a notice) instead of rejecting the other levers with it
+    titulacion_omitida = not medible and any(p.tipo == "titulacion" for p in esc.palancas)
+    if titulacion_omitida:
+        esc = esc.model_copy(update={"palancas": [p for p in esc.palancas if p.tipo != "titulacion"]})
+        ajustes, avisos_palancas = resolver(esc, motor, dict(vacantes), paquete.ingresos_base, historia=paquete.historia)
     proy_e = _proyeccion(paquete, usada, ajustes, esc, cancelada) if esc.palancas else proy_b
 
-    idx = _indices(esc.alcance_vista, motor, "alcance_vista")
     agg_b, agg_e = agregar(proy_b, idx), agregar(proy_e, idx)
     medidas = _medidas(bt, esc.alcance_vista)
-    medible = _titulacion_medible(proy_b, motor, idx)
-    if not medible and any(p.tipo == "titulacion" for p in esc.palancas):
-        raise ErrorPalanca("palancas", MOTIVO_TITULACION)
     base, rangos_b = _serie(agg_b, medible, medidas)
     escenario, rangos_e = _serie(agg_e, medible, medidas)
     rangos = {n: "ensanchado_backtest" if "ensanchado_backtest" in (rangos_b[n], rangos_e[n]) else rangos_b[n] for n in SERIES}
@@ -406,6 +409,8 @@ def _calcular(esc: Escenario, usada: str, paquete: datos.Paquete, bt: Mapping[st
     avisos = ["matricula_no_oficial"]
     if not medible:
         avisos.append("titulacion_no_medible")
+    if titulacion_omitida:
+        avisos.append("titulacion_omitida")
     if rango == "ensanchado_backtest":
         avisos.append("ensanchado_backtest")
     if any(b.extrapolado for serie in (base, escenario) for n in SERIES for b in (getattr(serie, n) or [])):

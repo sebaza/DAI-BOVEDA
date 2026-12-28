@@ -73,7 +73,7 @@ export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal
   const afecta: AfectaA = conAfecta ? (e.afecta ?? "ambas") : "ambas";
   const unaSalida = afecta !== "ambas";
   const parteEliminacion = unaSalida ? parteEliminacionTexto(dv) : null;
-  // Titulación: sin titulados medibles en el alcance el servidor rechaza la variable; con un valor ya puesto, se puede dejar en 0.
+  // Titulación: sin titulados medibles en el alcance el servidor deja fuera la variable; con un valor ya puesto, se puede dejar en 0.
   const noMedible = tipo === "titulacion" && dv.medible === false;
   const limites = e.unidad === "absoluto" ? (dAlcance ? limitesValor(dAlcance, e.unidad) : null) : limitesValor(d, e.unidad);
   const alcance = dAlcance ? alcanceDeLaPalanca(dAlcance, grupal) : null;
