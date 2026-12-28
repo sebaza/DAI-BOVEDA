@@ -5,8 +5,9 @@
 import type { HistGeneracionFila } from "../lib/neural";
 import { UMBRAL_SIMILAR, geometriaFila, resumenGeneracion, textoAunNo, textoEsperado, textoHabitual, titularEnCurso, type DepartamentoTipo, type FilaPaso, type TipoRamo } from "../lib/neuralCohortes";
 import { PASO_ESPERA_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
-import { COLOR_ESPERADO, COLOR_HABITUAL, COLOR_PASO } from "../lib/neuralGraficosPasoEspera";
+import { COLOR_ESPERADO, COLOR_HABITUAL, colorPaso } from "../lib/neuralGraficosPasoEspera";
 import { PALETA } from "../lib/paleta";
+import { COLOR_REPROBACION, COLOR_TAREA } from "../lib/paletaHistorico";
 import { RellenoAnimado } from "./RellenoAnimado";
 import { LeyendaPocosCasos, MarcoGrafico, PocosCasos, entero, pct, type DatosGrafico } from "./NeuralUI";
 
@@ -53,7 +54,7 @@ function FilaPasoEspera({ f, pocos }: { f: FilaPaso; pocos: boolean }) {
         </span>
       </div>
       <div className="relative mt-2 h-3 rounded-sm bg-[var(--boveda-linea)]" aria-hidden>
-        {g.barra != null ? <RellenoAnimado ancho={g.barra} className="absolute left-0 top-0 block h-full rounded-sm" style={{ minWidth: 2, background: COLOR_PASO }} /> : null}
+        {g.barra != null ? <RellenoAnimado ancho={g.barra} className="absolute left-0 top-0 block h-full rounded-sm" style={{ minWidth: 2, background: colorPaso(f.id) }} /> : null}
         {g.rango ? (
           <RellenoAnimado izq={g.rango.desde} ancho={g.rango.ancho} className="absolute -top-[3px] block h-[18px] rounded-sm" style={{ minWidth: 3, background: COLOR_ESPERADO, opacity: 0.55, border: `1px solid ${COLOR_ESPERADO}` }} />
         ) : null}
@@ -95,7 +96,7 @@ export function PasoSeEspera({ fila, filas, motivoSinProyeccion }: { fila: HistG
             {filas.map((f) => <FilaPasoEspera key={f.id} f={f} pocos={fila.pocos_casos} />)}
           </ul>
           <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-5 text-[var(--portal-muted)]">
-            <span className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-2.5 w-4 rounded-sm" style={{ background: COLOR_PASO }} />{TX.leyenda.paso}</span>
+            <span className="inline-flex items-center gap-1.5"><span aria-hidden className="inline-block h-2.5 w-4 rounded-sm" style={{ background: `linear-gradient(90deg, ${Object.values(COLOR_TAREA).slice(0, 5).join(", ")})` }} />{TX.leyenda.paso} (color según el resultado)</span>
             <span className="inline-flex items-center gap-1.5">
               <span aria-hidden className="inline-block h-2.5 w-4 rounded-sm" style={{ background: COLOR_ESPERADO, opacity: 0.55, border: `1px solid ${COLOR_ESPERADO}` }} />{TX.leyenda.espera}
             </span>
@@ -146,7 +147,7 @@ export function PanelTiposRamo({ tipos, departamentos, pocosCohorte, parcial }: 
               {t.pct != null ? (
                 <>
                   <div className="relative mt-1 h-3 rounded-sm bg-[var(--boveda-linea)]" title={`${t.nombre}: ${pct(t.pct, 1)}`}>
-                    <RellenoAnimado ancho={Math.max(0, Math.min(1, t.pct)) * 100} className="absolute left-0 top-0 block h-full rounded-sm" style={{ minWidth: 2, background: COLOR_PASO }} />
+                    <RellenoAnimado ancho={Math.max(0, Math.min(1, t.pct)) * 100} className="absolute left-0 top-0 block h-full rounded-sm" style={{ minWidth: 2, background: COLOR_REPROBACION }} />
                     {t.habitual != null ? <span aria-hidden className="absolute -top-1 block h-5 w-[3px] rounded-sm" style={{ left: `calc(${Math.max(0, Math.min(1, t.habitual)) * 100}% - 1px)`, background: COLOR_HABITUAL }} /> : null}
                   </div>
                   <p className="mt-1 text-xs text-[var(--portal-muted)]">
@@ -171,7 +172,7 @@ export function PanelTiposRamo({ tipos, departamentos, pocosCohorte, parcial }: 
             </div>
           ))}
           <p className="text-xs leading-5 text-[var(--portal-subtle)]">
-            <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: COLOR_PASO }} /> {TX.basicasLeyenda.generacion}
+            <span aria-hidden className="mr-1 inline-block h-2.5 w-2.5 rounded-sm align-middle" style={{ background: COLOR_REPROBACION }} /> {TX.basicasLeyenda.generacion}
             <span aria-hidden className="mx-1 ml-3 inline-block h-3 w-[3px] align-middle" style={{ background: COLOR_HABITUAL }} /> {TX.basicasLeyenda.habitual}
           </p>
         </div>

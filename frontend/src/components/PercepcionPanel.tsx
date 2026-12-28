@@ -8,7 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSolicitudVigente } from "../lib/solicitud";
 import { PALETA } from "@/lib/paleta";
 
-import { EChartsChart, type EChartsInstance } from "./EChartsChart";
+import { EChartsChart, HayTablaContext, type EChartsInstance } from "./EChartsChart";
+import { conclusionConversacion } from "../lib/percepcionConclusiones";
+import { depurarFiltro, escribirEnlace, leerEnlace, rangoAEnlace, subValida, vistaPermitida } from "../lib/percepcionEnlace";
+import { num, pct } from "../lib/percepcionFormato";
 import { PercepcionAlertas } from "./PercepcionAlertas";
 import { PercepcionCalendarioDatos } from "./PercepcionCalendarioDatos";
 import { PercepcionDominantes } from "./PercepcionDominantes";
@@ -29,12 +32,12 @@ import {
   COLOR_NEG,
   COLOR_NEU,
   COLOR_POS,
+  Conclusion,
   Esqueleto,
   RotuloMetodo,
   SELECT,
   SubPestanas,
-  colorIndice,
-  fmt,
+  fechaCorta,
   labelEmocion,
   nro,
 } from "./PercepcionUI";
@@ -62,7 +65,10 @@ import {
 // que verse igual en las cuatro pestañas o el lector cree que son métricas
 // distintas.
 
-const DEFAULT_DIAS = 36500;
+/** Default range: the last 3 months. "Todo" stays selectable. */
+const DEFAULT_DIAS = 90;
+/** More days than any history: the backend and the select read it as "Todo". */
+const DIAS_TODO = 36500;
 // "Último mes" quick button: same 30-day step as the range select.
 const DIAS_ULTIMO_MES = 30;
 
@@ -477,7 +483,8 @@ function lineOption(
   const markLineData: Record<string, unknown>[] = [
     {
       yAxis: 50,
-      label: { show: true, formatter: "Neutralidad 50", color: PALETA.muted, position: "insideEndTop" },
+      // No text on the line: the legend above the chart explains it.
+      label: { show: false },
       lineStyle: { color: PALETA.lineaFuerte, width: 1, type: "dashed" },
     },
   ];
@@ -531,11 +538,11 @@ function lineOption(
     animationDurationUpdate: 120,
     animationEasing: "linear",
     animationEasingUpdate: "linear",
-    tooltip: { trigger: "axis" },
+    tooltip: { trigger: "axis", valueFormatter: (v: number | null) => num(v) },
     axisPointer: { snap: true, lineStyle: { color: COLOR_COPPER, width: 1, type: "dashed" } },
     // `top` bajó de 34 a 18: los pines de 32 px se salían por arriba y obligaban a
     // reservar ese aire. Con círculos ya no hace falta y la curva gana altura.
-    grid: { left: 40, right: 24, top: 18, bottom: 26 },
+    grid: { left: 40, right: 24, top: 32, bottom: 26 },
     // EJE TEMPORAL, no categórico. Es la diferencia entre una línea de tiempo y una
     // secuencia de puntos.
     //
@@ -566,7 +573,12 @@ function lineOption(
     // 0-100 FIJO a propósito. Un eje automático haría que ±3 puntos de ruido de
     // muestreo llenaran la pantalla y parecieran un derrumbe; además dejaría la línea
     // de neutralidad fuera de cuadro. La escala comparable vale más que el detalle.
-    yAxis: { type: "value", min: 0, max: 100, splitNumber: 4 },
+    yAxis: {
+      type: "value", min: 0, max: 100, splitNumber: 4,
+      // Name above the axis, so `grid.left` (shared with the calendar strip) does not change.
+      name: "Índice 0-100",
+      nameTextStyle: { align: "left", padding: [0, 0, 0, -34], fontSize: 13, color: PALETA.muted },
+    },
     series: [
       {
         // `smooth` bajo (0.15) y no 0.36: ahora cada punto es un promedio real de
@@ -607,7 +619,7 @@ function lineOption(
             const d = p.data ?? {};
             const [fecha, idx] = d.value ?? ["", 0];
             const motivos = (d.motivos ?? []).join(", ");
-            return `<b>${fmtDiaCorto(String(fecha))}</b> · índice ${idx}<br/>`
+            return `<b>${fmtDiaCorto(String(fecha))}</b> · índice ${num(Number(idx))}<br/>`
               + `${d.n ?? 0} comentarios`
               + (motivos ? `<br/><span style="opacity:.75">cambio inusual: ${motivos}</span>` : "");
           },
@@ -747,6 +759,34 @@ interface PercepcionPanelProps {
   onIrAFormulario?: () => void;
 }
 
+/**
+ * Tabs this person may see. Internal ones are visibility only (the real gate is in the
+ * backend) and are not even defined in the Pages build (the bundler folds the ternary).
+ */
+function pestanasVisibles(equipoDai: boolean, administrador: boolean) {
+  const internas: readonly {
+    id: "curacion" | "simulacion"; label: string; hint: string; interna: true; soloAdmin: boolean;
+  }[] = MODO_PAGES
+    ? []
+    : [
+        { id: "curacion", label: "Curación", hint: "¿Le puedo creer al modelo?", interna: true, soloAdmin: true },
+        { id: "simulacion", label: "Simulación", hint: "¿Qué pasaría si…? (en construcción)", interna: true, soloAdmin: false },
+      ];
+  return ([
+    { id: "resumen", label: "Resumen", hint: "¿Cómo estamos?", interna: false, soloAdmin: false },
+    // Only tab that looks forward; the hint says "antes" on purpose.
+    { id: "alertas", label: "Alertas", hint: "¿Qué se viene?", interna: false, soloAdmin: false },
+    { id: "comparar", label: "Comparar", hint: "¿Dónde está el problema?", interna: false, soloAdmin: false },
+    { id: "conversacion", label: "Conversación", hint: "¿Qué se está diciendo?", interna: false, soloAdmin: false },
+    ...internas,
+  ] as const).filter((v) => !(MODO_PAGES && v.interna) && (!v.interna || equipoDai) && (!v.soloAdmin || administrador));
+}
+
+/** Sub-tabs of each public tab; the first one is the default. */
+const SUBS_RESUMEN = ["estado", "cambio"] as const;
+const SUBS_ALERTAS = ["dicho", "periodos"] as const;
+const SUBS_COMPARAR = ["estado", "temas", "movimiento"] as const;
+
 export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) {
   // Un solo literal para los DOS estados de filtro (el vivo y el estabilizado):
   // si arrancaran con objetos distintos, el primer render dispararía una carga de
@@ -805,10 +845,8 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
   // en `false` además es el lado correcto si algo falla: esconde de más.
   const [equipoDai, setEquipoDai] = useState(false);
   const [administrador, setAdministrador] = useState(false);
-  useEffect(() => {
-    setEquipoDai(esEquipoDai());
-    setAdministrador(esAdmin());
-  }, []);
+  // The address is read once on mount; nothing is loaded or written before that.
+  const [enlaceLeido, setEnlaceLeido] = useState(false);
   // Guía de lectura: siempre CERRADA al entrar, se abre a pedido.
   //
   // Llegó a abrirse sola la primera vez, con la apertura recordada en
@@ -822,6 +860,8 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
   // desde el Resumen tiene que poder abrir la sub-pestaña correcta: llevar a
   // "Comparar" sin decir a cuál de sus tres vistas deja al director buscando.
   const [subComp, setSubComp] = useState<SubComparar>("estado");
+  const [subRes, setSubRes] = useState<(typeof SUBS_RESUMEN)[number]>("estado");
+  const [subAle, setSubAle] = useState<(typeof SUBS_ALERTAS)[number]>("dicho");
   // Agregación de la línea de tiempo. 0 = automática según el rango.
   //
   // El default es SEMANA y no el automático: es la unidad en la que se lee la vida
@@ -970,7 +1010,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
   };
 
   const abrirEdicion = (c: ComentarioReciente) => {
-    if (MODO_PAGES) return; // read-only: no sentiment/emotion correction in Pages
+    if (MODO_PAGES || !administrador) return; // only administrators correct; never in Pages
     setEditMsg(null);
     if (editId === c.id) { setEditId(null); return; }
     setEditId(c.id);
@@ -982,8 +1022,8 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
   const guardarCorreccion = async (c: ComentarioReciente) => {
     const cambioSent = editSent !== c.sentimiento;
     const cambioEmo = editEmo !== (c.emocion ?? "sin_emocion");
-    if (!cambioSent && !cambioEmo) { setEditMsg("No cambiaste nada."); return; }
-    if (!editJust.trim()) { setEditMsg("Escribe el porqué antes de guardar."); return; }
+    if (!cambioSent && !cambioEmo) { setEditMsg("No cambió nada."); return; }
+    if (!editJust.trim()) { setEditMsg("Escriba el porqué antes de guardar."); return; }
     try {
       if (cambioSent) await percepcionApi.corregirSentimiento(c.id, editSent, editJust.trim());
       if (cambioEmo) await percepcionApi.corregirEmocion(c.id, editEmo, editJust.trim());
@@ -1032,7 +1072,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
       }
     } catch (err) {
       if (esCancelacion(err)) return;
-      setError(err instanceof Error ? err.message : "Error al cargar percepcion");
+      setError(err instanceof Error ? err.message : "Error al cargar la percepción");
     } finally {
       if (!ctrl.signal.aborted) setLoading(false);
     }
@@ -1054,9 +1094,9 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
   // Explorar NO se recarga mientras se mira otra pestaña: son ~7 endpoints que
   // nadie está viendo y que igual gastan el rate-limit compartido.
   useEffect(() => {
-    if (vista !== "conversacion") return;
+    if (!enlaceLeido || vista !== "conversacion") return;
     void cargar(filtroEstable);
-  }, [cargar, filtroEstable, vista]);
+  }, [cargar, filtroEstable, vista, enlaceLeido]);
 
   useEffect(() => {
     setVisitadas((prev) => (prev.has(vista) ? prev : new Set(prev).add(vista)));
@@ -1066,9 +1106,71 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
     setFiltrosVistos((prev) => (prev[vista] === filtroEstable ? prev : { ...prev, [vista]: filtroEstable }));
   }, [vista, filtroEstable]);
 
+  // Declared after the two effects above so its state wins on mount.
+  useEffect(() => {
+    const equipo = esEquipoDai();
+    const admin = esAdmin();
+    setEquipoDai(equipo);
+    setAdministrador(admin);
+    const e = leerEnlace(window.location.search);
+    const v = vistaPermitida(e.vista, pestanasVisibles(equipo, admin).map((p) => p.id));
+    setVista(v);
+    setVisitadas(new Set<VistaPercepcion>([v]));
+    if (v === e.vista) {
+      if (v === "resumen") setSubRes(subValida(e.sub, SUBS_RESUMEN));
+      if (v === "alertas") setSubAle(subValida(e.sub, SUBS_ALERTAS));
+      if (v === "comparar") setSubComp(subValida(e.sub, SUBS_COMPARAR));
+      if (v === "conversacion") setSubConv(subValida(e.sub, SUB_CONVERSACION.map((o) => o.id)));
+      if (!MODO_PAGES && v !== "resumen") setSubCur(subValida(e.sub, SUB_CURACION.map((o) => o.id)));
+    }
+    const inicial: Filtro = {
+      ...FILTRO_INICIAL,
+      dias: e.rango === "todo" ? DIAS_TODO : e.rango ?? DEFAULT_DIAS,
+      sede: e.sede ?? undefined,
+      facultad: e.facultad ?? undefined,
+      departamento: e.departamento ?? undefined,
+      tema: e.tema ?? undefined,
+      fechaDesde: e.desde ?? undefined,
+      fechaHasta: e.hasta ?? undefined,
+    };
+    setFiltro(inicial);
+    setFiltroEstable(inicial);
+    setEnlaceLeido(true);
+  }, []);
+
+  // Values that are not among the options are dropped once the options arrive.
+  useEffect(() => {
+    if (!enlaceLeido || !opciones) return;
+    setFiltro((f) => depurarFiltro(f, opciones));
+  }, [enlaceLeido, opciones]);
+
+  useEffect(() => {
+    if (!enlaceLeido) return;
+    const sub =
+      vista === "resumen" ? (subRes === SUBS_RESUMEN[0] ? null : subRes)
+      : vista === "alertas" ? (subAle === SUBS_ALERTAS[0] ? null : subAle)
+      : vista === "comparar" ? (subComp === SUBS_COMPARAR[0] ? null : subComp)
+      : vista === "conversacion" ? (subConv === SUB_CONVERSACION[0].id ? null : subConv)
+      : !MODO_PAGES && subCur !== SUB_CURACION[0].id && vista !== "simulacion" ? subCur
+      : null;
+    const consulta = escribirEnlace({
+      vista: vista === "resumen" ? null : vista,
+      sub,
+      rango: rangoAEnlace(filtro.dias, DEFAULT_DIAS, opciones?.dias_span ?? null),
+      sede: filtro.sede ?? null,
+      facultad: filtro.facultad ?? null,
+      departamento: filtro.departamento ?? null,
+      tema: filtro.tema ?? null,
+      desde: filtro.fechaDesde ?? null,
+      hasta: filtro.fechaHasta ?? null,
+    });
+    window.history.replaceState(window.history.state, "", window.location.pathname + consulta + window.location.hash);
+  }, [enlaceLeido, vista, subRes, subAle, subComp, subConv, subCur, filtro, opciones?.dias_span]);
+
   // Comentarios recientes: filtro LOCAL (sentimiento/emoción) que recarga SOLO la
   // lista, sin re-pegarle a los gráficos. También reacciona al filtro global.
   useEffect(() => {
+    if (!enlaceLeido) return;
     const ctrl = new AbortController();
     const t = setTimeout(() => {
       // Al leer un día/rango concreto queremos TODO lo que se dijo (incl. neutrales),
@@ -1080,7 +1182,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
         .catch((e) => { if (!esCancelacion(e)) setComentarios([]); });
     }, 650);
     return () => { clearTimeout(t); ctrl.abort(); };
-  }, [filtro, comFiltro]);
+  }, [filtro, comFiltro, enlaceLeido]);
 
   const up = (patch: Partial<Filtro>) => setFiltro((prev) => ({ ...prev, ...patch }));
 
@@ -1236,6 +1338,19 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
     [serie, pasoSerie.dias],
   );
 
+  /** Calendar categories with at least one mark on the chart. */
+  const marcasDibujadas = useMemo(() => {
+    if (!serie || !serieDibujada.length) return [];
+    const vistas = new Map<string, { clave: string; etiqueta: string; color: string }>();
+    const encendidos = eventos.filter((e) => !tiposOcultos.has(e.tipo));
+    for (const e of eventosVisiblesEnSerie({ ...serie, puntos: serieDibujada }, encendidos)) {
+      const cat = categoriaDeTipo(e.tipo);
+      const color = COLOR_EVENTO_LINEA[e.tipo] ?? PALETA.muted;
+      vistas.set(`${cat.clave}-${color}`, { clave: `${cat.clave}-${color}`, etiqueta: cat.etiqueta, color });
+    }
+    return [...vistas.values()];
+  }, [serie, serieDibujada, eventos, tiposOcultos]);
+
   const rangoActivo = useMemo(
     () => marcasRango.find((m) => m.dias === diasEfectivo),
     [marcasRango, diasEfectivo],
@@ -1304,24 +1419,8 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
   const pestanasRef = useRef<HTMLDivElement | null>(null);
   const [fadeIzq, setFadeIzq] = useState(false);
   const [fadeDer, setFadeDer] = useState(false);
-  // Internal tabs: visibility only, the real gate lives in the backend. In the Pages build
-  // they are not even defined (the bundler folds the ternary).
-  const pestanasInternas: readonly {
-    id: "curacion" | "simulacion"; label: string; hint: string; interna: true; soloAdmin: boolean;
-  }[] = MODO_PAGES
-    ? []
-    : [
-        { id: "curacion", label: "Curación", hint: "¿Le puedo creer al modelo?", interna: true, soloAdmin: true },
-        { id: "simulacion", label: "Simulación", hint: "¿Qué pasaría si…? (en construcción)", interna: true, soloAdmin: false },
-      ];
-  const pestanas = ([
-    { id: "resumen", label: "Resumen", hint: "¿Cómo estamos?", interna: false, soloAdmin: false },
-    // Only tab that looks forward; the hint says "antes" on purpose.
-    { id: "alertas", label: "Alertas", hint: "¿Qué se viene?", interna: false, soloAdmin: false },
-    { id: "comparar", label: "Comparar", hint: "¿Dónde está el problema?", interna: false, soloAdmin: false },
-    { id: "conversacion", label: "Conversación", hint: "¿Qué se está diciendo?", interna: false, soloAdmin: false },
-    ...pestanasInternas,
-  ] as const).filter((v) => !(MODO_PAGES && v.interna) && (!v.interna || equipoDai) && (!v.soloAdmin || administrador));
+  const pestanas = pestanasVisibles(equipoDai, administrador);
+  const puedeCorregir = !MODO_PAGES && administrador;
   const ajustesCambiados = filtro.pesoLikes !== 1 || filtro.vidaMedia !== 30;
   const filtrosActivos =
     [filtro.sede, filtro.facultad, filtro.departamento, filtro.tema].filter(Boolean).length +
@@ -1370,10 +1469,10 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
     : rangoCorto;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-3 sm:space-y-6">
       <header className="space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <h2 className="portal-title text-2xl font-bold text-slate-100">Percepción de la comunidad</h2>
+          <h1 className="portal-title text-xl font-bold text-slate-100 sm:text-2xl">Percepción de la comunidad</h1>
           <div className="flex items-center gap-4">
             {/* Feedback destination resolves from most to least specific; no destination, no button. */}
             {URL_RETROALIMENTACION ? (
@@ -1404,7 +1503,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
             </button>
           </div>
         </div>
-        <p className="text-sm text-slate-400">
+        <p className="hidden text-sm text-slate-400 sm:block">
           Sentimiento de publicaciones y comentarios de cuentas públicas UCN autorizadas.
         </p>
         <p className="text-xs text-slate-500">Indicador de redes sociales: no representa a toda la comunidad.</p>
@@ -1500,8 +1599,8 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
                 <li><strong className="text-slate-100">Conversación</strong> — los comentarios reales que hay detrás.</li>
               </ul>
               <p className="mt-2 text-slate-400">
-                Los filtros y los controles de abajo se aplican a las cuatro pestañas a la vez, así
-                que siempre están hablando del mismo recorte.
+                Los filtros se aplican a las cuatro pestañas a la vez. El control de recencia (en
+                «Ajustes») solo cambia la línea de tiempo de Conversación.
               </p>
             </div>
 
@@ -1526,7 +1625,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
           Capped to the viewport so an open "Ajustes" panel scrolls inside instead of hiding the page. */}
       {/* Centinela de altura cero ANTES de la barra: si estuviera dentro, achicarla
           realimentaría al observador. Ocupa el lugar donde la barra queda pegada. */}
-      <div ref={centinelaRef} aria-hidden className="!mt-6 h-0" />
+      <div ref={centinelaRef} aria-hidden className="!mt-3 h-0 sm:!mt-6" />
       <div className="sticky top-16 z-20 -mx-4 !mt-0 max-h-[calc(100vh-4rem)] overflow-y-auto bg-[var(--boveda-fondo)] px-4 pt-3 shadow-[0_8px_16px_-12px_rgba(0,0,0,0.8)] md:-mx-6 md:px-6">
         {/* Selectores, ajustes y rango se pliegan al hacer scroll (grid 1fr -> 0fr). */}
         <div
@@ -1564,7 +1663,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
               aria-expanded={filtrosAbiertos}
               className="whitespace-nowrap rounded-lg border border-[var(--boveda-linea-fuerte)] px-3 py-1.5 text-sm font-semibold text-slate-400 transition hover:text-slate-100 md:hidden"
             >
-              Filtros {filtrosAbiertos ? "▴" : "▾"}
+              Filtros · {rangoCorto} {filtrosAbiertos ? "▴" : "▾"}
             </button>
             {/* Quick jump to the most recent month; pressed again goes back to the default range. */}
             {spanMax > DIAS_ULTIMO_MES ? (
@@ -1572,7 +1671,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
                 type="button"
                 onClick={() => up({ dias: diasEfectivo === DIAS_ULTIMO_MES ? DEFAULT_DIAS : DIAS_ULTIMO_MES })}
                 aria-pressed={diasEfectivo === DIAS_ULTIMO_MES}
-                className={`whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
+                className={`${filtrosAbiertos ? "" : "hidden md:block"} whitespace-nowrap rounded-lg border px-3 py-1.5 text-sm font-semibold transition ${
                   diasEfectivo === DIAS_ULTIMO_MES
                     ? "border-[var(--ucn-azul)] bg-[var(--ucn-azul-suave)] text-ucn-azul-claro"
                     : "border-[var(--boveda-linea-fuerte)] text-slate-400 hover:text-slate-100"
@@ -1585,18 +1684,18 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
               type="button"
               onClick={() => setAjustesAbiertos((v) => !v)}
               aria-expanded={ajustesAbiertos}
-              className="whitespace-nowrap rounded-lg border border-[var(--boveda-linea-fuerte)] px-3 py-1.5 text-sm font-semibold text-slate-400 transition hover:text-slate-100"
+              className={`${filtrosAbiertos || ajustesAbiertos ? "" : "hidden md:block"} whitespace-nowrap rounded-lg border border-[var(--boveda-linea-fuerte)] px-3 py-1.5 text-sm font-semibold text-slate-400 transition hover:text-slate-100`}
             >
               Ajustes {ajustesAbiertos ? "▴" : "▾"}
             </button>
             {filtrosActivos > 0 ? (
               <>
-                <span className="whitespace-nowrap text-sm text-slate-500">
+                <span className="hidden whitespace-nowrap text-sm text-slate-500 sm:inline">
                   {filtrosActivos} {filtrosActivos === 1 ? "filtro activo" : "filtros activos"}
                 </span>
                 <button
                   type="button"
-                  onClick={() => setFiltro({ dias: DEFAULT_DIAS, pesoLikes: 1, vidaMedia: 30 })}
+                  onClick={() => setFiltro(FILTRO_INICIAL)}
                   className="toque whitespace-nowrap rounded text-sm font-semibold text-ucn-azul-claro hover:underline"
                 >
                   Restablecer
@@ -1608,11 +1707,11 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
 
         {ajustesAbiertos ? (
           <div className="grid gap-5 boveda-placa-card p-4 sm:grid-cols-2 sm:p-5">
-            {/* Both sliders affect every tab; Alertas ignores recency on purpose and says so. */}
+            {/* Likes weighting affects the indexes of every tab; recency only the Conversación timeline. */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-slate-500">Peso por likes</span>
-                <span className="text-sm font-semibold tabular-nums text-slate-100">{Math.round(filtro.pesoLikes * 100)}%</span>
+                <span className="text-sm font-semibold tabular-nums text-slate-100">{pct(Math.round(filtro.pesoLikes * 100))}</span>
               </div>
               <input
                 type="range" min={0} max={100} step={5}
@@ -1647,6 +1746,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
                 {filtro.vidaMedia === 0
                   ? "sin decaimiento: todos los días pesan igual"
                   : `baja parejo día a día; a los ${filtro.vidaMedia} días un comentario deja de contar`}
+                . Solo cambia la línea de tiempo de Conversación.
               </span>
             </div>
           </div>
@@ -1677,6 +1777,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
                 type="button"
                 role="tab"
                 aria-selected={activa}
+                aria-controls="percepcion-panel"
                 tabIndex={activa ? 0 : -1}
                 onClick={() => setVista(v.id)}
                 onKeyDown={(e) => moverPestana(e, i)}
@@ -1721,11 +1822,15 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
         <RastroNavegacion rastro={rastro} onVolver={volverDelRastro} />
       ) : null}
 
+      {!enlaceLeido ? <Esqueleto etiqueta="Cargando percepción…" bloques={[120, 320]} /> : (
+      <div id="percepcion-panel" role="tabpanel" aria-labelledby={`percepcion-tab-${vista}`} className="space-y-3 sm:space-y-6">
       {/* Vistas que se conservan montadas una vez visitadas (ver `visitadas`). */}
       {visitadas.has("resumen") || vista === "resumen" ? (
         <div hidden={vista !== "resumen"} className="vista-entrar">
           <PercepcionResumen
             filtro={vista === "resumen" ? filtroEstable : filtrosVistos.resumen ?? filtroEstable}
+            sub={subRes}
+            onSub={setSubRes}
             onVerAlertas={() => setVista("alertas")}
             onVerComparar={() => setVista("comparar")}
             onIrA={irA}
@@ -1734,7 +1839,11 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
       ) : null}
       {visitadas.has("alertas") || vista === "alertas" ? (
         <div hidden={vista !== "alertas"} className="vista-entrar">
-          <PercepcionAlertas filtro={vista === "alertas" ? filtroEstable : filtrosVistos.alertas ?? filtroEstable} />
+          <PercepcionAlertas
+            filtro={vista === "alertas" ? filtroEstable : filtrosVistos.alertas ?? filtroEstable}
+            sub={subAle}
+            onSub={setSubAle}
+          />
         </div>
       ) : null}
       {visitadas.has("comparar") || vista === "comparar" ? (
@@ -1765,7 +1874,7 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
               anota para poder medirlo, y al final se curan los temas. Al revés se
               corrige a ciegas, sin saber si el esfuerzo rinde ni en qué dirección.
               Por eso "¿Cuánto le erra?" es la que abre. */}
-          <SubPestanas opciones={SUB_CURACION} activa={subCur} onCambio={setSubCur} />
+          <SubPestanas opciones={SUB_CURACION} activa={subCur} onCambio={setSubCur}>
           {subCur === "calidad" ? <PercepcionCalidad /> : null}
           {subCur === "revisar" ? (
             <PercepcionRevision onCambio={() => void cargar(filtro)} />
@@ -1774,37 +1883,20 @@ export function PercepcionPanel({ onIrAFormulario }: PercepcionPanelProps = {}) 
             <PercepcionCuracion onCambio={() => void cargar(filtro)} />
           ) : null}
           {subCur === "subtemas" ? <PercepcionSubtemas /> : null}
+          </SubPestanas>
         </div>
       ) : loading && !resumen ? (
         <Esqueleto etiqueta="Cargando percepción…" bloques={[120, 320, 240]} />
       ) : !resumen?.hay_datos ? (
         <div className="rounded-md border border-white/10 bg-white/[0.03] p-6 text-sm text-slate-400">
           <p className="font-medium text-slate-100">No hay datos de percepción para este filtro.</p>
-          <p className="mt-1">Prueba ampliar el rango o limpiar los filtros. Si no hay datos aún, pobla con el worker:</p>
-          <pre className="mt-2 overflow-x-auto rounded-xl border border-white/10 bg-[var(--boveda-madera)] p-3 text-sm text-slate-100">
-{`python -m percepcion.cli simular --dias 90
-python -m percepcion.cli scorear --scorer rule
-python -m percepcion.cli temas
-python -m percepcion.cli agregar`}
-          </pre>
+          <p className="mt-1">Pruebe ampliar el rango o quitar filtros.</p>
         </div>
       ) : (
         <div className="vista-entrar space-y-6">
-          {/* AVISO DE MÉTODO. Es lo que resuelve el hallazgo de la auditoría: el
-              mismo tema daba 58.7 acá y 64.3 en el Resumen —y "Organización
-              estudiantil" cruzaba el neutro de una pestaña a otra— porque esta
-              vista pondera la recencia y aquella no. Las dos lecturas son
-              correctas; lo que faltaba era decirlo antes de que alguien compare
-              dos números que no son comparables. */}
-          <div className="flex flex-wrap items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-4 py-2 text-sm leading-5 text-slate-400">
-            <RotuloMetodo vidaMedia={filtro.vidaMedia} />
-            <span>
-              Esta pestaña pondera la <strong className="text-slate-400">recencia</strong> con los
-              controles de arriba, así que sus números pueden diferir de los del{" "}
-              <strong className="text-slate-400">Resumen</strong>, que promedia todo el período por
-              igual. Pon la recencia en <em>off</em> para que coincidan.
-            </span>
-          </div>
+          <Conclusion>
+            {conclusionConversacion({ nComentarios: resumen.n_comentarios, emociones })}
+          </Conclusion>
 
           {/* El GAUGE, los StatTiles y el donut de distribución se eliminaron: el
               Resumen ya da el índice con su lectura en palabras y la distribución
@@ -1822,24 +1914,26 @@ python -m percepcion.cli agregar`}
               tiempo porque el clic en un día del gráfico filtra esa lista, y las
               EMOCIONES van con la nube porque las dos describen el CONTENIDO de
               lo que se dijo, no su distribución temporal. */}
-          <SubPestanas opciones={SUB_CONVERSACION} activa={subConv} onCambio={setSubConv} />
+          <SubPestanas opciones={SUB_CONVERSACION} activa={subConv} onCambio={setSubConv} className="space-y-6">
 
           {subConv !== "tiempo" ? null : (
             <>
+          {/* Method notice: recency only moves this timeline. */}
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-4 py-2 text-sm leading-5 text-slate-400">
+            <RotuloMetodo vidaMedia={filtro.vidaMedia} />
+            <span>
+              La recencia solo cambia la línea de tiempo. Los comentarios, las palabras y las
+              emociones cuentan todo el período por igual.
+            </span>
+          </div>
+
           {/* Evolución: el corazón de esta pestaña. */}
           <div className="grid grid-cols-1 gap-4">
             <div className={`${CARD} lg:col-span-2`}>
               <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-medium text-slate-100">
-                  Evolución diaria{" "}
-                  {/* La leyenda va acá y no en un tooltip: los anillos se confundían
-                      con marcas de conflicto por estar en el mismo rojo, y nadie va a
-                      pasar el mouse por un punto para averiguar qué categoría es. */}
-                  <span className="text-sm font-normal text-slate-500">
-                    · bandas rojas = paros · <span className="text-slate-400">◦</span> anillos = cambios inusuales detectados
-                    · el calendario, abajo
-                  </span>
-                </span>
+                <h2 className="text-sm font-medium text-slate-100">
+                  Evolución del índice, {pasoSerie.etiqueta}
+                </h2>
                 <div className="flex flex-wrap items-center gap-2">
                   {/* La unidad se DECLARA Y SE ELIGE.
                       Declararla ya era necesario: sin esto el mismo gráfico muestra
@@ -1872,15 +1966,15 @@ python -m percepcion.cli agregar`}
                   {pasoManual > 0 && puntosSerie > PUNTOS_APRETADOS ? (
                     <span
                       className="rounded border border-[color-mix(in_srgb,var(--portal-copper)_40%,transparent)] bg-[color-mix(in_srgb,var(--portal-copper)_10%,transparent)] px-2 py-0.5 text-xs text-ucn-tierra-clara"
-                      title="Con esta cantidad los puntos se pisan entre sí y buena parte de lo que se ve es ruido de muestreo, no tendencia."
+                      title="Con tantos puntos, buena parte de lo que se ve es variación al azar y no una tendencia."
                     >
-                      {nro(puntosSerie)} puntos · se van a pisar
+                      Demasiados puntos para leer bien: agrupe por quincena o por mes
                     </span>
                   ) : null}
                   <span className="text-sm text-[color-mix(in_srgb,var(--portal-cyan)_80%,transparent)]">
                     {pasoSerie.dias > 1
-                      ? "Click en un punto para filtrar todo el tablero"
-                      : "Click en un dia para filtrar todo el tablero"}
+                      ? "Haga clic en un punto para filtrar toda la pantalla"
+                      : "Haga clic en un día para filtrar toda la pantalla"}
                   </span>
                   {hayFiltroFecha ? (
                     <button
@@ -1893,14 +1987,35 @@ python -m percepcion.cli agregar`}
                   ) : null}
                 </div>
               </div>
+              {/* Legend of the marks actually drawn with this range and these toggles. */}
+              <ul aria-label="Leyenda del gráfico" className="mb-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
+                <li className="flex items-center gap-1.5">
+                  <span aria-hidden className="h-0.5 w-4" style={{ background: COLOR_CYAN }} /> Índice
+                </li>
+                <li className="flex items-center gap-1.5">
+                  <span aria-hidden className="w-4 border-t border-dashed border-[var(--boveda-linea-fuerte)]" /> 50 = neutralidad
+                </li>
+                {marcasDibujadas.map((m) => (
+                  <li key={m.clave} className="flex items-center gap-1.5">
+                    <span aria-hidden className="h-2.5 w-2.5 rounded-sm" style={{ background: m.color }} /> {m.etiqueta}
+                  </li>
+                ))}
+                {serieDibujada.some((p) => p.es_anomalia && p.indice != null) ? (
+                  <li className="flex items-center gap-1.5">
+                    <span aria-hidden className="h-2.5 w-2.5 rounded-full border-2 border-[var(--portal-fg)]" /> Cambio inusual detectado
+                  </li>
+                ) : null}
+              </ul>
               {serie ? (
-                <EChartsChart
-                  option={lineOption(serie, eventosEncendidos,
-                    { desde: filtro.fechaDesde, hasta: filtro.fechaHasta }, pasoSerie.dias)}
-                  height={300}
-                  ariaLabel="Evolución del índice con eventos"
-                  onReady={onEvolucionReady}
-                />
+                <HayTablaContext.Provider value="Ver los datos">
+                  <EChartsChart
+                    option={lineOption(serie, eventosEncendidos,
+                      { desde: filtro.fechaDesde, hasta: filtro.fechaHasta }, pasoSerie.dias)}
+                    height={300}
+                    ariaLabel={`Evolución del índice, ${pasoSerie.etiqueta}`}
+                    onReady={onEvolucionReady}
+                  />
+                </HayTablaContext.Provider>
               ) : null}
               {/* El calendario completo, ABAJO y alineado al mismo eje. Encima de la
                   serie quedan solo los paros; todo lo demás se lee acá sin tapar nada. */}
@@ -1922,6 +2037,33 @@ python -m percepcion.cli agregar`}
                     setFiltro((p) => ({ ...p, fechaDesde: d, fechaHasta: h }))
                   }
                 />
+              ) : null}
+              {serieDibujada.length ? (
+                <details className="mt-2">
+                  <summary className="toque-alto cursor-pointer text-sm font-semibold text-ucn-azul-claro">Ver los datos</summary>
+                  <div className="mt-2 max-h-64 overflow-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-xs text-slate-500">
+                          <th scope="col" className="py-1 pr-4">{pasoSerie.dias > 1 ? "Período desde" : "Día"}</th>
+                          <th scope="col" className="py-1 pr-4">Índice 0-100</th>
+                          <th scope="col" className="py-1 pr-4">Comentarios</th>
+                          <th scope="col" className="py-1">Cambio inusual</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {serieDibujada.map((p) => (
+                          <tr key={p.fecha} className="border-t border-white/5 text-slate-400">
+                            <td className="py-1 pr-4 whitespace-nowrap">{fechaCorta(p.fecha)}</td>
+                            <td className="py-1 pr-4 tabular-nums">{num(p.indice)}</td>
+                            <td className="py-1 pr-4 tabular-nums">{nro(p.n_comentarios)}</td>
+                            <td className="py-1">{p.es_anomalia ? "Sí" : "No"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
               ) : null}
               {/* Marcas de contexto: toggles por TIPO + acceso al ABM. Apagar un tipo
                   saca sus bandas del gráfico (no borra nada de la base). */}
@@ -1952,9 +2094,9 @@ python -m percepcion.cli agregar`}
                     </button>
                   );
                 })}
-                {presetActivo === null ? (
-                  <span className="text-sm text-slate-500">· combinación propia</span>
-                ) : null}
+                <span className="text-sm text-slate-500">
+                  {PRESETS.find((p) => p.id === presetActivo)?.hint ?? "· combinación propia"}
+                </span>
               </div>
 
               <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -2134,8 +2276,8 @@ python -m percepcion.cli agregar`}
           {/* Comentarios recientes que están afectando la percepción */}
           <div className={CARD}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-sm font-medium text-slate-100">Comentarios recientes</div>
-              <span className="text-sm text-slate-500">clic en un comentario para corregir · autor anónimo</span>
+              <h2 className="text-sm font-medium text-slate-100">Comentarios recientes</h2>
+              <span className="text-sm text-slate-500">{puedeCorregir ? "clic en un comentario para corregir · " : ""}autor anónimo</span>
             </div>
 
             {/* Filtros LOCALES: sentimiento (chips) + emoción (selector) */}
@@ -2162,13 +2304,14 @@ python -m percepcion.cli agregar`}
                 );
               })}
               <select
+                aria-label="Filtrar comentarios por emoción"
                 value={comFiltro.emocion ?? ""}
                 onChange={(e) => setComFiltro((p) => ({ ...p, emocion: e.target.value || undefined }))}
                 className={`${SELECT} ml-auto`}
               >
                 <option value="">Todas las emociones</option>
                 {emociones.map((e) => (
-                  <option key={e.emocion} value={e.emocion}>{labelEmocion(e.emocion, e.etiqueta)} ({e.n})</option>
+                  <option key={e.emocion} value={e.emocion}>{labelEmocion(e.emocion, e.etiqueta)} ({nro(e.n)})</option>
                 ))}
               </select>
             </div>
@@ -2207,7 +2350,7 @@ python -m percepcion.cli agregar`}
                   <button onClick={limpiarFecha} className="text-slate-400 transition hover:text-slate-100" aria-label="Limpiar filtro de fecha" type="button">✕</button>
                 </span>
               ) : (
-                <span className="text-sm text-slate-500">o hace clic en un dia del grafico para filtrar todo el tablero</span>
+                <span className="text-sm text-slate-500">o haga clic en un día del gráfico para filtrar toda la pantalla</span>
               )}
             </div>
 
@@ -2218,13 +2361,13 @@ python -m percepcion.cli agregar`}
               <ul className="mt-2 space-y-2">
                 {comentarios.map((c) => {
                   const color = c.sentimiento === "POS" ? COLOR_POS : c.sentimiento === "NEG" ? COLOR_NEG : COLOR_NEU;
-                  const editando = !MODO_PAGES && editId === c.id;
+                  const editando = puedeCorregir && editId === c.id;
                   return (
                     <li
                       key={c.id}
                       className={`rounded-md border bg-white/[0.02] p-3 transition ${editando ? "border-[color-mix(in_srgb,var(--portal-cyan)_40%,transparent)]" : "border-white/5 hover:border-white/15"}`}
                     >
-                      <div className={`flex items-start gap-3 ${MODO_PAGES ? "" : "cursor-pointer"}`} onClick={() => abrirEdicion(c)} title={MODO_PAGES ? undefined : "Clic para corregir sentimiento/emoción"}>
+                      <div className={`flex items-start gap-3 ${puedeCorregir ? "cursor-pointer" : ""}`} onClick={() => abrirEdicion(c)} title={puedeCorregir ? "Clic para corregir sentimiento/emoción" : undefined}>
                         <span
                           className="mt-0.5 shrink-0 rounded px-2 py-0.5 text-xs font-semibold"
                           style={{ background: color + "1f", color, border: `1px solid ${color}33` }}
@@ -2235,9 +2378,9 @@ python -m percepcion.cli agregar`}
                           {c.tema_label ? <span className="rounded bg-white/[0.06] px-2 py-0.5">{c.tema_label}</span> : <span className="text-slate-500">(sin tema)</span>}
                           {c.subtema_label ? <span title="Subtema agrupado por un modelo local" className="rounded border border-white/[0.14] px-2 py-0.5 text-slate-300">{c.subtema_label}</span> : null}
                           {c.emocion_label ? <span className="rounded bg-white/[0.06] px-2 py-0.5">{labelEmocion(c.emocion, c.emocion_label)}</span> : null}
-                          <span className="text-sm text-slate-500">neto {c.neto.toFixed(2)}</span>
+                          <span className="text-sm text-slate-500">neto {num(c.neto, 2)}</span>
                         </div>
-                        {MODO_PAGES ? null : <span className="mt-0.5 shrink-0 text-sm text-slate-500">{editando ? "▲" : "✎"}</span>}
+                        {puedeCorregir ? <span className="mt-0.5 shrink-0 text-sm text-slate-500">{editando ? "▲" : "✎"}</span> : null}
                       </div>
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
                         <span>{c.fecha}</span>
@@ -2245,7 +2388,7 @@ python -m percepcion.cli agregar`}
                         {c.unidad ? <span>· {c.unidad}</span> : null}
                         {c.cuenta_tipo ? <span className="rounded bg-white/[0.04] px-2 py-0.5 text-slate-400">{c.cuenta_tipo}</span> : null}
                         {c.n_likes > 0 ? <span>· ♥ {c.n_likes.toLocaleString("es-CL")}</span> : null}
-                        <span className="ml-auto text-slate-500">impacto {c.impacto.toFixed(2)}</span>
+                        <span className="ml-auto text-slate-500">impacto {num(c.impacto, 2)}</span>
                       </div>
 
                       {editando ? (
@@ -2321,7 +2464,7 @@ python -m percepcion.cli agregar`}
           {/* Emociones */}
           {emociones.length > 0 ? (
             <div className={CARD}>
-              <div className="mb-2 text-sm font-medium text-slate-100">Emociones predominantes</div>
+              <h2 className="mb-2 text-sm font-medium text-slate-100">Emociones predominantes</h2>
               <div className="flex flex-wrap gap-2">
                 {(() => {
                   const total = emociones.reduce((s, e) => s + e.n, 0) || 1;
@@ -2336,7 +2479,7 @@ python -m percepcion.cli agregar`}
                     return (
                       <span key={e.emocion} className="flex items-center gap-1.5 rounded border px-3 py-1 text-sm" style={{ background: c + "1f", color: c, borderColor: c + "33" }}>
                         <span className="h-2 w-2 rounded-full" style={{ background: c }} />
-                        {labelEmocion(e.emocion, e.etiqueta)} · {Math.round((e.n / total) * 100)}%
+                        {labelEmocion(e.emocion, e.etiqueta)} · {pct(Math.round((e.n / total) * 100))}
                       </span>
                     );
                   });
@@ -2359,7 +2502,10 @@ python -m percepcion.cli agregar`}
 
             </>
           )}
+          </SubPestanas>
         </div>
+      )}
+      </div>
       )}
     </div>
   );

@@ -129,7 +129,7 @@ export function lineaResumen(p: ParamsLinea): { texto: string; detalle: string }
     ? (p.unidad === "absoluto" ? TXP.rangoPorCarrera : TXP.rango).replace("{min}", formatoCifra(p.limites.min)).replace("{max}", formatoCifra(p.limites.max)).replace("{unidad}", unidad)
     : null;
   if (p.d.tipo === "titulacion") return lineaTitulacion(p, rango, rangoLargo);
-  const detalle = [tasaCompleta, h ? `${textoBandaObservada(h, p.unidad)}. ${TXP.banda.pandemia}` : null, rangoLargo].filter(Boolean).join(". ");
+  const detalle = [tasaCompleta, h ? `${textoBandaObservada(h, p.unidad)}. ${TXP.banda.pandemia}` : null, rangoLargo].filter((x): x is string => !!x).map((x) => x.replace(/\.$/, "")).join(". ");
   return { texto: [tasa, banda, rango].filter(Boolean).join(L.separador), detalle };
 }
 

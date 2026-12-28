@@ -36,7 +36,7 @@ export function QuantumMatricula({ base, r, cargando, alcance }: { base: BaseQua
     <section className={`${CARD} flex h-full min-w-0 flex-col ${opacidadCarga(cargando)}`} aria-label={TX.graficoTitulo} aria-busy={cargando}>
       <div className="space-y-3">
         {/* The chart legend already draws each line type; only the official figure needs a word. */}
-        <Titulo sub={base.oficial.length > 0 ? <QuantumNotaCorta texto={parcial ? TX.oficialParcialCorta : TX.oficialCorta} detalle={parcial ? TX.oficialParcialNota : TX.oficialNota} /> : undefined}>{TX.graficoTitulo}</Titulo>
+        <Titulo sub={base.oficial.length > 0 ? <QuantumNotaCorta texto={parcial ? TX.oficialParcialCorta : TX.oficialCorta} detalle={parcial ? TX.oficialParcialNota : TX.oficialNota} nombre={TX.oficialNombre} /> : undefined}>{TX.graficoTitulo}</Titulo>
         <div className="space-y-1">
           <p className="text-sm leading-6 text-[var(--portal-fg)]">{lectura.principal}</p>
           {lectura.rango ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{lectura.rango}</p> : null}

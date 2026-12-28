@@ -10,6 +10,7 @@ import { alternarGrupo, estadoGrupo, marcarVisibles } from "../lib/quantumAjuste
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import { BOTON, ETIQUETA_CAMPO, INPUT } from "./NeuralUI";
 import { ListaDesplegableChecks } from "./ListaDesplegableChecks";
+import { AyudaIcono } from "./AyudaIcono";
 
 const TX = QUANTUM_TEXTOS.palancas.ajustes;
 const TXF = QUANTUM_TEXTOS.filtros;
@@ -54,8 +55,11 @@ export function QuantumSelectorAlcance({ catalogo, tipo, valores, etiqueta, onCa
     : (tipo === "carreras" ? QUANTUM_TEXTOS.palancas.alcanceNombre.carreras : QUANTUM_TEXTOS.palancas.alcanceNombre.facultades).replace("{n}", String(n));
   return (
     <div className="min-w-40 max-w-xs flex-1">
-      <span id={`${id}-t`} className={ETIQUETA_CAMPO}>{etiqueta} <span aria-hidden="true" title={TXF.variasAyuda} className="cursor-help">{QUANTUM_TEXTOS.palancas.linea.ayudaIcono}</span><span className="sr-only"> {TXF.variasAyuda}</span></span>
-      <div aria-labelledby={`${id}-t`} role="group">
+      <div className="flex flex-wrap items-center gap-x-1">
+        <span id={`${id}-t`} className={ETIQUETA_CAMPO}>{etiqueta}</span>
+        <AyudaIcono nombre={etiqueta} texto={TXF.variasAyuda} idTexto={`${id}-ayuda`} />
+      </div>
+      <div aria-labelledby={`${id}-t`} aria-describedby={`${id}-ayuda`} role="group">
         <ListaDesplegableChecks etiqueta={resumen} nombrePanel={etiqueta} onCerrar={aplicar}>
           {tipo === "facultad" ? (
             <ul className="space-y-0.5">{opcionesFacultad.map((f) => casilla(f, f))}</ul>

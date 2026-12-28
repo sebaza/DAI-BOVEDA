@@ -27,6 +27,8 @@
   --boveda-acero-2: var(--boveda-madera-2);
   --boveda-linea: #343a42;
   --boveda-linea-fuerte: #343a42;
+  /* Border of controls (inputs, selects, bordered buttons): 3:1 or more on #20242a and #1a1d21. */
+  --boveda-linea-control: #6b727b;
 
   --accent: var(--ucn-azul);
   --portal-bg: var(--boveda-fondo);
@@ -92,11 +94,17 @@ select {
   color: var(--portal-fg);
   color-scheme: dark;
   background-color: var(--boveda-madera);
-  border-color: var(--boveda-linea-fuerte);
+  border-color: var(--boveda-linea-control);
 }
 select option, select optgroup {
   background-color: var(--boveda-madera);
   color: var(--portal-fg);
+}
+
+/* Outweighs the faint border utilities used in the modules; focus and invalid colours keep theirs. */
+:is(select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"])):not(:focus, [aria-invalid="true"]),
+button:is([class*="border-[var(--boveda-linea"], [class*="border-[var(--portal-line)]"], [class*="border-white/"]):not([role="tab"], [class*="border-b "], [class*="border-t "]) {
+  border-color: var(--boveda-linea-control);
 }
 
 :where(a, button, input, select, textarea):focus-visible {
@@ -282,34 +290,116 @@ table {
 
 @media print {
   :root {
+    --boveda-fondo: #ffffff;
+    --boveda-fondo-2: #ffffff;
     --portal-bg: #ffffff;
     --portal-bg-soft: #ffffff;
     --portal-bg-gradient: none;
     --portal-fg: #111111;
     --portal-muted: #444444;
+    --portal-subtle: #555555;
     --boveda-linea: #bbbbbb;
+    --boveda-linea-fuerte: #bbbbbb;
+    --boveda-linea-control: #767676;
     --boveda-madera: #ffffff;
     --boveda-madera-2: #f4f4f4;
     --portal-panel: #ffffff;
     --portal-panel-strong: #ffffff;
+    --ucn-azul: #2f5d8a;
     --ucn-azul-claro: #1f4e79;
+    --ucn-tierra: #9c4a14;
+    --ucn-tierra-clara: #8a3f12;
+    --dato-favorable: #2f5d8a;
+    --dato-favorable-claro: #1f4e79;
+    --dato-neutro: #5f636a;
+    --dato-adverso: #9c4a14;
+    --dato-adverso-claro: #8a3f12;
+    --dato-serie-3: #1f6f56;
+    --dato-serie-4: #5f636a;
     color-scheme: light;
   }
 
   body {
     background: #ffffff !important;
     color: #111111;
+    /* Keeps the coloured HTML bars and legends. */
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
-  [data-no-imprimir] {
+  /* Hard-coded light utilities of the modules. */
+  [class*="text-slate-"],
+  .text-white {
+    color: #333333 !important;
+  }
+  [class*="bg-slate-9"] {
+    background-color: #ffffff !important;
+  }
+  [class*="bg-black/"] {
+    background-color: transparent !important;
+  }
+  [class*="bg-slate-8"] {
+    background-color: #eeeeee !important;
+  }
+  [class*="border-white/"],
+  [class*="border-slate-"] {
+    border-color: #bbbbbb !important;
+  }
+  /* Inline SVG drawn with the hex palette. */
+  svg text[fill="#E6E8EB" i] { fill: #111111; }
+  svg text[fill="#A3A9B1" i] { fill: #333333; }
+  svg text[fill="#8E949D" i] { fill: #555555; }
+  svg [stroke^="rgba(237,237,239"] { stroke: #888888; }
+
+  [data-no-imprimir],
+  [role="tablist"],
+  main [role="group"][aria-label="Sección"],
+  main .sticky.top-16,
+  aside:has(#quantum-riel),
+  main select,
+  main textarea,
+  main input,
+  main label:has(+ select),
+  main label:has(+ input),
+  main label:has(select),
+  main label:has(input),
+  /* Buttons that are only controls: those in tables, full rows, word clouds and figures stay. */
+  main button:not(table button, [data-flip], [class*="text-left"], :has([class*="tabular-nums"])) {
     display: none !important;
+  }
+  div:has(> aside #quantum-riel) {
+    display: block !important;
+  }
+  main .sticky {
+    position: static !important;
   }
 
   [data-solo-imprimir] {
     display: block !important;
   }
 
-  main section {
+  /* Nothing may stay clipped inside a scroll box. */
+  main :is([class*="overflow-x-auto"], [class*="overflow-y-auto"], [class*="max-h-"]) {
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  /* Charts keep their screen size in pixels: scale them down to the page. */
+  [_echarts_instance_] > div,
+  [_echarts_instance_] canvas {
+    max-width: 100% !important;
+  }
+  [_echarts_instance_] canvas {
+    height: auto !important;
+  }
+
+  main section,
+  main .boveda-madera,
+  main .boveda-placa-card,
+  main [role="img"],
+  tr {
     break-inside: avoid;
+  }
+  thead {
+    display: table-header-group;
   }
 }

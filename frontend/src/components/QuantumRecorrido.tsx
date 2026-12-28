@@ -18,7 +18,7 @@ export function QuantumRecorrido({ rad, versionDatos, cargando, modo, onModo }: 
   return (
     <section aria-labelledby={id} className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h2 id={id} className="text-lg font-semibold leading-7 text-[var(--portal-fg)]">{TX.titulo}</h2>
+        <h3 id={id} className="text-lg font-semibold leading-7 text-[var(--portal-fg)]">{TX.titulo}</h3>
         <SelectorCohorte modo={modo} onModo={onModo} />
       </div>
       <p className="max-w-4xl text-sm leading-6 text-[var(--portal-fg)]">{introRecorrido(rad, modo)}</p>

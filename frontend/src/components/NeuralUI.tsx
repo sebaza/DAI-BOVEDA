@@ -4,7 +4,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { AceptacionRequerida, NeuralError, esCancelacion } from "../lib/neural";
-import { celdaConAnio, esColumnaAnio } from "../lib/neuralFormato";
+import { celdaConAnio, esColumnaAnio, indiceConFlecha } from "../lib/neuralFormato";
 import { POCOS_CASOS_TEXTOS, limpiarCodigos } from "../lib/neuralLenguaSimple";
 import { HayTablaContext } from "./EChartsChart";
 
@@ -29,6 +29,9 @@ export type EstadoCarga<T> =
 
 /** Aviso al panel cuando cualquier consulta responde «aceptación requerida»: el panel vuelve a la puerta de aceptación. */
 export const AceptacionRevocadaContext = createContext<() => void>(() => {});
+
+/** A tab that loads data with a cut period («202610») reports it, and the panel shows it under the title. */
+export const CorteDatosContext = createContext<(corte: string | null | undefined) => void>(() => {});
 
 /** Ejecuta `fetcher` al cambiar `deps` (cancela la anterior). Con `activo = false` no consulta. */
 export function useCarga<T>(
@@ -94,7 +97,7 @@ export function Esqueleto({ filas = 4, alto = "h-6" }: { filas?: number; alto?: 
 export function ErrorCarga({ mensaje, status, onReintentar, titulo: tituloPropio }: { mensaje: string; status: number | null; onReintentar?: () => void; titulo?: string }) {
   const titulo =
     tituloPropio ? tituloPropio
-    : status === 503 ? "Módulo sin configurar o sin datos"
+    : status === 503 ? "Los datos no están disponibles"
     : status === 403 ? "Sin acceso"
     : status === 404 ? "No encontrado"
     : "No se pudo cargar";
@@ -192,11 +195,15 @@ export function Pestanas<Id extends string>({
     };
   }, [pestanas.length]);
 
-  // La pestaña activa queda a la vista dentro de la barra. No se hace al montar, para no mover la página sin que la persona haya elegido.
-  const montada = useRef(false);
+  // Keeps the active tab visible inside the bar. Only the bar moves, sideways: scrollIntoView also moved the page, and nested bars dragged it down on load.
   useEffect(() => {
-    if (!montada.current) { montada.current = true; return; }
-    document.getElementById(`${prefijo}-tab-${activa}`)?.scrollIntoView?.({ block: "nearest", inline: "nearest", behavior: "auto" });
+    const el = barra.current;
+    const tab = document.getElementById(`${prefijo}-tab-${activa}`);
+    if (!el || !tab) return;
+    const b = el.getBoundingClientRect();
+    const t = tab.getBoundingClientRect();
+    if (t.left < b.left) el.scrollLeft -= b.left - t.left;
+    else if (t.right > b.right) el.scrollLeft += t.right - b.right;
   }, [activa, prefijo]);
 
   const mover = (e: KeyboardEvent, i: number) => {
@@ -285,22 +292,22 @@ export function pctDe(v: number | null | undefined, n: number | null | undefined
   return v == null ? "—" : n == null ? pct(v, dec) : `${pct(v, dec)} de ${entero(n)}`;
 }
 
-/** «0,22–0,63» (o `null` si falta algún extremo). */
+/** «entre 0,22 y 0,63» (o `null` si falta algún extremo). */
 export function rango(lo: number | null | undefined, hi: number | null | undefined, dec = 2): string | null {
-  return lo == null || hi == null ? null : `${num(lo, dec)}–${num(hi, dec)}`;
+  return lo == null || hi == null ? null : `entre ${num(lo, dec)} y ${num(hi, dec)}`;
 }
 
-/** Métrica de un grupo con su intervalo de 95 %: «0,41 (0,22–0,63)»; «no calculable» cuando no hay valor. */
+/** Métrica de un grupo con su intervalo de 95 %: «0,41 (entre 0,22 y 0,63)»; «no calculable» cuando no hay valor. */
 export function metricaConIc(v: number | null | undefined, lo: number | null | undefined, hi: number | null | undefined, dec = 2): string {
   if (v == null) return POCOS_CASOS_TEXTOS.noCalculable;
   const r = rango(lo, hi, dec);
   return r ? `${num(v, dec)} (${r})` : num(v, dec);
 }
 
-/** Lo mismo para una proporción (0 a 1) mostrada en porcentaje: «12 % (8 %–18 %)». */
+/** Lo mismo para una proporción (0 a 1) mostrada en porcentaje: «12 % (entre 8 % y 18 %)». */
 export function pctConIc(v: number | null | undefined, lo: number | null | undefined, hi: number | null | undefined, dec = 0): string {
   if (v == null) return POCOS_CASOS_TEXTOS.noCalculable;
-  return lo == null || hi == null ? pct(v, dec) : `${pct(v, dec)} (${pct(lo, dec)}–${pct(hi, dec)})`;
+  return lo == null || hi == null ? pct(v, dec) : `${pct(v, dec)} (entre ${pct(lo, dec)} y ${pct(hi, dec)})`;
 }
 
 export function fechaCorta(iso: string | null | undefined): string {
@@ -356,10 +363,11 @@ export function Notas({ notas, titulo = "Notas técnicas" }: { notas: readonly s
   );
 }
 
-export function Titulo({ children, sub }: { children: ReactNode; sub?: ReactNode }) {
+export function Titulo({ children, sub, nivel = 3 }: { children: ReactNode; sub?: ReactNode; nivel?: 2 | 3 | 4 }) {
+  const H = `h${nivel}` as "h2" | "h3" | "h4";
   return (
     <div className="mb-3">
-      <h3 className="text-base font-semibold text-[var(--portal-fg)]">{children}</h3>
+      <H className="text-base font-semibold text-[var(--portal-fg)]">{children}</H>
       {sub ? <p className="mt-0.5 text-xs text-[var(--portal-muted)]">{sub}</p> : null}
     </div>
   );
@@ -411,9 +419,18 @@ export function Segmentado<Id extends string>({
   onCambio: (id: Id) => void;
   etiqueta: string;
 }) {
+  // One tab stop for the group; arrows, Home and End move the choice and the focus.
+  const elegida = Math.max(0, opciones.findIndex((o) => o.id === valor));
+  const mover = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const sig = indiceConFlecha(e.key, i, opciones.length);
+    if (sig === null) return;
+    e.preventDefault();
+    onCambio(opciones[sig].id);
+    (e.currentTarget.parentElement?.children[sig] as HTMLElement | undefined)?.focus();
+  };
   return (
     <div role="radiogroup" aria-label={etiqueta} className="inline-flex max-w-full flex-wrap overflow-hidden rounded border border-[var(--boveda-linea-fuerte)]">
-      {opciones.map((o) => {
+      {opciones.map((o, i) => {
         const sel = o.id === valor;
         return (
           <button
@@ -421,7 +438,9 @@ export function Segmentado<Id extends string>({
             type="button"
             role="radio"
             aria-checked={sel}
+            tabIndex={i === elegida ? 0 : -1}
             onClick={() => onCambio(o.id)}
+            onKeyDown={(e) => mover(e, i)}
             className={`min-h-11 px-3 text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--ucn-azul-claro)] ${
               sel ? "bg-[var(--ucn-azul-suave)] font-semibold text-[var(--portal-fg)]" : "text-slate-400 hover:bg-white/[0.04] hover:text-[var(--portal-fg)]"
             }`}

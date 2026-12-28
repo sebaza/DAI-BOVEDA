@@ -18,12 +18,12 @@ export function QuantumOrigenTexto({ origen, catalogo }: { origen: OrigenTexto; 
       <div className="mt-2 space-y-2 text-[var(--portal-muted)]">
         <p className="text-[var(--portal-fg)]">{TX.cambiado}</p>
         <section aria-label={TX.textos}>
-          <h4 className="font-semibold text-[var(--portal-fg)]">{TX.textos}</h4>
+          <h3 className="font-semibold text-[var(--portal-fg)]">{TX.textos}</h3>
           <ol className="list-decimal space-y-1 pl-5">{origen.textos.map((t, i) => <li key={i} className="break-words">{t}</li>)}</ol>
         </section>
         {supuestos.length > 0 ? (
           <section aria-label={TX.supuestos}>
-            <h4 className="font-semibold text-[var(--portal-fg)]">{TX.supuestos}</h4>
+            <h3 className="font-semibold text-[var(--portal-fg)]">{TX.supuestos}</h3>
             <ul className="space-y-1">
               {supuestos.map((s, i) => (
                 <li key={i} className="break-words">

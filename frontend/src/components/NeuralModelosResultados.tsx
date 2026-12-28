@@ -23,7 +23,7 @@ export function AntesYDespues({ filas }: { filas: readonly ComparacionReentrenam
   const tarea = (t: string) => (TITULO_TAREA as Record<string, { corto: string }>)[t]?.corto ?? t.toUpperCase();
   return (
     <section className="space-y-2" aria-label={TXR.reentrenamientoTitulo}>
-      <Titulo sub={TXR.reentrenamientoSub}>{TXR.reentrenamientoTitulo}</Titulo>
+      <Titulo nivel={2} sub={TXR.reentrenamientoSub}>{TXR.reentrenamientoTitulo}</Titulo>
       <TablaScroll etiqueta={TXR.reentrenamientoTitulo}>
         <table className="w-full min-w-[40rem] border-collapse">
           <caption className="sr-only">{TXR.reentrenamientoSub}</caption>
@@ -39,7 +39,7 @@ export function AntesYDespues({ filas }: { filas: readonly ComparacionReentrenam
                 <td className={TD}>{f.metrica}</td>
                 <td className={`${TD} tabular-nums`}>{valor(f.antes)}</td>
                 <td className={`${TD} tabular-nums`}>{valor(f.despues)}</td>
-                <td className={`${TD} tabular-nums`}>{f.ic_lo == null || f.ic_hi == null ? "—" : `${valor(f.ic_lo)} a ${valor(f.ic_hi)}`}</td>
+                <td className={`${TD} tabular-nums`}>{f.ic_lo == null || f.ic_hi == null ? "—" : `entre ${valor(f.ic_lo)} y ${valor(f.ic_hi)}`}</td>
               </tr>
             ))}
           </tbody>
@@ -51,8 +51,8 @@ export function AntesYDespues({ filas }: { filas: readonly ComparacionReentrenam
 
 export function EtiquetaCorte({ tarea, k }: { tarea: TareaModelo; k: number }) {
   if (tarea === "t2") return <>Todos los cursos</>;
-  if (tarea === "t3" && k === 0) return <>Al ingreso (k = 0)</>;
-  return <>Después de {k} semestre{k === 1 ? "" : "s"} (k = {k})</>;
+  if (tarea === "t3" && k === 0) return <>Al ingreso</>;
+  return <>Después de {k} semestre{k === 1 ? "" : "s"}</>;
 }
 
 export function Titulares({ datos, tarea, claves }: { datos: ResumenModelos; tarea: TareaModelo; claves?: readonly string[] }) {
@@ -92,18 +92,18 @@ export function PanelResultados({
   const familias = [...new Set(modelos.map((m) => m.familia))];
   const n = modelos[0]?.n_evaluacion ?? null;
 
-  if (modelos.length === 0) return <Vacio titulo="Sin resultados exportados">Aún no hay métricas de esta tarea. Ejecuta el exportador del resumen de modelos.</Vacio>;
+  if (modelos.length === 0) return <Vacio titulo="Sin resultados exportados">Los resultados aún no están publicados.</Vacio>;
 
   return (
     <div className="space-y-4">
-      <Titulo sub={TITULO_TAREA[tarea].pregunta}>¿Qué tan bien funcionó? · {TITULO_TAREA[tarea].corto}</Titulo>
+      <Titulo nivel={2} sub={TITULO_TAREA[tarea].pregunta}>¿Qué tan bien funcionó? · {TITULO_TAREA[tarea].corto}</Titulo>
       <div className="flex flex-wrap items-center gap-3">
         {cortes.length > 1 ? (
           <Segmentado
-            etiqueta="Momento de la estimación (k)"
+            etiqueta="Momento de la estimación"
             valor={String(corte)}
             onCambio={(v) => setCorte(Number(v))}
-            opciones={cortes.map((k) => ({ id: String(k), label: tarea === "t3" && k === 0 ? "Al ingreso" : `k = ${k}` }))}
+            opciones={cortes.map((k) => ({ id: String(k), label: tarea === "t3" && k === 0 ? "Al ingreso" : k === 1 ? "1 semestre" : `${k} semestres` }))}
           />
         ) : null}
         <Segmentado etiqueta="Métrica" valor={def.id} onCambio={setMetrica} opciones={metricas.map((m) => ({ id: m.id, label: m.etiqueta }))} />
@@ -134,7 +134,7 @@ export function PanelResultados({
           <TablaScroll etiqueta="Diferencias pareadas entre modelos">
             <table className="w-full">
               <caption className="sr-only">Diferencia de {def.etiqueta} entre pares de modelos, con su intervalo del 95 %</caption>
-              <thead><tr><th className={TH}>A</th><th className={TH}>B</th><th className={TH}>Diferencia [IC 95 %]</th><th className={TH}>Lectura</th></tr></thead>
+              <thead><tr><th className={TH}>A</th><th className={TH}>B</th><th className={TH}>Diferencia (intervalo del 95 %)</th><th className={TH}>Lectura</th></tr></thead>
               <tbody>
                 {comparaciones.slice(0, 40).map(({ c, a, b }) => <FilaComparacion key={`${c.modelo_a}-${c.modelo_b}`} c={c} a={a} b={b} dec={def.decimales} />)}
               </tbody>

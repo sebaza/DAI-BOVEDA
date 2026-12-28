@@ -140,7 +140,7 @@ export function EncabezadoTarjeta({ titulo, leyenda, accion }: { titulo: string;
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 className="text-base font-semibold leading-6 text-[var(--portal-fg)]">{titulo}</h3>
+        <h4 className="text-base font-semibold leading-6 text-[var(--portal-fg)]">{titulo}</h4>
         {accion}
       </div>
       <LeyendaCompacta filas={leyenda} />

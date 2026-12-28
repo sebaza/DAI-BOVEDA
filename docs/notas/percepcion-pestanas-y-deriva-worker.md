@@ -31,7 +31,7 @@ auditoría → **5 pestañas, una pregunta cada una** (`PercepcionPanel.vista`):
 | Resumen | ¿Cómo estamos? | `PercepcionResumen` | período | titular · alertas activas · qué cambió |
 | Alertas | ¿Qué requiere atención? | `PercepcionAlertas` | período | señales bajo vigilancia · semanas anómalas |
 | Comparar | ¿Dónde está el problema? | `PercepcionComparar` | período | cómo está cada área · de qué se habla |
-| Conversación | ¿Qué se está diciendo? | inline en `PercepcionPanel` | **reciente** | evolución+eventos · comentarios · nube · emociones |
+| Conversación | ¿Qué se está diciendo? | inline en `PercepcionPanel` | período (línea de tiempo: **reciente**) | evolución+eventos · comentarios · nube · emociones |
 | Curación | Corregir el modelo | `PercepcionCuracion` | — | curación de temas |
 
 **"Explorar" se partió en Comparar y Conversación** porque mezclaba dos preguntas:
@@ -99,25 +99,21 @@ Decisiones que NO hay que deshacer sin pensarlo:
 
 - **`RotuloMetodo`** (`PercepcionUI.tsx`): cada bloque declara con qué método lee. El
   usuario eligió **mantener los dos cálculos y explicarlos**, no unificarlos.
-- **Los TRES controles son globales**: rango, peso por likes y recencia afectan a todas
-  las pestañas por igual. Estuvieron un tiempo confinados a Conversación para evitar la
-  divergencia; el problema real, sin embargo, era que la diferencia fuera **fija e
-  invisible** (una vista con recencia SIEMPRE, otra NUNCA), no el control en sí. Con un
-  control único que mueve todo a la vez las pestañas siguen coherentes, y el
-  `RotuloMetodo` es DINÁMICO: dice "promedio del período" con recencia en 0 y
-  "recencia N d" cuando está activa.
+- **Rango y peso por likes son globales; la recencia solo mueve la línea de tiempo de
+  Conversación** (2026-12-28). Con la recencia de 30 días que viene por defecto, todo rango
+  de 30 días o más daba el mismo número (68,1 en 30 días, 90 días, 1 año y «Todo»), porque
+  lo anterior pesa cero. Resumen y Comparar piden `sintesis` sin recencia
+  (`sintesisDelPeriodo`), y los comentarios, la nube y las emociones nunca la usaron.
+- **El rango por defecto son 3 meses** (90 días); «Todo» sigue disponible.
 - **Excepción: ALERTAS ignora la recencia y lo declara** (`ignoraRecencia` →
   "sin recencia (detección)"). No es opcional: aplicándola, el evento se reparte y la
   detección se vuelve ciega — medido, el |z| máximo en el paro de 2026 cae a 1.98
   contra un umbral de 2.5, o sea CERO detecciones.
-- **"Qué cambió" mide los DOS períodos llanos** aunque la recencia esté activa
-  (`actuales_llano` en `sintesis`): comparar un período decaído contra uno sin decaer
-  daría un delta sin significado. Hay test de regresión.
-- Con recencia activa, una unidad sin comentarios recientes queda **sin índice** pero
-  con su `n` intacto (medido: rango 90 d, vida 30 → 2 de 8 facultades; vida 7 → 4 de 8).
-  No es un error, es "no habló últimamente": la UI lo escribe con
-  `SinActividadReciente` y el gráfico usa `value: null` (con 0 la barra encabezaría el
-  ranking de lo peor, justo lo contrario de lo que significa).
+- **Cada pestaña abre con una frase determinista** (`lib/percepcionConclusiones.ts`), sin IA
+  y sin causas.
+- **La vista y los filtros viajan en la dirección** (`lib/percepcionEnlace.ts`).
+- **`percepcionApi` no puede referirse a sí mismo**: si lo hace, el minificador conserva los
+  nombres de los métodos de administración y `pages.yml` rechaza el build.
 - **Conversación tiene SUBSECCIONES** (`subConv`): "Línea de tiempo" (evolución +
   eventos + comentarios) y "Nube de palabras" (nube + emociones). Apiladas, la línea de
   tiempo eclipsaba a la nube. El corte no es arbitrario: los comentarios van con el

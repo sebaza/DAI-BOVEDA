@@ -17,7 +17,7 @@ import { ErrorValidacion } from "./quantumErrores";
 const MODO_PAGES = process.env.NEXT_PUBLIC_MODO === "pages";
 /** Pyodide fijado a una versión (con numpy y pydantic de su distribución): el comportamiento no cambia sin que cambie esta línea. */
 export const URL_PYODIDE = "https://cdn.jsdelivr.net/pyodide/v0.28.3/full/";
-const MENSAJE_SIN_PAQUETE = "Los datos de DAI Quantum aún no están publicados para este módulo.";
+const MENSAJE_SIN_PAQUETE = "Los datos de DAI Simulador aún no están publicados para este módulo.";
 
 async function descargarPaquete(): Promise<string> {
   const base = MODO_PAGES ? API_PAGES_URL : API_LOCAL_URL;

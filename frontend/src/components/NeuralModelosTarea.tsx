@@ -31,7 +31,7 @@ export function PaginaTarea({ tarea }: { tarea: TareaId }) {
   return (
     <Carga estado={estado} filas={6} alto="h-8">
       {(d) => (d.vistas.length === 0
-        ? <Vacio titulo="Sin resultados exportados">Esta tarea aún no tiene vistas exportadas. Ejecuta el exportador del resumen de modelos.</Vacio>
+        ? <Vacio titulo="Sin resultados exportados">Los resultados aún no están publicados.</Vacio>
         : <Contenido key={tarea} tarea={tarea} d={d} />)}
     </Carga>
   );
@@ -64,7 +64,7 @@ function Contenido({ tarea, d }: { tarea: TareaId; d: DetalleTarea }) {
           ) : null}
           {cortes.length > 1 ? (
             <Segmentado etiqueta="Momento de la predicción" valor={String(vista.corte_k)} onCambio={(v) => elegirCorte(Number(v))}
-              opciones={cortes.map((k) => ({ id: String(k), label: textoCorte(tarea, k)?.selector ?? `k = ${k}` }))} />
+              opciones={cortes.map((k) => ({ id: String(k), label: textoCorte(tarea, k)?.selector ?? `Semestre ${k}` }))} />
           ) : null}
         </div>
       ) : null}
@@ -80,9 +80,9 @@ function Contenido({ tarea, d }: { tarea: TareaId; d: DetalleTarea }) {
       <div className={CARD}>
         {vista.variante === "sin_dudosos" ? (
           <>
-            <Titulo>Por programa y por facultad</Titulo>
+            <Titulo nivel={2}>Por programa y por facultad</Titulo>
             <p className="text-sm leading-6 text-[var(--portal-muted)]">
-              Esta evaluación solo compara el modelo elegido con la tasa histórica en las filas con registro completo; no se calculó por programa ni por facultad. Elige otra evaluación para verlos.
+              Esta evaluación solo compara el modelo elegido con la tasa histórica en las filas con registro completo; no se calculó por programa ni por facultad. Elija otra evaluación para verlos.
             </p>
           </>
         ) : <SeccionGrupos tarea={tarea} ficha={d.tarea} vista={vista} />}
@@ -130,7 +130,7 @@ function ResultadoEnPalabras({ tarea, d, vista }: { tarea: TareaId; d: DetalleTa
   if (!f.base && !f.titular) return null;
   return (
     <section className={`${CARD} space-y-2`} aria-label="El resultado en palabras">
-      <Titulo sub="Medido con casos recientes que el modelo nunca vio al aprender. Describe al conjunto, no a una persona.">El resultado en palabras</Titulo>
+      <Titulo nivel={2} sub="Medido con casos recientes que el modelo nunca vio al aprender. Describe al conjunto, no a una persona.">El resultado en palabras</Titulo>
       {f.titular ? <p className="text-base font-semibold leading-7 text-[var(--portal-fg)]">{f.titular}</p> : null}
       {f.complemento ? <p className="text-sm leading-6 text-[var(--portal-fg)]">{f.complemento}</p> : null}
       {f.base ? <p className="text-sm leading-6 text-[var(--portal-muted)]">{f.base}</p> : null}
@@ -142,7 +142,7 @@ function ResultadoEnPalabras({ tarea, d, vista }: { tarea: TareaId; d: DetalleTa
 function Glosario() {
   return (
     <section aria-label="Glosario de métricas" className="space-y-2">
-      <Titulo sub="Qué quiere decir cada término técnico de esta sección.">Glosario</Titulo>
+      <Titulo nivel={2} sub="Qué quiere decir cada término técnico de esta sección.">Glosario</Titulo>
       <dl className="grid gap-x-6 gap-y-2 md:grid-cols-2">
         {GLOSARIO.map((g) => (
           <div key={g.termino}>
@@ -161,7 +161,7 @@ function Poblacion({ tarea, d, vista }: { tarea: TareaId; d: DetalleTarea; vista
   const corte = textoCorte(tarea, vista.corte_k)?.selector ?? "";
   return (
     <section className={CARD} aria-label="Tamaño de cada partición">
-      <Titulo sub={`Evento: ${d.tarea.evento}.${corte ? ` Momento: ${corte}.` : ""}${tarea === "t3" ? " Los eventos son egresos observados; hay además salidas y casos aún en seguimiento." : ""}`}>
+      <Titulo nivel={2} sub={`Evento: ${d.tarea.evento}.${corte ? ` Momento: ${corte}.` : ""}${tarea === "t3" ? " Los eventos son egresos observados; hay además salidas y casos aún en seguimiento." : ""}`}>
         Cuántos casos hay en cada partición
       </Titulo>
       <TablaScroll etiqueta="Tamaño de las particiones y tasa del evento">
@@ -176,7 +176,7 @@ function Poblacion({ tarea, d, vista }: { tarea: TareaId; d: DetalleTarea; vista
                 <td className={`${TD} text-right tabular-nums`}>{entero(p.eventos)}</td>
                 <td className={`${TD} whitespace-nowrap text-right tabular-nums`}>
                   {pct(p.tasa)}
-                  {p.tasa_inf != null && p.tasa_sup != null ? <span className="block text-xs text-[var(--portal-subtle)]">[{pct(p.tasa_inf)}; {pct(p.tasa_sup)}]</span> : null}
+                  {p.tasa_inf != null && p.tasa_sup != null ? <span className="block text-xs text-[var(--portal-subtle)]">entre {pct(p.tasa_inf)} y {pct(p.tasa_sup)}</span> : null}
                 </td>
               </tr>
             ))}
@@ -202,7 +202,7 @@ function Resultado({ tarea, d, vista }: { tarea: TareaId; d: DetalleTarea; vista
   };
   return (
     <section className={`${CARD} space-y-4`} aria-label="Resultado principal">
-      <Titulo sub="Conjunto de prueba (los casos más recientes, nunca usados para entrenar ni elegir). Entre corchetes, el intervalo del 95 %.">
+      <Titulo nivel={2} sub="Conjunto de prueba (los casos más recientes, nunca usados para entrenar ni elegir). Entre paréntesis, el intervalo del 95 %.">
         Resultado: modelo conservado frente a la referencia
       </Titulo>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -245,7 +245,7 @@ function Escalera({ tarea, d, vista }: { tarea: TareaId; d: DetalleTarea; vista:
   if (!grafico) return null;
   return (
     <section className={`${CARD} space-y-3`} aria-label="Escalera de modelos">
-      <Titulo sub="Cada escalón agrega información al anterior. El modelo conservado y la referencia van resaltados; los demás, atenuados.">Escalera de modelos (ablación)</Titulo>
+      <Titulo nivel={2} sub="Cada escalón agrega información al anterior. El modelo conservado y la referencia van resaltados; los demás, atenuados.">Escalera de modelos (ablación)</Titulo>
       {defs.length > 1 ? <Segmentado etiqueta="Métrica" valor={def.id} onCambio={setMetrica} opciones={defs.map((m) => ({ id: m.id, label: m.etiqueta }))} /> : null}
       <p className="text-xs leading-5 text-[var(--portal-muted)]"><strong className="text-[var(--portal-fg)]">{def.etiqueta}</strong>: {def.descripcion} Cada punto trae su intervalo del 95 %.</p>
       <div ref={ref}>
@@ -265,7 +265,7 @@ function Escalera({ tarea, d, vista }: { tarea: TareaId; d: DetalleTarea; vista:
             <TablaScroll etiqueta="Diferencias pareadas entre modelos">
               <table className="w-full">
                 <caption className="sr-only">Diferencia de {def.etiqueta} entre pares de modelos, con su intervalo del 95 %</caption>
-                <thead><tr><th className={TH}>A</th><th className={TH}>B</th><th className={TH}>Diferencia [IC 95 %]</th><th className={TH}>Lectura</th></tr></thead>
+                <thead><tr><th className={TH}>A</th><th className={TH}>B</th><th className={TH}>Diferencia (intervalo del 95 %)</th><th className={TH}>Lectura</th></tr></thead>
                 <tbody>
                   {comparaciones.slice(0, 60).map((c) => (
                     <FilaComparacion key={`${c.modelo_a}-${c.modelo_b}`} c={c} a={nombres.get(c.modelo_a) ?? c.modelo_a} b={nombres.get(c.modelo_b) ?? c.modelo_b} dec={def.decimales} />
@@ -295,14 +295,14 @@ function Calibracion({ tarea, d, vista }: { tarea: TareaId; d: DetalleTarea; vis
   if (!grafico) {
     return (
       <section className={CARD} aria-label="Calibración">
-        <Titulo>Calibración: predicho frente a observado</Titulo>
+        <Titulo nivel={2}>Calibración: predicho frente a observado</Titulo>
         <p className="text-sm text-[var(--portal-muted)]">Esta vista no tiene la calibración exportada.</p>
       </section>
     );
   }
   return (
     <section className={`${CARD} space-y-3`} aria-label="Calibración">
-      <Titulo sub={`Los casos de prueba se ordenan por riesgo predicho y se agrupan; cada punto compara el riesgo medio predicho con la tasa que realmente ocurrió.${tarea === "t3" ? " Para T3 (Tiempo hasta egreso), a 12 semestres desde la admisión." : ""}`}>
+      <Titulo nivel={2} sub={`Los casos de prueba se ordenan por riesgo predicho y se agrupan; cada punto compara el riesgo medio predicho con la tasa que realmente ocurrió.${tarea === "t3" ? " Para T3 (Tiempo hasta egreso), a 12 semestres desde la admisión." : ""}`}>
         Calibración: predicho frente a observado
       </Titulo>
       {[...cons, ...ref].some((p) => p.pocos_casos) ? <LeyendaPocosCasos grafico unidad={tarea === "t2" ? "inscripciones" : "personas"} /> : null}
@@ -339,7 +339,7 @@ function Advertencias({ d }: { d: DetalleTarea }) {
   if (bloques.length === 0) return null;
   return (
     <section className={`${CARD} space-y-4`} aria-label="Advertencias sobre los datos">
-      <Titulo sub="Límites de los datos y asuntos aún por resolver.">Qué conviene saber antes de citar estos resultados</Titulo>
+      <Titulo nivel={2} sub="Límites de los datos y asuntos aún por resolver.">Qué conviene saber antes de citar estos resultados</Titulo>
       {bloques}
       <Notas notas={["Estos resultados describen al conjunto, no a una persona. Las predicciones individuales no están habilitadas."]} titulo="Alcance" />
     </section>

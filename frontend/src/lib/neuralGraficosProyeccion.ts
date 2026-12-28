@@ -3,15 +3,16 @@
 // Toda proyección se dibuja como rango: una barra clara de «lo» a «hi» y un punto en el valor central.
 import { OPACIDAD_POCOS, esc, marcaPocos } from "./neuralGraficos";
 import { PALETA } from "./paleta";
+import { COLOR_EGRESADOS, COLOR_ELIMINADOS, COLOR_MATRICULADOS } from "./paletaHistorico";
 
 const coma = (v: number, dec = 1) => v.toLocaleString("es-CL", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const ent = (v: number) => Math.round(v).toLocaleString("es-CL");
 const pc = (v: number, dec = 0) => `${coma(v * 100, dec)} %`;
 
-export const COLOR_UMBRAL = PALETA.adverso;
-export const COLOR_CONTINUIDAD = PALETA.favorable;
-export const COLOR_ELIMINACION = PALETA.adverso;
-export const COLOR_EGRESO = PALETA.serie3;
+export const COLOR_UMBRAL = COLOR_ELIMINADOS;
+export const COLOR_CONTINUIDAD = COLOR_MATRICULADOS;
+export const COLOR_ELIMINACION = COLOR_ELIMINADOS;
+export const COLOR_EGRESO = COLOR_EGRESADOS;
 
 type Opcion = { option: Record<string, unknown>; alto: number };
 
@@ -60,7 +61,7 @@ export function opcionRangos(filas: readonly FilaRango[], ancho: number, color: 
   const div = (f: FilaRango, v: number) => (f.n > 0 ? v / f.n : 0);
   const bajo = (f: FilaRango) => f.lo ?? f.esperados;           // sin rango validado: solo el punto, sin barra
   const alto = (f: FilaRango) => f.hi ?? f.esperados;
-  const maxX = Math.max(0.05, ...filas.map((f) => div(f, alto(f)))) * 1.12;
+  const maxX = Math.min(1, Math.max(0.05, ...filas.map((f) => div(f, alto(f)))) * 1.12);     // a share never passes 100 %
   const option = {
     animation: false,
     grid: { left: 8, right: 16, top: 8, bottom: 34, containLabel: true },

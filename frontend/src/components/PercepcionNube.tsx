@@ -69,7 +69,7 @@ function colorDe(p: PalabraNube, criterio: CriterioColor): string {
 /** Los neutrales se atenúan: sin esto el 60% del corpus grita igual que la señal. */
 function opacidadDe(p: PalabraNube, criterio: CriterioColor): number {
   if (criterio !== "sentimiento") return 1;
-  return p.sentimiento_dominante === "NEU" ? 0.45 : 1;
+  return p.sentimiento_dominante === "NEU" ? 0.75 : 1;
 }
 
 /**
@@ -427,7 +427,7 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
                 componente dejó de ser una pestaña con nombre propio y ahora vive
                 embebido en Conversación: sin esto, el bloque aparecía sin
                 anunciarse y no se entendía qué se estaba mirando. */}
-            <div className="text-sm font-medium text-slate-100">Nube de palabras</div>
+            <h2 className="text-sm font-medium text-slate-100">Nube de palabras</h2>
             <p className="mt-1 text-sm leading-5 text-slate-500">
               El vocabulario <strong className="text-slate-400">crudo</strong> de los comentarios,
               sin pasar por las 8 categorías del clasificador: sirve para ver de qué se habla
@@ -503,7 +503,7 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
                 <span className="flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full" style={{ background: COLOR_NEG }} /> Negativo
                 </span>
-                <span className="flex items-center gap-1.5 opacity-60">
+                <span className="flex items-center gap-1.5 opacity-80">
                   <span className="h-2 w-2 rounded-full" style={{ background: COLOR_NEU }} /> Neutral
                   (atenuado)
                 </span>
@@ -587,6 +587,17 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
           </div>
         </div>
 
+        <details className="mt-2 text-sm text-slate-500">
+          <summary className="toque-alto cursor-pointer">Qué hace cada opción</summary>
+          <ul className="mt-1 space-y-1 leading-5">
+            <li>Disposición agrupada: junta las palabras del mismo tema.</li>
+            <li>Mínimo: cuántos comentarios distintos deben contener la palabra.</li>
+            <li>Sesgo por largo: las palabras largas llaman más la atención aunque se digan lo mismo; esto lo compensa.</li>
+            <li>Singular y plural: se cuentan como una sola palabra.</li>
+            <li>Barra de proporción: cuánto de cada palabra es positivo, neutral o negativo.</li>
+          </ul>
+        </details>
+
         {/* Acá vivía una ESCALA de referencia ("Aa = 23 comentarios"). Se quitó al
             entrar la corrección por longitud: como ahora cada palabra ajusta su
             tamaño según cuántas letras tiene, un "Aa" de 2 letras ya no equivale
@@ -665,9 +676,9 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
           disposición que la nube — si arriba se agrupó por tema, acá también. */}
       {ranking.length > 0 ? (
         <div className={CARD}>
-          <div className="mb-1 text-sm font-medium text-slate-100">
+          <h2 className="mb-1 text-sm font-medium text-slate-100">
             {layout === "tema" ? "Las más dichas de cada tema" : "Las 10 más dichas"}
-          </div>
+          </h2>
           <p className="mb-3 text-sm text-slate-500">
             La nube muestra la forma general; acá está la diferencia exacta entre una
             palabra y la siguiente.
@@ -759,9 +770,9 @@ export function PercepcionNube({ filtro }: { filtro: Filtro }) {
       ) : null}
 
       <p className="px-1 text-sm text-slate-500">
-        La nube muestra texto público tal cual se escribió. Puede contener nombres de usuario
-        que el scraper dejó pegados al comentario o lenguaje ofensivo: usa el clic sobre una
-        palabra para sacarla antes de mostrar el tablero.
+        La nube muestra palabras tal como se escribieron en comentarios públicos. Puede aparecer
+        un nombre de usuario o lenguaje ofensivo: toque la palabra para ocultarla antes de
+        mostrar la pantalla.
       </p>
     </div>
   );

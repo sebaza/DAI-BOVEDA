@@ -13,7 +13,9 @@ import {
 import { lineaResumen } from "../lib/quantumAjustesVista";
 import { useMovimiento } from "../lib/useMovimiento";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
+import { AyudaIcono } from "./AyudaIcono";
 import { BOTON, INPUT, SELECT } from "./NeuralUI";
+import { SimuladorPliegue } from "./SimuladorPliegue";
 
 const TX = QUANTUM_TEXTOS.palancas;
 /** Desde este porcentaje de egresados que ya se titulan, subir la variable casi no cambia el resultado. */
@@ -81,7 +83,9 @@ export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal
   // Con una referencia elegida, el valor lo fija la historia: el campo y el deslizador quedan inactivos.
   const sinEditar = desactivado || referencia !== null;
   const linea = lineaResumen({ d, dv, valor: numero, unidad: e.unidad, referencia, limites: esVacantes ? null : limites, nombreAlcance, afecta });
-  const descrito = [error ? `${id}-error` : "", alcance ? `${id}-alc` : "", sinVacantes ? `${id}-nodisp` : "", bloqueada ? `${id}-bloq` : "", linea.texto ? `${id}-res` : "", noMedible ? `${id}-nomed` : "",
+  // Titulación keeps its full explanation behind an ⓘ instead of only in the tooltip.
+  const lineaConAyuda = tipo === "titulacion" && linea.detalle !== "";
+  const descrito = [error ? `${id}-error` : "", alcance ? `${id}-alc` : "", sinVacantes ? `${id}-nodisp` : "", bloqueada ? `${id}-bloq` : "", linea.texto ? `${id}-res` : "", linea.texto && lineaConAyuda ? `${id}-resdet` : "", noMedible ? `${id}-nomed` : "",
     conSelector ? `${id}-refayuda` : ""].filter(Boolean).join(" ") || undefined;
   // Deslizador: el mismo rango y paso que el campo numérico; en vacantes recorre el índice de sus tramos.
   const tramos = esVacantes && pasos ? tramosVacantes(pasos) : null;
@@ -97,11 +101,11 @@ export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal
   return (
     <div role="group" id={idAjuste} tabIndex={idAjuste ? -1 : undefined} aria-label={nombre} className="space-y-1.5 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <div className="flex min-w-0 items-center gap-1.5">
-        <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-[var(--portal-fg)]">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm font-semibold text-[var(--portal-fg)]">
           <label htmlFor={rangoDeslizador ? `${id}-s` : `${id}-v`}>{encabezado}</label>
-          {d.supuesto_efecto ? <span role="img" aria-label={TX.supuestoEfecto} title={TX.supuestoEfecto} className="cursor-help text-[var(--portal-muted)]">{TX.marcaSupuesto}</span> : null}
-          {ayudaCosto ? <span role="img" aria-label={ayudaCosto} title={ayudaCosto} className="cursor-help text-[var(--portal-muted)]">{TX.marcaSupuesto}</span> : null}
+          {d.supuesto_efecto ? <AyudaIcono nombre={`${nombre}, supuesto de efecto`} texto={TX.supuestoEfecto} /> : null}
+          {ayudaCosto ? <AyudaIcono nombre={nombre} texto={ayudaCosto} /> : null}
           {alcance ? <span id={`${id}-alc`} className="text-sm font-normal text-[var(--portal-muted)]">{alcance}</span> : null}
         </p>
         {acciones}
@@ -143,36 +147,45 @@ export function AjusteControles({ tipo, d, e, dAlcance, dRespaldo = null, grupal
         <button type="button" disabled={(desactivado && !noMedible) || deshabilitado || !activa} tabIndex={activa ? 0 : -1} aria-hidden={activa ? undefined : true} aria-label={dejarEnCero} title={dejarEnCero}
           className={`${BOTON} !h-8 !w-8 shrink-0 !px-0 ${activa ? "" : "invisible"}`} onClick={() => onCambio({ valor: "0", referencia: null })}>0</button>
       </div>
-      {linea.texto ? (
-        <p id={`${id}-res`} aria-live="polite" title={linea.detalle} className="text-sm tabular-nums text-[var(--portal-muted)]">
-          <span aria-hidden="true">{linea.texto}{tipo === "titulacion" ? <> <span className="cursor-help">{TX.linea.ayudaIcono}</span></> : null}</span><span className="sr-only">{linea.detalle || linea.texto}</span>
-        </p>
-      ) : null}
-      {conAfecta ? (
-        <div className="flex items-center gap-1.5">
-          <label htmlFor={`${id}-af`} className="shrink-0 text-xs font-medium text-slate-400">{TX.afecta.etiqueta}</label>
-          <select id={`${id}-af`} className={`${SELECT} min-w-0 flex-1`} disabled={desactivado} value={afecta} aria-describedby={`${id}-afayuda`}
-            onChange={(ev) => onCambio({ afecta: ev.target.value as AfectaA })}>
-            {AFECTA_A.map((a) => <option key={a} value={a}>{TX.afecta.opciones[a]}</option>)}
-          </select>
-          <span aria-hidden="true" title={TX.afecta.ayuda[tipo as "retencion_primer_anio" | "salida_posterior"]} className="cursor-help text-sm text-[var(--portal-muted)]">{TX.linea.ayudaIcono}</span>
-          <span id={`${id}-afayuda`} className="sr-only">{TX.afecta.ayuda[tipo as "retencion_primer_anio" | "salida_posterior"]}</span>
+      {!linea.texto ? null : lineaConAyuda ? (
+        <div className="flex flex-wrap items-center gap-x-1">
+          <p id={`${id}-res`} aria-live="polite" title={linea.detalle} className="text-sm tabular-nums text-[var(--portal-muted)]">{linea.texto}</p>
+          <AyudaIcono nombre={`${nombre}, titulados`} texto={linea.detalle} idTexto={`${id}-resdet`} />
         </div>
+      ) : (
+        <p id={`${id}-res`} aria-live="polite" title={linea.detalle} className="text-sm tabular-nums text-[var(--portal-muted)]">
+          <span aria-hidden="true">{linea.texto}</span><span className="sr-only">{linea.detalle || linea.texto}</span>
+        </p>
+      )}
+      {conAfecta || conSelector ? (
+        // Opens by itself when one of its options is set or the variable has an error.
+        <SimuladorPliegue titulo={QUANTUM_TEXTOS.simulador.opciones[conAfecta && conSelector ? "ambas" : conAfecta ? "afecta" : "referencia"]} senal={unaSalida || referencia !== null || error ? `${afecta}|${referencia ?? ""}|${error ?? ""}` : ""}>
+        {conAfecta ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label htmlFor={`${id}-af`} className="shrink-0 text-xs font-medium text-slate-400">{TX.afecta.etiqueta}</label>
+            <select id={`${id}-af`} className={`${SELECT} min-w-0 flex-1`} disabled={desactivado} value={afecta} aria-describedby={`${id}-afayuda`}
+              onChange={(ev) => onCambio({ afecta: ev.target.value as AfectaA })}>
+              {AFECTA_A.map((a) => <option key={a} value={a}>{TX.afecta.opciones[a]}</option>)}
+            </select>
+            <AyudaIcono nombre={`${nombre}, ${TX.afecta.etiqueta}`} texto={TX.afecta.ayuda[tipo as "retencion_primer_anio" | "salida_posterior"]} idTexto={`${id}-afayuda`} />
+          </div>
+        ) : null}
+        {parteEliminacion ? <p className="text-sm tabular-nums text-[var(--portal-muted)]">{parteEliminacion}</p> : null}
+        {conSelector ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+              <label htmlFor={`${id}-r`} className="shrink-0 text-xs font-medium text-slate-400">{TX.referencia.etiqueta}</label>
+              <select id={`${id}-r`} className={`${SELECT} min-w-0 flex-1`} disabled={desactivado || unaSalida} value={referencia ?? ""} aria-describedby={unaSalida ? `${id}-sinref ${id}-refayuda` : `${id}-refayuda`}
+                onChange={(ev) => onCambio({ referencia: (ev.target.value || null) as ReferenciaHistorica | null, valor: "0" })}>
+                {opcionesReferencia().map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
+              </select>
+              <AyudaIcono nombre={`${nombre}, ${TX.referencia.etiqueta}`} texto={`${TX.referencia.ayuda} ${TX.referencia.ayudaDetalle}`} idTexto={`${id}-refayuda`} />
+          </div>
+        ) : null}
+        {conSelector && unaSalida ? <p id={`${id}-sinref`} className="text-sm text-[var(--portal-muted)]">{TX.afecta.sinReferencia.replace("{opcion}", TX.afecta.opciones[afecta])}</p> : null}
+        </SimuladorPliegue>
       ) : null}
-      {parteEliminacion ? <p className="text-sm tabular-nums text-[var(--portal-muted)]">{parteEliminacion}</p> : null}
       {tipo === "titulacion" && !noMedible ? <p className="text-sm text-[var(--portal-muted)]">{TX.titulacion.efecto}{(dv.base ?? 0) >= TITULACION_ALTA ? ` ${TX.titulacion.pocoMargen}` : ""}</p> : null}
       {noMedible ? <p id={`${id}-nomed`} className="text-sm text-[var(--portal-muted)]">{TX.titulacion.noMedible}</p> : null}
-      {conSelector ? (
-        <div className="flex items-center gap-1.5">
-            <label htmlFor={`${id}-r`} className="shrink-0 text-xs font-medium text-slate-400">{TX.referencia.etiqueta}</label>
-            <select id={`${id}-r`} className={`${SELECT} min-w-0 flex-1`} disabled={desactivado || unaSalida} value={referencia ?? ""} aria-describedby={`${id}-refayuda`}
-              onChange={(ev) => onCambio({ referencia: (ev.target.value || null) as ReferenciaHistorica | null, valor: "0" })}>
-              {opcionesReferencia().map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
-            </select>
-            <span aria-hidden="true" title={`${TX.referencia.ayuda} ${TX.referencia.ayudaDetalle}`} className="cursor-help text-sm text-[var(--portal-muted)]">{TX.linea.ayudaIcono}</span>
-            <span id={`${id}-refayuda`} className="sr-only">{TX.referencia.ayuda} {TX.referencia.ayudaDetalle}</span>
-        </div>
-      ) : null}
       {cargando && esVacantes ? <p className="text-sm text-[var(--portal-muted)]">{TX.ajustes.cargandoDestino}</p> : null}
       {sinVacantes ? <p id={`${id}-nodisp`} className="text-sm text-[var(--portal-muted)]">{TX.vacantesNoDisponible}</p> : null}
       {bloqueada ? <p id={`${id}-bloq`} title={TX.bloqueoIngresoMotivo} className="text-sm text-[var(--portal-muted)]">{bloqueo}<span className="sr-only"> {TX.bloqueoIngresoMotivo}</span></p> : null}

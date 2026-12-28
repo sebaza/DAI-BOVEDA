@@ -1,7 +1,10 @@
 "use client";
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { respondeAlClic, type ElementoGrafico } from "@/lib/graficoCursor";
 import { LINEA, PALETA, SUPERFICIE } from "@/lib/paleta";
+import { opcionImpresion } from "@/lib/recibidorImpresion";
 
 // Apache ECharts (open-source) desde el CDN gratuito jsDelivr. Sin npm install.
 // BLINDAJE (Lote C): versión EXACTA (no rango @5) + SRI sha384 + crossorigin. Si jsDelivr
@@ -15,10 +18,12 @@ const ECHARTS_SRI = "sha384-Mx5lkUEQPM1pOJCwFtUICyX45KNojXbkWdYhkKUKsbv391mavbfo
 interface ZrEvent {
   offsetX: number;
   offsetY: number;
+  target?: ElementoGrafico;
 }
 interface ZrHandler {
   on: (event: string, handler: (params: ZrEvent) => void) => void;
   off: (event: string, handler?: (params: ZrEvent) => void) => void;
+  setCursorStyle: (cursor: string) => void;
 }
 export interface EChartsInstance {
   setOption: (option: Record<string, unknown>, notMerge?: boolean) => void;
@@ -192,6 +197,14 @@ export function EChartsChart({
   // Alto efectivo (px) del contenedor visible. Arranca con el pedido (SSR-safe) y se
   // recalcula en el cliente al montar y en cada cambio de viewport/orientación.
   const [effHeight, setEffHeight] = useState<number>(height);
+  // Only charts that react to a click keep the hand cursor over their marks.
+  const interactivo = !!onEvents || !!onReady;
+
+  // The library is fetched shortly after mounting even if no chart is on screen yet: printing needs it already loaded.
+  useEffect(() => {
+    const espera = window.setTimeout(() => void loadECharts().catch(() => undefined), 1500);
+    return () => window.clearTimeout(espera);
+  }, []);
 
   // Lazy: solo cargamos/inicializamos cuando el contenedor entra en viewport.
   useEffect(() => {
@@ -285,8 +298,7 @@ export function EChartsChart({
     const espera = window.setTimeout(() => {
       if (!disposed && !chartRef.current) setFallo(true);
     }, ESPERA_MAX_MS);
-    loadECharts()
-      .then((echarts) => {
+    const iniciar = (echarts: EChartsLib) => {
         if (disposed || !containerRef.current) {
           return;
         }
@@ -298,6 +310,10 @@ export function EChartsChart({
         const chart = echarts.init(containerRef.current, "torre", { renderer: "canvas" });
         chartRef.current = chart;
         chart.setOption(option, true);
+        if (!interactivo) {
+          const zr = chart.getZr();
+          zr.on("mousemove", (e) => { if (!respondeAlClic(e.target)) zr.setCursorStyle("default"); });
+        }
         if (onEvents) {
           for (const [ev, handler] of Object.entries(onEvents)) {
             chart.on(ev, handler);
@@ -319,7 +335,12 @@ export function EChartsChart({
           onResize = () => chart.resize();
           window.addEventListener("resize", onResize);
         }
-      })
+    };
+    // Once the library is there, start in the same tick: printing cannot wait for a promise.
+    const cargada = (window as WindowWithECharts).echarts;
+    if (cargada) iniciar(cargada);
+    else loadECharts()
+      .then(iniciar)
       .catch(() => {
         // CDN bloqueado/offline: se avisa (no se reintenta solo) y el contenedor conserva su aria-label.
         window.clearTimeout(espera);
@@ -342,11 +363,36 @@ export function EChartsChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible]);
 
+  // Latest option, read by the print listeners.
+  const opcionRef = useRef(option);
+  // The paper width can make a caller rebuild its option while printing: that repaint must stay light too.
+  const imprimiendoRef = useRef(false);
   useEffect(() => {
+    opcionRef.current = option;
     if (chartRef.current) {
-      chartRef.current.setOption(option, true);
+      chartRef.current.setOption(imprimiendoRef.current ? opcionImpresion(option) : option, true);
     }
   }, [option]);
+
+  // Paper is white: apply the light version before printing (setOption repaints at once) and restore it afterwards.
+  useEffect(() => {
+    // Charts nobody scrolled to do not exist yet: create them now or the page would print empty boxes.
+    const antes = () => {
+      imprimiendoRef.current = true;
+      if (!chartRef.current) flushSync(() => setVisible(true));
+      chartRef.current?.setOption(opcionImpresion(opcionRef.current), true);
+    };
+    const despues = () => {
+      imprimiendoRef.current = false;
+      chartRef.current?.setOption(opcionRef.current, true);
+    };
+    window.addEventListener("beforeprint", antes);
+    window.addEventListener("afterprint", despues);
+    return () => {
+      window.removeEventListener("beforeprint", antes);
+      window.removeEventListener("afterprint", despues);
+    };
+  }, []);
 
   // Re-vincula los manejadores de eventos cuando cambian (capturan props frescas).
   useEffect(() => {

@@ -7,7 +7,7 @@ import { ingresarConPin } from "../lib/accesoPages";
 import { useMovimiento } from "../lib/useMovimiento";
 
 /** Pantalla de acceso por PIN (modo Pages). El PIN nunca se guarda ni se registra. */
-export function PinScreen({ aviso }: { aviso?: string }) {
+export function PinScreen({ aviso, modulo }: { aviso?: string; modulo?: string }) {
   const [pin, setPin] = useState("");
   const [mensaje, setMensaje] = useState<string | null>(aviso ?? null);
   const [trabajando, setTrabajando] = useState(false);
@@ -35,10 +35,11 @@ export function PinScreen({ aviso }: { aviso?: string }) {
         <div className="p-6 md:p-8">
           <BovedaEmblema size={48} />
           <p className="mt-4 text-sm font-medium text-[var(--portal-muted)]">Acceso restringido</p>
-          <h1 className="portal-title mt-2 text-3xl font-bold text-[var(--portal-fg)]">Termómetro Institucional</h1>
+          <h1 className="portal-title mt-2 text-3xl font-bold text-[var(--portal-fg)]">Bóveda DAI</h1>
           <p className="mt-3 text-sm text-[var(--portal-muted)]">
-            Ingresa la clave de acceso que te entregó la Dirección de Análisis Institucional.
+            Ingrese la clave de acceso que le entregó la Dirección de Análisis Institucional.
           </p>
+          {modulo ? <p className="mt-2 text-sm font-semibold text-[var(--portal-fg)]">Módulo solicitado: {modulo}</p> : null}
           <form onSubmit={enviar} className="mt-6 flex flex-col gap-4" noValidate>
             <div className="flex flex-col gap-2">
               <label htmlFor="acceso-pin" className="text-sm font-semibold text-[var(--portal-fg)]">

@@ -19,7 +19,7 @@ const celda = (c: CifraAnio) =>
 function Apagado({ children }: { children: ReactNode }) {
   return (
     <section className={CARD} aria-label={TX.titulo}>
-      <Titulo>{TX.titulo}</Titulo>
+      <Titulo nivel={2}>{TX.titulo}</Titulo>
       <p className="text-sm leading-6 text-[var(--portal-muted)]">{children}</p>
     </section>
   );
@@ -52,7 +52,7 @@ function Perspectiva({ d, p }: { d: ProyeccionVista; p: NonNullable<ReturnType<t
   return (
     <PoblacionContext.Provider value={textoPoblacion(d.filtro, d.programa)}>
       <section className={CARD} aria-label={TX.titulo}>
-        <Titulo sub={llenar(TX.intro, { n: entero(p.n), cohorte: String(p.cohorte), corte: d.corte ? `${periodoLegible(d.corte)} (${d.corte})` : "el corte" })}>{TX.titulo}</Titulo>
+        <Titulo nivel={2} sub={llenar(TX.intro, { n: entero(p.n), cohorte: String(p.cohorte), corte: d.corte ? periodoLegible(d.corte) : "el corte" })}>{TX.titulo}</Titulo>
         <p className="mb-2 max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">{TX.aclaracion}</p>
         {p.pocos_casos ? <div className="mb-2"><PocosCasos /></div> : null}
         <div ref={ref} className="min-w-0">

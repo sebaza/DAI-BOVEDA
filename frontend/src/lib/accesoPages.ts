@@ -79,7 +79,7 @@ export async function ingresarConPin(pin: string): Promise<ResultadoAcceso> {
       credentials: "omit",
     });
   } catch {
-    return { ok: false, motivo: "red", mensaje: "No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo." };
+    return { ok: false, motivo: "red", mensaje: "No se pudo conectar con el servidor. Revise su conexión e inténtelo de nuevo." };
   }
   if (res.status === 401) return { ok: false, motivo: "pin", mensaje: "PIN incorrecto." };
   if (res.status === 429) {
@@ -89,8 +89,8 @@ export async function ingresarConPin(pin: string): Promise<ResultadoAcceso> {
       ok: false,
       motivo: "limite",
       mensaje: min
-        ? `Demasiados intentos. Espera ${min} ${min === 1 ? "minuto" : "minutos"} antes de volver a intentar.`
-        : "Demasiados intentos. Espera unos minutos antes de volver a intentar.",
+        ? `Demasiados intentos. Espere ${min} ${min === 1 ? "minuto" : "minutos"} antes de volver a intentar.`
+        : "Demasiados intentos. Espere unos minutos antes de volver a intentar.",
     };
   }
   if (res.status === 503) return { ok: false, motivo: "no_disponible", mensaje: "Acceso no disponible por ahora." };

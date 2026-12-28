@@ -15,11 +15,11 @@ function respuesta(status: number, cuerpo: unknown = {}): Response {
 
 describe("errorDeRespuesta: module name", () => {
   it("names DAI Neural by default (unchanged behaviour)", async () => {
-    assert.equal((await errorDeRespuesta(respuesta(403, { detail: "x" }))).message, "Tu cuenta no tiene acceso a DAI Neural.");
+    assert.equal((await errorDeRespuesta(respuesta(403, { detail: "x" }))).message, "Su cuenta no tiene acceso a DAI Neural.");
     assert.match((await errorDeRespuesta(respuesta(503))).message, /DAI Neural/);
   });
   it("names the given module on 403 and on the 503 default", async () => {
-    assert.equal((await errorDeRespuesta(respuesta(403, { detail: "x" }), "DAI Simulador")).message, "Tu cuenta no tiene acceso a DAI Simulador.");
+    assert.equal((await errorDeRespuesta(respuesta(403, { detail: "x" }), "DAI Simulador")).message, "Su cuenta no tiene acceso a DAI Simulador.");
     const m503 = (await errorDeRespuesta(respuesta(503), "DAI Simulador")).message;
     assert.match(m503, /DAI Simulador/);
     assert.doesNotMatch(m503, /Neural/);

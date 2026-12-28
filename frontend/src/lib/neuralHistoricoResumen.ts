@@ -6,9 +6,12 @@ import type {
 } from "./neural";
 import { HISTORICO_TEXTOS as TX, llenar } from "./neuralLenguaSimple";
 
-export type SeccionHistorico = "trayectoria" | "reciente" | "anio" | "asignaturas" | "modelo";
-/** Las secciones, en el orden de la pestaña. */
-export const SECCIONES: readonly SeccionHistorico[] = ["trayectoria", "reciente", "anio", "asignaturas", "modelo"];
+export type SeccionHistorico = "resumen" | "trayectoria" | "reciente" | "anio" | "asignaturas" | "modelo";
+/** Las secciones, en el orden de la pestaña; la primera es la que abre. */
+export const SECCIONES: readonly SeccionHistorico[] = ["resumen", "trayectoria", "reciente", "anio", "asignaturas", "modelo"];
+
+/** Groups clearly above what the model anticipated: the whole range of the excess is over zero. */
+export const masDeLoEsperado = (filas: readonly { lo: number }[]): number => filas.filter((f) => f.lo > 0).length;
 
 // Formato es-CL sin importar el componente de interfaz (arrastraría React): mismas reglas que `entero` y `pct` de NeuralUI.
 const entero = (v: number | null | undefined): string => (v == null ? "—" : v.toLocaleString("es-CL"));

@@ -7,6 +7,7 @@ import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 
 import type { MallaEjemplo } from "../lib/neural";
 import { PALETA, SUPERFICIE } from "../lib/paleta";
+import { COLOR_DEJARON, COLOR_EGRESADOS } from "../lib/paletaHistorico";
 import { BOTON } from "./NeuralUI";
 
 const FUENTE = { fontFamily: "inherit" } as const;
@@ -280,8 +281,8 @@ function SalidaRiesgos({ x, y, activo }: { x: number; y: number; activo: boolean
         const hs = h * sigue[i], he = h * egreso[i], hx = h - hs - he;
         return (
           <g key={i} aria-hidden="true">
-            <rect x={bx} y={base - h} width={16} height={hx} fill={PALETA.adverso} opacity={0.9} />
-            <rect x={bx} y={base - h + hx} width={16} height={he} fill={PALETA.azul} opacity={0.9} />
+            <rect x={bx} y={base - h} width={16} height={hx} fill={COLOR_DEJARON} opacity={0.9} />
+            <rect x={bx} y={base - h + hx} width={16} height={he} fill={COLOR_EGRESADOS} opacity={0.9} />
             <rect x={bx} y={base - hs} width={16} height={hs} fill="rgba(237,237,239,0.16)" />
             <text x={bx + 8} y={base + 10} textAnchor="middle" fontSize={9} fill={PALETA.subtle} style={FUENTE}>{i + 1}</text>
           </g>
@@ -289,8 +290,8 @@ function SalidaRiesgos({ x, y, activo }: { x: number; y: number; activo: boolean
       })}
       <text x={x + 85} y={y + 118} textAnchor="middle" fontSize={9.5} fill={PALETA.subtle} style={FUENTE}>Forma ilustrativa, no son datos</text>
       <g transform={`translate(${x + 4},${y + 126})`} fontSize={10} style={FUENTE}>
-        <rect width={9} height={9} fill={PALETA.azul} /><text x={13} y={8} fill={PALETA.muted}>egresa</text>
-        <rect x={56} width={9} height={9} fill={PALETA.adverso} /><text x={69} y={8} fill={PALETA.muted}>sale</text>
+        <rect width={9} height={9} fill={COLOR_EGRESADOS} /><text x={13} y={8} fill={PALETA.muted}>egresa</text>
+        <rect x={56} width={9} height={9} fill={COLOR_DEJARON} /><text x={69} y={8} fill={PALETA.muted}>sale</text>
         <rect x={104} width={9} height={9} fill="rgba(237,237,239,0.3)" /><text x={117} y={8} fill={PALETA.muted}>sigue</text>
       </g>
     </g>
@@ -356,7 +357,7 @@ export function DiagramaMLP({ p }: { p: ParamsMLP }) {
       </Marco>
       <PanelPaso>
         Cada círculo es una neurona: suma sus entradas con pesos aprendidos y aplica una función (ReLU). Se muestran solo algunas neuronas por capa; los tamaños reales
-        son los indicados arriba. Pasa el cursor por una neurona para ver con qué se conecta. A la salida, para cada semestre posterior al corte, la red entrega tres
+        son los indicados arriba. Pase el cursor por una neurona para ver con qué se conecta. A la salida, para cada semestre posterior al corte, la red entrega tres
         valores (sigue, egresa, sale) que el softmax vuelve riesgos del semestre.
       </PanelPaso>
     </div>

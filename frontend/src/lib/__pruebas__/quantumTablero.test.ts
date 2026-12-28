@@ -342,6 +342,14 @@ describe("summary cards: base vs scenario labels, the cut-year level and «sin c
     assert.ok(t.every((x) => x.sinCambio && x.diferencia === "Sin cambio" && x.base === x.escenario));
     assert.equal(t.find((x) => x.id === "matricula")!.corte, "En 2026: 1.000");
   });
+  it("Resultado UCN gives every reference year the same weight when the sign depends on it", () => {
+    const ref = (anio: number, v: number) => ({ anio, matricula: 1, postgrado_otros: 0, base: { resultado: [0, 0, v * M] }, escenario: { resultado: [0, 0, v * M] } });
+    const salud = { historia: [], nota: "", referencias: [ref(2024, -100), ref(2025, 200)] } as unknown as ResultadoSalud;
+    const t = tarjetasKpi({ ...r(fin()), salud }).find((x) => x.id === "resultadoUcn")!;
+    assert.equal(t.alerta, "El signo depende del año de referencia");
+    assert.deepEqual(t.porReferencia!.map((x) => [x.rotulo, x.escenario]), [["toda la UCN, montos de 2024", "−100"], ["toda la UCN, montos de 2025", "200"]]);
+    assert.equal(t.extra, undefined);
+  });
   it("Resultado UCN lists the result with the other reference years, so the sign swings are visible", () => {
     const ref = (anio: number, base: number[], esc: number[]) => ({ anio, matricula: 1, postgrado_otros: 0, base: { resultado: base.map((v) => v * M) }, escenario: { resultado: esc.map((v) => v * M) } });
     const salud = { historia: [], nota: "", referencias: [ref(2024, [0, 0, 100], [0, 0, 130]), ref(2025, [0, 0, 300], [0, 0, 250]), ref(2026, [0, 0, -5], [0, 0, 1])] } as unknown as ResultadoSalud;

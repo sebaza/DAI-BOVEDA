@@ -3,10 +3,12 @@ import type { CohorteResultado } from "./neural";
 import { datoPocos, esc, marcaPocos } from "./neuralGraficos";
 import { COHORTES_TEXTOS, llenar } from "./neuralLenguaSimple";
 import { PALETA } from "./paleta";
-import { CATEGORICO } from "./paletaHistorico";
+import { COLOR_EGRESADOS, COLOR_MATRICULADOS } from "./paletaHistorico";
 
 const T = COHORTES_TEXTOS.grafico;
 const POCOS = 10;
+/** Entries (neutral), still enrolled after year one (blue) and the three graduation deadlines (green ramp). */
+const COLORES = [PALETA.neutro, COLOR_MATRICULADOS, COLOR_EGRESADOS, "#5cc29b", "#9fdfc4"] as const;
 const ent = (v: number) => Math.round(v).toLocaleString("es-CL");
 const pc = (v: number) => `${(v * 100).toLocaleString("es-CL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} %`;
 
@@ -93,7 +95,7 @@ export function opcionResultadosGeneracion(anios: readonly AnioIngreso[], ancho:
   });
   const series = T.series.map((nombre, i) => ({
     name: nombre, type: "bar", barGap: "10%", barCategoryGap: "22%", data: valores(i).map((v, k) => datoPocos(v, anios[k].pocos)),
-    itemStyle: { color: CATEGORICO[i], borderRadius: [2, 2, 0, 0] }, label: etiqueta(i), emphasis: { focus: "series" },
+    itemStyle: { color: COLORES[i], borderRadius: [2, 2, 0, 0] }, label: etiqueta(i), emphasis: { focus: "series" },
   }));
   const option = {
     animation: false,
@@ -105,7 +107,7 @@ export function opcionResultadosGeneracion(anios: readonly AnioIngreso[], ancho:
         const a = anios[(params as { dataIndex: number }[])[0]?.dataIndex ?? -1];
         if (!a) return "";
         const fila = (i: number) => {
-          const sw = `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:${CATEGORICO[i]}"></span>`;
+          const sw = `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:${COLORES[i]}"></span>`;
           if (i === 0) return `${sw}${esc(T.series[0])}: ${ent(a.ingresaron)}`;
           const m = a.medidas[i - 1];
           if (m.estado === "encurso") return `${sw}${esc(T.series[i])}: ${T.enCurso}`;

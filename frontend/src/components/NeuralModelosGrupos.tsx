@@ -9,6 +9,7 @@ import {
   BANDAS, ETIQUETA_BANDA, MAX_GRUPOS_GRAFICO, intervaloEsperada, intervaloObservada, nombreGrupo, opcionDumbbell, textoPuntos,
 } from "../lib/neuralGraficosTareas";
 import { GRUPOS_TEXTOS, llenar } from "../lib/neuralLenguaSimple";
+import { COLOR_TAREA } from "../lib/paletaHistorico";
 import { EChartsChart } from "./EChartsChart";
 import {
   Aviso, Carga, FILA, LeyendaPocosCasos, MarcoGrafico, Notas, PocosCasos, Segmentado, TD, TH, TablaScroll, Titulo, Vacio, entero,
@@ -66,7 +67,7 @@ export function SeccionGrupos({ tarea, ficha, vista }: { tarea: TareaId; ficha: 
 
   return (
     <section className="space-y-4" aria-label="Por programa y facultad">
-      <Titulo sub={GRUPOS_TEXTOS.sub}>Por programa, facultad y otros grupos</Titulo>
+      <Titulo nivel={2} sub={GRUPOS_TEXTOS.sub}>Por programa, facultad y otros grupos</Titulo>
       <div className="flex flex-wrap items-center gap-3">
         <Segmentado etiqueta="Agrupar por" valor={nivel} onCambio={setNivel} opciones={niveles} />
         {usaBandas ? (
@@ -76,7 +77,7 @@ export function SeccionGrupos({ tarea, ficha, vista }: { tarea: TareaId; ficha: 
       </div>
       {pron === "no_confiable" ? (
         <Aviso tono="tierra" titulo="El modelo no es confiable para pronosticar por grupo en esta tarea">
-          Por eso se muestra lo que ocurrió; lo que anticipó el modelo queda oculto salvo que lo pidas.{" "}
+          Por eso se muestra lo que ocurrió; lo que anticipó el modelo queda oculto salvo que usted lo pida.{" "}
           <label className="mt-2 flex items-center gap-2 text-[var(--portal-fg)]">
             <input type="checkbox" checked={verEsperado} onChange={(e) => setVerEsperado(e.target.checked)} className="h-4 w-4 accent-[var(--ucn-azul)]" />
             Mostrar de todos modos lo que anticipó el modelo
@@ -125,8 +126,8 @@ function Cuerpo({
     { col: "observada", label: "Lo que ocurrió", visible: true, derecha: true },
     { col: "esperada", label: "Lo que anticipó el modelo", visible: hayEsperada, derecha: true },
     { col: "brecha", label: "Diferencia: anticipado − ocurrido (puntos)", visible: hayEsperada, derecha: true },
-    { col: "ap", label: "Qué tan bien ordena el modelo: AP (intervalo de 95 %)", visible: mostrarEsperada && grupos.some((g) => g.ap != null), derecha: true },
-    { col: "auc", label: "ROC-AUC (intervalo de 95 %)", visible: mostrarEsperada && grupos.some((g) => g.roc_auc != null), derecha: true },
+    { col: "ap", label: "Qué tan arriba quedan quienes sí (0 a 1, intervalo de 95 %)", visible: mostrarEsperada && grupos.some((g) => g.ap != null), derecha: true },
+    { col: "auc", label: "Qué tan bien separa quién sí y quién no (0,5 es azar; intervalo de 95 %)", visible: mostrarEsperada && grupos.some((g) => g.roc_auc != null), derecha: true },
   ];
   const visibles = columnas.filter((c) => c.visible);
   const alternar = (col: Columna) => setOrden((o) => (o.col === col ? { col, asc: !o.asc } : { col, asc: col === "nombre" || col === "facultad" }));
@@ -143,8 +144,8 @@ function Cuerpo({
         </div>
       ) : null}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--portal-muted)]" aria-label="Leyenda">
-        <span><span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full bg-[var(--ucn-azul)] align-baseline" />Lo que ocurrió, con su margen de incertidumbre (95 %)</span>
-        {hayEsperada ? <span><span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 bg-[var(--portal-copper)] align-baseline" />Lo que anticipó el modelo</span> : null}
+        <span><span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-baseline" style={{ background: COLOR_TAREA[tarea] }} />Lo que ocurrió, con su margen de incertidumbre (95 %)</span>
+        {hayEsperada ? <span><span aria-hidden="true" className="mr-1.5 inline-block h-2.5 w-2.5 bg-[var(--portal-fg)] align-baseline" />Lo que anticipó el modelo</span> : null}
       </div>
       {grafico?.recortado ? (
         <p className="text-xs text-[var(--portal-muted)]">{llenar(GRUPOS_TEXTOS.recortado, { max: String(MAX_GRUPOS_GRAFICO), n: entero(grupos.length) })}</p>
@@ -193,7 +194,7 @@ function Cuerpo({
           </tbody>
         </table>
       </TablaScroll>
-      {pron === "confiable" ? <p className="text-xs text-[var(--portal-muted)]">Una diferencia pequeña entre lo anticipado y lo ocurrido es normal; compárala con el margen de incertidumbre de lo ocurrido.</p> : null}
+      {pron === "confiable" ? <p className="text-xs text-[var(--portal-muted)]">Una diferencia pequeña entre lo anticipado y lo ocurrido es normal; compárela con el margen de incertidumbre de lo ocurrido.</p> : null}
       <Notas notas={notas} titulo={GRUPOS_TEXTOS.notas} />
     </div>
   );

@@ -71,24 +71,25 @@ export async function errorDeRespuesta(res: Response, modulo = "DAI Neural"): Pr
   // Un 403 (p. ej. wh-api aún sin /neural) no cierra la sesión: se informa en Neural y el Termómetro sigue.
   if (MODO_PAGES && res.status === 401) {
     limpiarToken();
-    return new NeuralError(401, "Tu acceso venció. Ingresa el PIN nuevamente.");
+    return new NeuralError(401, "Su acceso venció. Ingrese el PIN nuevamente.");
   }
   switch (res.status) {
     case 401:
-      return new NeuralError(401, "Tu sesión venció. Vuelve a ingresar.");
+      return new NeuralError(401, "Su sesión venció. Vuelva a ingresar.");
     case 403:
-      return aceptacionRequerida(detail) ?? new NeuralError(403, `Tu cuenta no tiene acceso a ${modulo}.`);
+      return aceptacionRequerida(detail) ?? new NeuralError(403, `Su cuenta no tiene acceso a ${modulo}.`);
     case 404:
       // Modo Pages: «Esta combinación no está publicada…» viene en el detalle del servidor.
       return new NeuralError(404, (MODO_PAGES ? detalle : null) ?? "No se encontró lo solicitado.");
     case 409:
-      return new NeuralError(409, "La declaración cambió. Recarga la página para ver la versión vigente.");
+      return new NeuralError(409, "La declaración cambió. Recargue la página para ver la versión vigente.");
     case 422:
       return new NeuralError(422, "La solicitud no es válida.");
     case 503:
-      return new NeuralError(503, detalle ?? `El módulo ${modulo} no está configurado o sus datos no están disponibles.`);
+      // «(marts)» is developer wording that the local server adds to its detail.
+      return new NeuralError(503, detalle?.replace(" (marts)", "") ?? `Por ahora no se pueden mostrar los datos de ${modulo}. Inténtelo más tarde.`);
     default:
-      return new NeuralError(res.status, "No se pudo completar la consulta. Intenta nuevamente.");
+      return new NeuralError(res.status, "No se pudo completar la consulta. Inténtelo nuevamente.");
   }
 }
 

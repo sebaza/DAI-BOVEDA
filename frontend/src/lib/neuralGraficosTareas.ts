@@ -4,6 +4,7 @@ import type { CalibracionTarea, GrupoTarea, ModeloResultado, ModeloTarea, TareaI
 import { OPACIDAD_POCOS, datoPocos, esc, marcaPocos } from "./neuralGraficos";
 import type { DefinicionMetrica } from "./neuralGraficosModelos";
 import { PALETA, SUPERFICIE } from "./paleta";
+import { COLOR_TAREA } from "./paletaHistorico";
 
 const coma = (v: number, dec = 1) => v.toLocaleString("es-CL", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const pc = (v: number | null | undefined, dec = 1) => (v == null ? "—" : `${coma(v * 100, dec)} %`);
@@ -131,6 +132,7 @@ export function opcionDumbbell(
   const ordenados = [...grupos].sort((a, b) => b.n - a.n).slice(0, MAX_GRUPOS_GRAFICO)
     .sort((a, b) => (b.observada ?? 0) - (a.observada ?? 0));
   const recortado = grupos.length > ordenados.length;
+  const colorObservado = o.tarea ? COLOR_TAREA[o.tarea] : PALETA.azul;
   const etiquetas = ordenados.map((g) => nombreGrupo(g, nivel));
   const valores = ordenados.flatMap((g) => [g.observada, intervaloObservada(g)?.[0], intervaloObservada(g)?.[1], o.mostrarEsperada ? g.esperada : null])
     .filter((v): v is number => v != null);
@@ -151,7 +153,7 @@ export function opcionDumbbell(
       formatter: (p: unknown) => {
         const g = ordenados[(p as { dataIndex: number }).dataIndex];
         if (!g) return "";
-        const ic = (a: number | null, b: number | null) => (a != null && b != null ? ` [${pc(a)}; ${pc(b)}]` : "");
+        const ic = (a: number | null, b: number | null) => (a != null && b != null ? ` (entre ${pc(a)} y ${pc(b)})` : "");
         const filas = [`<strong>${esc(nombreGrupo(g, nivel))}</strong>`];
         if (g.facultad) filas.push(esc(g.facultad));
         filas.push(`${o.tarea === "t2" ? "Inscripciones" : "Personas"}: ${g.n.toLocaleString("es-CL")}${g.eventos != null ? ` · ${g.eventos.toLocaleString("es-CL")} casos` : ""}${marcaPocos(g.pocos_casos)}`);
@@ -185,10 +187,10 @@ export function opcionDumbbell(
         if (espValor >= 0) {
           const esp = api.coord([espValor, y]);
           hijos.push({ type: "line", shape: { x1: obs[0], y1: obs[1], x2: esp[0], y2: esp[1] }, style: { stroke: PALETA.subtle, lineWidth: 2, opacity: 0.8 * op } });
-          hijos.push({ type: "rect", shape: { x: esp[0] - 5, y: esp[1] - 5, width: 10, height: 10 }, style: { fill: PALETA.adverso, stroke: SUPERFICIE, lineWidth: 1, opacity: op } });
+          hijos.push({ type: "rect", shape: { x: esp[0] - 5, y: esp[1] - 5, width: 10, height: 10 }, style: { fill: PALETA.fg, stroke: SUPERFICIE, lineWidth: 1, opacity: op } });
         }
-        hijos.push({ type: "line", shape: { x1: lo[0], y1: lo[1], x2: hi[0], y2: hi[1] }, style: { stroke: PALETA.azulClaro, lineWidth: 1.5, opacity: 0.7 * op } });
-        hijos.push({ type: "circle", shape: { cx: obs[0], cy: obs[1], r: 5 }, style: { fill: PALETA.azul, stroke: SUPERFICIE, lineWidth: 1, opacity: op } });
+        hijos.push({ type: "line", shape: { x1: lo[0], y1: lo[1], x2: hi[0], y2: hi[1] }, style: { stroke: colorObservado, lineWidth: 1.5, opacity: 0.7 * op } });
+        hijos.push({ type: "circle", shape: { cx: obs[0], cy: obs[1], r: 5 }, style: { fill: colorObservado, stroke: SUPERFICIE, lineWidth: 1, opacity: op } });
         return { type: "group", children: hijos };
       },
     }],

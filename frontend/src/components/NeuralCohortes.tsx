@@ -1,10 +1,11 @@
 "use client";
 
 // Pestaña Cohortes: resultados por generación de ingreso de un programa y la curva de créditos o promedio por semestre.
-import { useMemo, useState } from "react";
+import { useContext, useEffect, useMemo, useState } from "react";
 
 import { neuralApi, type CohorteResultado, type CohortesPrograma, type EstadisticaComparacion, type FacultadFiltro, type ProgramaResumen } from "../lib/neural";
 import { opcionBanda, type PuntoBanda } from "../lib/neuralGraficos";
+import { filtrarProgramas } from "../lib/neuralBusqueda";
 import { generacionPorDefecto } from "../lib/neuralCohortes";
 import { agruparPorAnio, hayEnCurso, opcionResultadosGeneracion } from "../lib/neuralGraficosCohortes";
 import { COHORTES_TEXTOS as TX, GENERACION_TEXTOS as GT, llenar } from "../lib/neuralLenguaSimple";
@@ -13,9 +14,11 @@ import { NeuralPerspectivaGeneracion } from "./NeuralPerspectivaGeneracion";
 import { NeuralResumenGeneracion, TODAS, listaGeneraciones, periodoDeCurva } from "./NeuralResumenGeneracion";
 import { NeuralSelectorPoblacion, UCN, resolverFiltro, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
 import {
-  CARD, Carga, ErrorCarga, Esqueleto, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, Notas, POCOS_CASOS, PocosCasos, SELECT, TD, TH, TablaScroll, Titulo, Vacio,
+  BOTON, CARD, Carga, CorteDatosContext, ErrorCarga, Esqueleto, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, Notas, POCOS_CASOS, PocosCasos, SELECT, TD, TH, TablaScroll, Titulo, Vacio,
   entero, num, pct, useAncho, useCarga, type DatosGrafico, type EstadoCarga,
 } from "./NeuralUI";
+
+const ID_LISTA = "neural-coh-lista";
 
 /**
  * Los programas de la pestaña agrupados por facultad. `/neural/programas` no trae la facultad: se toma de la lista de facultades que
@@ -61,15 +64,39 @@ export function NeuralCohortes({ seleccion, onSeleccion, onVerTraslados }: {
     if (seleccion.programa === null) return otrosAbierto && otros ? { ...seleccion, facultad: TX.otrosProgramas } : seleccion;
     return otros?.programas.some((p) => p.codigo === seleccion.programa) ? { ...seleccion, facultad: TX.otrosProgramas } : seleccion;
   }, [seleccion, jerarquia, otrosAbierto]);
+  // Text typed while the programme list is on screen: it filters that list.
+  const [texto, setTexto] = useState("");
   const escribir = (s: SeleccionPoblacion) => {
+    if (s.programa !== null) setTexto("");
     if (s.facultad !== TX.otrosProgramas) { setOtrosAbierto(false); onSeleccion(s); return; }
     if (s.programa === null) { setOtrosAbierto(true); return; }
     onSeleccion({ ...s, facultad: UCN });
   };
   const r = resolverFiltro(sel, jerarquia);
   const cod = r.filtro.programa ?? "";
+  const reportarCorte = useContext(CorteDatosContext);
+  useEffect(() => {
+    if (facultades.fase === "ok") reportarCorte(facultades.datos.generaciones?.corte);
+  }, [facultades, reportarCorte]);
+  // Programmes to pick from while none is chosen; a chosen faculty narrows the list.
+  const grupos = (jerarquia ?? []).filter((f) => f.programas.length > 0);
+  const delaFacultad = grupos.filter((f) => f.facultad === sel.facultad);
+  const listados = delaFacultad.length > 0 ? delaFacultad : grupos;
+  const elegir = (facultad: string, p: { codigo: string; nombre: string }) => {
+    escribir({ facultad, programa: p.codigo, nombrePrograma: p.nombre });
+    requestAnimationFrame(() => document.getElementById("neural-coh")?.scrollIntoView({ block: "start" }));
+  };
+  // The search looks in every faculty, even with one chosen.
+  const filtro = filtrarProgramas(grupos, texto);
+  const enLista = filtro ? filtro.grupos : listados;
+  const coinciden = !filtro ? "" : filtro.total === 0 ? llenar(TX.sinCoincidencias, { texto: texto.trim() })
+    : filtro.total === 1 ? TX.coincideUno : llenar(TX.coinciden, { n: String(filtro.total) });
+  const busqueda = cod ? undefined : {
+    texto, onTexto: setTexto, idLista: ID_LISTA,
+    onEnter: () => { const f = enLista[0]; if (f?.programas[0]) elegir(f.facultad, f.programas[0]); },
+  };
   return (
-    <div className="space-y-5">
+    <div id="neural-coh" className="scroll-mt-24 space-y-5">
       {programas.fase === "error" ? (
         <ErrorCarga mensaje={programas.mensaje} status={programas.status} onReintentar={programas.reintentar} />
       ) : jerarquia === null ? (
@@ -77,7 +104,7 @@ export function NeuralCohortes({ seleccion, onSeleccion, onVerTraslados }: {
       ) : (
         <NeuralSelectorPoblacion
           idPrefijo="neural-coh" jerarquia={jerarquia} seleccion={r.seleccion} onSeleccion={escribir}
-          programaSinDatos={false} facultadSinDatos={false}
+          programaSinDatos={false} facultadSinDatos={false} busqueda={busqueda}
         >
           {r.facultadSinDatos ? (
             <p role="status" className="min-w-0 basis-full text-xs leading-5 text-[var(--portal-muted)]">{llenar(TX.sinDatosFacultad, { facultad: sel.facultad })}</p>
@@ -91,10 +118,34 @@ export function NeuralCohortes({ seleccion, onSeleccion, onVerTraslados }: {
       )}
       {cod ? (
         <Programa key={cod} cod={cod} onVerTraslados={onVerTraslados} />
-      ) : (
-        <Vacio titulo={TX.elige}>
-          {sel.facultad !== UCN && !r.facultadSinDatos ? llenar(TX.eligeDeFacultad, { facultad: sel.facultad }) : TX.eligeAyuda}
-        </Vacio>
+      ) : jerarquia === null ? null : (
+        <section className={CARD} aria-label={TX.elige}>
+          <Titulo nivel={2} sub={filtro ? coinciden : delaFacultad.length > 0 ? llenar(TX.eligeDeFacultad, { facultad: sel.facultad }) : TX.eligeAyuda}>{TX.elige}</Titulo>
+          <p role="status" aria-live="polite" className="sr-only">{coinciden}</p>
+          {filtro && filtro.total === 0 ? (
+            <button type="button" className={`${BOTON} min-h-11`} onClick={() => { setTexto(""); document.getElementById("neural-coh-buscar")?.focus(); }}>{TX.limpiar}</button>
+          ) : null}
+          <div id={ID_LISTA} className="space-y-4">
+            {enLista.map((f) => (
+              <div key={f.facultad}>
+                <h3 className="mb-1.5 text-sm font-semibold leading-5 text-[var(--portal-muted)]">{f.facultad}</h3>
+                <ul className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
+                  {f.programas.map((p) => (
+                    <li key={p.codigo}>
+                      <button
+                        type="button"
+                        onClick={() => elegir(f.facultad, p)}
+                        className="h-full min-h-11 w-full rounded-md border border-[var(--boveda-linea)] px-3 py-2 text-left text-sm leading-5 text-[var(--portal-fg)] transition [overflow-wrap:anywhere] hover:bg-white/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]"
+                      >
+                        {p.nombre} <span className="text-xs text-[var(--portal-muted)]">({p.codigo})</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );
@@ -129,7 +180,7 @@ function Resultados({ estado, cohorte, sinPeriodo, anioVarios, onVerTraslados }:
       {(d) => (
         <div className="space-y-5">
           <section className={CARD} aria-label="Resultados por cohorte">
-            <Titulo sub={TX.grafico.sub}>
+            <Titulo nivel={2} sub={TX.grafico.sub}>
               Resultados por generación · {d.nombre_programa ?? d.cod_programa}
             </Titulo>
             <GraficoResultados filas={d.resultados} />
@@ -247,7 +298,7 @@ function Curva({ d, cohorte, sinPeriodo, anioVarios }: { d: CohortesPrograma; co
 
   return (
     <>
-      <Titulo sub="Valor central (mediana) y rango central (del 25 % al 75 % de las personas) entre quienes siguen activos en cada semestre desde el ingreso.">Evolución por semestre</Titulo>
+      <Titulo nivel={2} sub="Valor central (mediana) y rango central (del 25 % al 75 % de las personas) entre quienes siguen activos en cada semestre desde el ingreso.">Evolución por semestre</Titulo>
       <div className="mb-4 flex flex-wrap gap-3">
         <div className="w-56">
           <p className="mb-1 text-xs font-medium text-slate-400">{GT.selector}</p>

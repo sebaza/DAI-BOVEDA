@@ -17,6 +17,7 @@ export function QuantumPreparandoMotor() {
   return (
     <section role="status" aria-live="polite" className={`${CARD} space-y-2`}>
       <h3 className="text-base font-semibold text-[var(--portal-fg)]">{TX.titulo}</h3>
+      <p className="text-sm font-medium text-[var(--portal-fg)]">{TX.espera}</p>
       <p className="text-sm text-[var(--portal-muted)]">{TX.ayuda}</p>
       <ol className="space-y-1 text-sm text-[var(--portal-fg)]">
         {PASOS_CARGA.map((paso) => {

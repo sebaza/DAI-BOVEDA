@@ -23,6 +23,8 @@ import { PALETA } from "@/lib/paleta";
 
 import { EChartsChart } from "./EChartsChart";
 import { PercepcionVolatilidad } from "./PercepcionVolatilidad";
+import { conclusionComparar } from "../lib/percepcionConclusiones";
+import { conSigno, num, pct } from "../lib/percepcionFormato";
 import type {
   ConcentracionResponse,
   Filtro,
@@ -40,14 +42,14 @@ import {
   COLOR_NEG,
   COLOR_NEU,
   COLOR_POS,
+  ConAyuda,
+  Conclusion,
   Indice,
   SELECT,
-  SinActividadReciente,
   SinEvidencia,
   SubPestanas,
   TituloBloque,
   colorIndice,
-  fmt,
   labelEmocion,
   nro,
   Esqueleto,
@@ -69,9 +71,13 @@ function opcionAreas(areas: SintesisArea[], minimo: number): Record<string, unkn
   // gráfico y había que barrer con la vista para encontrarlo.
   const orden = [...areas].sort((a, b) => (b.indice ?? 0) - (a.indice ?? 0));
   return {
-    tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
-    grid: { left: 8, right: 34, top: 10, bottom: 10, containLabel: true },
-    xAxis: { type: "value", min: 0, max: 100 },
+    tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, valueFormatter: (v: number | null) => num(v) },
+    grid: { left: 8, right: 44, top: 22, bottom: 30, containLabel: true },
+    xAxis: {
+      type: "value", min: 0, max: 100,
+      name: "Índice 0-100", nameLocation: "middle", nameGap: 28,
+      nameTextStyle: { fontSize: 13, color: PALETA.muted },
+    },
     yAxis: { type: "category", data: orden.map((a) => a.nombre), axisLabel: { fontSize: 13 } },
     series: [
       {
@@ -87,7 +93,11 @@ function opcionAreas(areas: SintesisArea[], minimo: number): Record<string, unkn
             opacity: a.evidencia_suficiente ? 1 : 0.35,
           },
         })),
-        label: { show: true, position: "right", formatter: "{c}", color: PALETA.muted },
+        label: {
+          // Without its own opacity the label fades with the bar and cannot be read.
+          show: true, position: "right", color: PALETA.muted, opacity: 1,
+          formatter: (p: { value?: number | null }) => (p.value == null ? "" : num(p.value)),
+        },
         barMaxWidth: 20,
       },
     ],
@@ -124,8 +134,11 @@ function opcionTemas(temas: SintesisTema[]): Record<string, unknown> | null {
   return {
     tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
     legend: { top: 0, itemWidth: 10, itemHeight: 10, textStyle: { color: PALETA.muted } },
-    grid: { left: 8, right: 16, top: 28, bottom: 8, containLabel: true },
-    xAxis: { type: "value" },
+    grid: { left: 8, right: 16, top: 28, bottom: 30, containLabel: true },
+    xAxis: {
+      type: "value", name: "Comentarios", nameLocation: "middle", nameGap: 28,
+      nameTextStyle: { fontSize: 13, color: PALETA.muted },
+    },
     yAxis: { type: "category", data: orden.map((t) => t.etiqueta), axisLabel: { fontSize: 13 } },
     series: [
       serie("n_pos", COLOR_POS, "Positivo"),
@@ -150,16 +163,16 @@ function opcionTemas(temas: SintesisTema[]): Record<string, unknown> | null {
 function Palabras({ palabras }: { palabras: PalabraDestacada[] }) {
   if (palabras.length === 0) {
     return (
-      <span
+      <ConAyuda
         className="text-sm text-slate-500"
-        title={
+        texto={
           "Ninguna palabra de esta área alcanza el mínimo. Se exige un piso de " +
           "apariciones en todo el período (que además evita mostrar nombres de " +
           "personas) y un piso dentro del área."
         }
       >
         sin evidencia
-      </span>
+      </ConAyuda>
     );
   }
   return (
@@ -175,10 +188,10 @@ function Palabras({ palabras }: { palabras: PalabraDestacada[] }) {
               background: cargada ? `${COLOR_NEG}14` : "rgba(255,255,255,0.04)",
               color: cargada ? COLOR_NEG : PALETA.muted,
             }}
-            title={`${p.n} comentarios · ${p.n_pos} positivos, ${p.n_neu} neutrales, ${p.n_neg} negativos (${p.pct_neg}% negativo)`}
+            title={`${p.n} comentarios · ${p.n_pos} positivos, ${p.n_neu} neutrales, ${p.n_neg} negativos (${pct(p.pct_neg)} negativo)`}
           >
             {p.texto}
-            <span className="ml-1 opacity-60">{p.n}</span>
+            <span className="ml-1 opacity-80">{p.n}</span>
           </span>
         );
       })}
@@ -211,8 +224,8 @@ const COLOR_POSTURA: Record<string, string> = {
 
 function PosturaCelda({ tramos }: { tramos: PosturaTramo[] | null }) {
   if (!tramos) return <span className="text-slate-500">—</span>;
-  const pct = (k: string) => tramos.find((t) => t.postura === k)?.pct ?? 0;
-  const saldo = Math.round(pct("favorable") - pct("adverso"));
+  const parte = (k: string) => tramos.find((t) => t.postura === k)?.pct ?? 0;
+  const saldo = Math.round(parte("favorable") - parte("adverso"));
   // Bajo ±3 puntos la dirección no significa nada: se muestra plano en vez de
   // dibujar una flecha que insinúa una tendencia inexistente.
   const plano = Math.abs(saldo) < 3;
@@ -223,23 +236,19 @@ function PosturaCelda({ tramos }: { tramos: PosturaTramo[] | null }) {
       : COLOR_POSTURA.adverso;
 
   return (
-    <span
-      className="flex items-center gap-1.5 tabular-nums"
+    <ConAyuda
+      texto={tramos.map((t) => `${t.etiqueta}: ${pct(t.pct)}`).join(" · ")}
+      className="tabular-nums"
       style={{ color }}
-      title={tramos.map((t) => `${t.etiqueta}: ${t.pct}%`).join(" · ")}
-      aria-label={
-        plano
-          ? "Sin inclinación"
-          : saldo > 0
-            ? `Favorable a la UCN, saldo ${saldo}`
-            : `Adverso a la UCN, saldo ${saldo}`
-      }
     >
-      <span aria-hidden="true" className="text-sm leading-none">
+      <span className="sr-only">
+        {plano ? "Sin inclinación, saldo " : saldo > 0 ? "Favorable a la UCN, saldo " : "Adverso a la UCN, saldo "}
+      </span>
+      <span aria-hidden="true" className="mr-1.5 text-sm leading-none">
         {plano ? "—" : saldo > 0 ? "▲" : "▼"}
       </span>
-      <span className="text-sm">{saldo > 0 ? `+${saldo}` : saldo}</span>
-    </span>
+      <span className="text-sm">{conSigno(saldo, 0)}</span>
+    </ConAyuda>
   );
 }
 
@@ -284,13 +293,13 @@ function Concentracion({ data }: { data: ConcentracionResponse }) {
                 de la unidad, comparado con el promedio, se lee sin glosario. */}
             <p className="text-sm leading-5 text-slate-400">
               En <span className="text-slate-100">{i.unidad_top}</span> es el{" "}
-              <span className="text-slate-100">{i.prevalencia_top}%</span> de lo que se
+              <span className="text-slate-100">{pct(i.prevalencia_top)}</span> de lo que se
               comenta
               {i.veces_sobre_promedio ? (
                 <>
                   {" "}—{" "}
-                  <span className="text-slate-100">{i.veces_sobre_promedio}×</span> más
-                  que en una unidad promedio ({i.prevalencia_media}%)
+                  <span className="text-slate-100">{num(i.veces_sobre_promedio)}×</span> más
+                  que en una unidad promedio ({pct(i.prevalencia_media)})
                 </>
               ) : null}
               .
@@ -321,7 +330,7 @@ function Concentracion({ data }: { data: ConcentracionResponse }) {
                     />
                   </span>
                   <span className="w-10 flex-none text-right text-xs tabular-nums text-slate-500">
-                    {b.v}%
+                    {pct(b.v)}
                   </span>
                 </div>
               ))}
@@ -331,7 +340,7 @@ function Concentracion({ data }: { data: ConcentracionResponse }) {
       </ul>
       <p className="mt-4 border-t border-slate-800 pt-2 text-sm leading-5 text-slate-500">
         Se comparan {data.unidades} unidades con {data.minimo_por_unidad} o más
-        comentarios ({nro(data.n_comentarios)} comentarios, el {data.cobertura_pct}% del
+        comentarios ({nro(data.n_comentarios)} comentarios, el {pct(data.cobertura_pct)} del
         período). El resto viene de cuentas sin unidad asignada —agrupaciones, centros
         de estudiantes— y no entra en esta comparación.
       </p>
@@ -398,7 +407,7 @@ export function PercepcionComparar({
     setError(null);
     try {
       const [sint, cc] = await Promise.all([
-        percepcionApi.sintesis(nivel, orden, filtro, opts),
+        percepcionApi.sintesisDelPeriodo(filtro, opts, { nivel, orden }),
         percepcionApi.concentracion(filtro, nivel, opts).catch(() => null),
       ]);
       if (ctrl.signal.aborted) return;
@@ -460,6 +469,10 @@ export function PercepcionComparar({
         </div>
       ) : null}
 
+      <Conclusion>
+        {conclusionComparar(data.areas, data.nivel_area as "facultad" | "departamento" | "campus", min)}
+      </Conclusion>
+
       {/* Controles del corte. Van arriba porque afectan a los DOS bloques. */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-white/10 bg-white/[0.03] px-4 py-2.5">
         <p className="text-sm leading-5 text-slate-400">
@@ -495,7 +508,7 @@ export function PercepcionComparar({
         </div>
       </div>
 
-      <SubPestanas opciones={SUB_COMPARAR} activa={sub} onCambio={setSub} />
+      <SubPestanas opciones={SUB_COMPARAR} activa={sub} onCambio={setSub}>
 
       {/* ───────────── POR ÁREA ───────────── */}
       {sub !== "estado" ? null : (
@@ -503,7 +516,7 @@ export function PercepcionComparar({
       <div className={CARD}>
         <TituloBloque
           titulo="Cómo está cada área"
-          vidaMedia={filtro.vidaMedia}
+          vidaMedia={0}
           extra={
             data.tema_filtrado ? (
               <span className="rounded border border-[color-mix(in_srgb,var(--portal-cyan)_30%,transparent)] bg-[color-mix(in_srgb,var(--portal-cyan)_10%,transparent)] px-2 py-0.5 text-xs font-semibold text-ucn-azul-claro">
@@ -515,7 +528,7 @@ export function PercepcionComparar({
         >
           El área es la CUENTA institucional donde se comentó, no la unidad de quien comenta.
           Cubre {nro(data.cobertura_area.n_con_area)} de {nro(data.cobertura_area.n_total)}{" "}
-          comentarios ({data.cobertura_area.pct}%): el resto no tiene esta dimensión asignada.
+          comentarios ({pct(data.cobertura_area.pct)}): el resto no tiene esta dimensión asignada.
         </TituloBloque>
 
         {data.areas.length > 0 && optAreas ? (
@@ -533,16 +546,19 @@ export function PercepcionComparar({
                     <th className="py-1 pr-4">Comentarios</th>
                     {/* La confianza va ANTES del índice a propósito: se lee
                         primero cuánto vale el número y recién después el número. */}
-                    <th className="py-1 pr-4">Confianza</th>
+                    <th className="py-1 pr-4">
+                      <ConAyuda texto="Combina cuántos comentarios hay (llega al máximo con 30) con qué tan seguro estuvo el modelo. Bajo 30 % el índice es referencial.">
+                        Confianza
+                      </ConAyuda>
+                    </th>
                     <th className="py-1 pr-4">Índice</th>
                     {/* Postura al lado del índice para que la brecha entre los dos
                         se lea sin buscar: tono positivo no es lo mismo que
                         favorable a la institución. */}
-                    <th
-                      className="py-1 pr-4"
-                      title="Saldo: % favorable menos % adverso. ▲ la unidad le suma a la UCN, ▼ le resta, — no se inclina. Pasa el cursor sobre cada valor para ver el desglose."
-                    >
-                      Postura
+                    <th className="py-1 pr-4">
+                      <ConAyuda texto="Saldo: % favorable menos % adverso. ▲ la unidad le suma a la UCN, ▼ le resta, — no se inclina. Toque cada valor para ver el desglose.">
+                        Postura
+                      </ConAyuda>
                     </th>
                     <th className="py-1 pr-4">Tema principal</th>
                     <th className="py-1 pr-4">Emoción</th>
@@ -553,7 +569,7 @@ export function PercepcionComparar({
                   {data.areas.map((a: SintesisArea) => (
                     <tr key={a.nombre} className="border-t border-white/5 text-slate-400">
                       <td className="py-1.5 pr-4">
-                        <span className={a.evidencia_suficiente ? "" : "opacity-60"}>{a.nombre}</span>
+                        <span className={a.evidencia_suficiente ? "" : "opacity-80"}>{a.nombre}</span>
                         {!a.evidencia_suficiente ? (
                           <span className="ml-2">
                             <SinEvidencia n={a.n_comentarios} minimo={min} />
@@ -571,17 +587,15 @@ export function PercepcionComparar({
                       <td className="py-1.5 pr-4">
                         {a.detalle_suprimido ? (
                           <span className="text-slate-500">Detalle oculto: pocos comentarios</span>
-                        ) : a.indice == null && a.n_comentarios > 0 && filtro.vidaMedia > 0 ? (
-                          <SinActividadReciente dias={filtro.vidaMedia} />
                         ) : (
                           <span
                             className="font-semibold tabular-nums"
                             style={{
                               color: colorIndice(a.indice),
-                              opacity: a.evidencia_suficiente ? 1 : 0.45,
+                              opacity: a.evidencia_suficiente ? 1 : 0.75,
                             }}
                           >
-                            {fmt(a.indice)}
+                            {num(a.indice)}
                           </span>
                         )}
                       </td>
@@ -622,8 +636,8 @@ export function PercepcionComparar({
                 </strong>{" "}
                 {areasSinCobertura.slice(0, 6).map((a) => a.nombre).join(", ")}
                 {areasSinCobertura.length > 6 ? ` y ${areasSinCobertura.length - 6} más` : ""}. Con
-                menos de {min} comentarios o confianza bajo 30%, su índice es referencial. Suele
-                indicar que falta ingestar la cuenta de esa unidad.
+                menos de {min} comentarios o confianza bajo 30 %, su índice es referencial. Suele
+                indicar que aún no se recogen los comentarios de la cuenta de esa unidad.
               </p>
             ) : null}
           </>
@@ -651,7 +665,7 @@ export function PercepcionComparar({
       {/* ───────────── POR TEMA ───────────── */}
       {sub !== "temas" ? null : (
       <div className={CARD}>
-        <TituloBloque titulo="De qué se habla" vidaMedia={filtro.vidaMedia}>
+        <TituloBloque titulo="De qué se habla" vidaMedia={0}>
           {orden === "peor"
             ? "Peor hablado primero en la tabla; el gráfico ordena por volumen."
             : "Más comentado primero."}{" "}
@@ -680,7 +694,7 @@ export function PercepcionComparar({
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold text-slate-100">{t.etiqueta}</span>
                         <span className="text-sm text-slate-400">
-                          {nro(t.n_comentarios)} · {t.share_pct}% de la conversación
+                          {nro(t.n_comentarios)} · {pct(t.share_pct)} de la conversación
                         </span>
                         {!t.evidencia_suficiente ? (
                           <SinEvidencia n={t.n_comentarios} minimo={min} />
@@ -698,7 +712,7 @@ export function PercepcionComparar({
                                 t.emocion_dominante.etiqueta,
                               )}
                             </strong>{" "}
-                            ({t.emocion_dominante.pct}%)
+                            ({pct(t.emocion_dominante.pct)})
                           </>
                         ) : (
                           "Sin emoción registrada"
@@ -741,6 +755,7 @@ export function PercepcionComparar({
           promedio y vaivenes. Estaba montada en Simulación aunque su propio
           docstring decía que vivía acá. */}
       {sub !== "movimiento" ? null : <PercepcionVolatilidad />}
+      </SubPestanas>
     </div>
   );
 }

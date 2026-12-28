@@ -26,6 +26,8 @@ import type {
   TerminosResponse,
 } from "../lib/percepcion";
 import { esCancelacion, percepcionApi } from "../lib/percepcion";
+import { conclusionAlertas, unidadDeteccion } from "../lib/percepcionConclusiones";
+import { nivelSeveridad, num, pct } from "../lib/percepcionFormato";
 import {
   BarraSentimiento,
   CARD,
@@ -33,13 +35,14 @@ import {
   COLOR_NEG,
   COLOR_NEU,
   COLOR_POS,
+  ConAyuda,
+  Conclusion,
   Delta,
   Indice,
   TituloBloque,
   SubPestanas,
   colorIndice,
   fechaCorta,
-  fmt,
   nro,
   Esqueleto,
 } from "./PercepcionUI";
@@ -119,26 +122,25 @@ function SenalesVigilancia({ data, vidaMedia }: { data: TerminosResponse; vidaMe
         vidaMedia={vidaMedia}
         extra={
           <span className="rounded border border-[var(--alerta-media)] bg-[var(--ucn-tierra-suave)] px-2 py-0.5 text-xs font-semibold text-ucn-tierra-clara">
-            léxico fijo y auditable
+            lista fija de términos
           </span>
         }
       >
         Menciones de <strong className="text-slate-400">paro, toma, petitorio, asamblea y
         movilización</strong>, contadas aparte del clasificador temático —donde hoy quedan
         repartidas entre “Académico”, “Organización estudiantil” y “Otros”, y no se ven.
-        {" "}<strong className="text-slate-400">No intervienen en el índice</strong>: la
-        fórmula del Termómetro queda intacta.
+        {" "}<strong className="text-slate-400">No intervienen en el índice</strong>.
       </TituloBloque>
 
       {data.familias.length === 0 ? (
         <p className="py-4 text-center text-sm text-slate-500">
-          Ninguna mención del léxico crítico en este período
+          Ninguna mención de términos de conflicto en este período
           {g.n_comentarios > 0 ? ` (${nro(g.n_comentarios)} comentarios revisados).` : "."}
         </p>
       ) : (
         <>
           <p className="mb-3 text-sm text-ucn-tierra-clara">
-            {nro(g.n_con_termino)} de {nro(g.n_comentarios)} comentarios ({g.pct}%) mencionan
+            {nro(g.n_con_termino)} de {nro(g.n_comentarios)} comentarios ({pct(g.pct)}) mencionan
             alguno de estos términos
             {g.n_humor > 0 ? `, ${g.n_humor} en tono de broma` : ""}.
           </p>
@@ -175,12 +177,12 @@ function SenalesVigilancia({ data, vidaMedia }: { data: TerminosResponse; vidaMe
                         {nSerio === 1 ? "mención en serio" : "menciones en serio"}
                       </span>
                       {(f.n_humor ?? 0) > 0 ? (
-                        <span
+                        <ConAyuda
+                          texto="El modelo las leyó como humor o ironía. No entran en el cálculo, pero se muestran: la ironía se detecta mal y puede ser sarcasmo amargo."
                           className="rounded border border-white/10 px-2 py-0.5 text-xs text-slate-500"
-                          title="El modelo las leyó como humor o ironía. No entran en el cálculo, pero se muestran: la ironía se detecta mal y puede ser sarcasmo amargo."
                         >
                           +{f.n_humor} en broma
-                        </span>
+                        </ConAyuda>
                       ) : null}
                       {f.es_nuevo ? (
                         <span className="rounded border border-[var(--ucn-azul-borde)] bg-[var(--ucn-azul-suave)] px-2 py-0.5 text-xs font-semibold text-ucn-azul-claro">
@@ -261,8 +263,8 @@ function SenalesVigilancia({ data, vidaMedia }: { data: TerminosResponse; vidaMe
             })}
           </ul>
           <p className="mt-3 text-sm leading-4 text-slate-500">
-            Por privacidad, los comentarios se muestran como etiquetas (sentimiento, tema, emoción), sin texto ni autor. El léxico está versionado en
-            el código y se revisa como cualquier otro cambio.
+            Por privacidad, los comentarios se muestran como etiquetas (sentimiento, tema, emoción), sin texto ni autor. La lista de términos es fija y la
+            mantiene el equipo DAI.
           </p>
         </>
       )}
@@ -321,7 +323,7 @@ function ChipNivel({ a }: { a: AnomaliaItem }) {
   const ayuda = [
     esAlerta
       ? "Alguien nombra paro, toma o asamblea en un comentario negativo."
-      : "La negatividad de la semana se apartó de su historia reciente.",
+      : "La negatividad del período se apartó de su historia reciente.",
     a.lead_esperado_dias != null
       ? `Suele avisar con ${a.lead_esperado_dias} días de anticipación` +
         (rango ? ` (rango medido ${rango[0]}–${rango[1]}).` : ".")
@@ -334,8 +336,9 @@ function ChipNivel({ a }: { a: AnomaliaItem }) {
     .filter(Boolean)
     .join(" ");
   return (
-    <span className="flex flex-col gap-0.5" title={ayuda}>
-      <span
+    <span className="flex flex-col items-start gap-0.5">
+      <ConAyuda
+        texto={ayuda}
         className="w-fit rounded px-2 py-0.5 text-xs font-medium"
         style={{
           color: esAlerta ? COLOR_NEG : COLOR_COPPER,
@@ -344,10 +347,10 @@ function ChipNivel({ a }: { a: AnomaliaItem }) {
         }}
       >
         {esAlerta ? "Alerta" : "Atención"}
-      </span>
+      </ConAyuda>
       {a.lead_esperado_dias != null ? (
         <span className="text-xs tabular-nums text-slate-500">
-          ~{a.lead_esperado_dias} d antes
+          suele avisar ~{a.lead_esperado_dias} días antes
         </span>
       ) : null}
     </span>
@@ -383,8 +386,8 @@ function RendimientoMedido({ cfg }: { cfg?: AnomaliasConfig }) {
       enciende en <strong className="text-slate-400">{m.detecta} de los {m.evaluables}</strong>{" "}
       episodios de conflicto con ventana evaluable, con{" "}
       <strong className="text-slate-400">{m.lead_mediano} días</strong> de anticipación mediana,{" "}
-      <strong className="text-slate-400">{m.falsas_anio.toFixed(1)}</strong> falsas alarmas por
-      año y <strong className="text-slate-400">{Math.round(100 * m.precision)}%</strong> de
+      <strong className="text-slate-400">{num(m.falsas_anio)}</strong> falsas alarmas por
+      año y <strong className="text-slate-400">{pct(Math.round(100 * m.precision))}</strong> de
       precisión. Encender no siempre es anticipar: dos de esos episodios se marcan el mismo
       día — un shock externo no se gesta en los comentarios.
     </p>
@@ -430,14 +433,14 @@ function SemanasAnomalas({
       <RendimientoMedido cfg={cfg} />
       {items.length === 0 ? (
         <p className="py-4 text-center text-sm text-slate-500">
-          Ninguna semana se apartó de su historia reciente en este período.
+          Ningún período se apartó de su historia reciente.
         </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs text-slate-500">
-                <th className="py-1 pr-4">Quincena</th>
+                <th className="py-1 pr-4">{cfg && cfg.unidad_semanas === 1 ? "Semana" : "Quincena"}</th>
                 <th className="py-1 pr-4">Nivel</th>
                 <th className="py-1 pr-4">Severidad</th>
                 <th className="py-1 pr-4">Por qué</th>
@@ -459,10 +462,7 @@ function SemanasAnomalas({
                   </td>
                   <td className="py-1.5 pr-4"><ChipNivel a={a} /></td>
                   <td className="py-1.5 pr-4">
-                    <span
-                      className="flex items-center gap-2"
-                      title={`Severidad ${Math.round(100 * a.severidad)}%`}
-                    >
+                    <span className="flex items-center gap-2">
                       <span className="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-white/[0.06]">
                         <span
                           className="block h-full rounded-full"
@@ -472,32 +472,36 @@ function SemanasAnomalas({
                           }}
                         />
                       </span>
-                      <span className="text-xs tabular-nums text-slate-400">
-                        {a.severidad.toFixed(2)}
-                      </span>
+                      <span className="text-sm text-slate-400">{nivelSeveridad(a.severidad)}</span>
                     </span>
+                    <details className="text-sm text-slate-500">
+                      <summary className="cursor-pointer whitespace-nowrap">detalle técnico</summary>
+                      <span className="block whitespace-nowrap tabular-nums">
+                        severidad {num(a.severidad, 2)} (de 0 a 1)
+                      </span>
+                      {a.z_indice != null ? (
+                        <span className="block whitespace-nowrap tabular-nums">z del índice {num(a.z_indice)}</span>
+                      ) : null}
+                    </details>
                   </td>
                   <td className="py-1.5 pr-4">
                     <span className="flex flex-wrap gap-1">
                       {a.motivos.map((m) => (
-                        <span
+                        <ConAyuda
                           key={m}
+                          texto={MOTIVO_AYUDA[m] ?? m}
                           className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs text-slate-400"
-                          title={MOTIVO_AYUDA[m] ?? m}
                         >
                           {MOTIVO_LABEL[m] ?? m}
-                        </span>
+                        </ConAyuda>
                       ))}
                     </span>
                   </td>
                   <td className="py-1.5 pr-4 tabular-nums" style={{ color: colorIndice(a.indice) }}>
-                    {fmt(a.indice)}
-                    {a.z_indice != null ? (
-                      <span className="ml-1 text-sm text-slate-500">z {fmt(a.z_indice, 1)}</span>
-                    ) : null}
+                    {num(a.indice)}
                   </td>
                   <td className="py-1.5 pr-4 tabular-nums text-slate-400">
-                    {a.pct_neg == null ? "—" : `${a.pct_neg.toFixed(1)}%`}
+                    {pct(a.pct_neg)}
                   </td>
                   {/* Negativas sobre el total de menciones serias: es el
                       discriminante real. Con cero negativas igual se escribe
@@ -524,15 +528,23 @@ function SemanasAnomalas({
   );
 }
 
-export function PercepcionAlertas({ filtro }: { filtro: Filtro }) {
+export function PercepcionAlertas({
+  filtro, sub, onSub,
+}: {
+  filtro: Filtro;
+  /** Controlled by the panel so it can travel in the page address. */
+  sub: "dicho" | "periodos";
+  onSub: (s: "dicho" | "periodos") => void;
+}) {
   const [terminos, setTerminos] = useState<TerminosResponse | null>(null);
-  const [sub, setSub] = useState<"dicho" | "periodos">("dicho");
   const [anomalias, setAnomalias] = useState<AnomaliaItem[]>([]);
   // La configuracion viene con los datos: la unidad de deteccion es ajustable
   // por entorno y el panel tiene que declarar con cual esta mirando.
   const [cfgAnomalias, setCfgAnomalias] = useState<AnomaliasConfig | undefined>();
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A failed block is not the same as an empty one in the opening sentence.
+  const [sinAnomalias, setSinAnomalias] = useState(false);
 
   const nueva = useSolicitudVigente();
   const cargar = useCallback(async () => {
@@ -550,6 +562,7 @@ export function PercepcionAlertas({ filtro }: { filtro: Filtro }) {
       if (ctrl.signal.aborted) return;
       if (t === null && a === null) throw new Error("No se pudieron cargar las alertas.");
       setTerminos(t);
+      setSinAnomalias(a === null);
       setAnomalias(a?.items ?? []);
       setCfgAnomalias(a?.config);
     } catch (e) {
@@ -577,8 +590,7 @@ export function PercepcionAlertas({ filtro }: { filtro: Filtro }) {
     );
   }
 
-  const nAlertas = anomalias.length;
-  const nFamilias = terminos?.familias.length ?? 0;
+  const unidad = unidadDeteccion(cfgAnomalias?.unidad_semanas ?? 2);
 
   return (
     <div
@@ -593,17 +605,13 @@ export function PercepcionAlertas({ filtro }: { filtro: Filtro }) {
         </div>
       ) : null}
 
-      {nAlertas === 0 && nFamilias === 0 ? (
-        <div className={`${CARD} border-[var(--ucn-azul-borde)]`}>
-          <div className="py-6 text-center">
-            <p className="text-sm font-medium text-slate-100">Sin alertas en este período</p>
-            <p className="mt-1 text-sm text-slate-500">
-              Ninguna semana se apartó de su historia reciente y no hay menciones del léxico
-              crítico. Amplía el rango si quieres revisar más atrás.
-            </p>
-          </div>
-        </div>
-      ) : null}
+      <Conclusion>
+        {conclusionAlertas({
+          anomalias: sinAnomalias ? null : anomalias,
+          unidadSemanas: cfgAnomalias?.unidad_semanas ?? 2,
+          nMenciones: terminos ? terminos.global?.n_con_termino ?? 0 : null,
+        })}
+      </Conclusion>
 
       {/* Dos preguntas distintas, y por eso se turnan. Los dos bloques son largos
           —el léxico lista cinco familias con sus ejemplos, la detección lista hasta
@@ -611,7 +619,15 @@ export function PercepcionAlertas({ filtro }: { filtro: Filtro }) {
           otro. El orden no es alfabético: primero lo que se está DICIENDO, que es
           la señal más precisa (86 % de acierto) y la que un director puede leer
           sin saber estadística. */}
-      <SubPestanas opciones={SUB_ALERTAS} activa={sub} onCambio={setSub} />
+      <SubPestanas
+        opciones={SUB_ALERTAS.map((o) =>
+          o.id === "periodos" && unidad.singular !== "quincena"
+            ? { ...o, label: `¿Qué ${unidad.singular} se salió de lo normal?` }
+            : o,
+        )}
+        activa={sub}
+        onCambio={onSub}
+      >
 
       {sub === "dicho" && terminos ? (
         <SenalesVigilancia data={terminos} vidaMedia={filtro.vidaMedia} />
@@ -619,13 +635,14 @@ export function PercepcionAlertas({ filtro }: { filtro: Filtro }) {
       {sub === "dicho" && !terminos ? (
         <div className={CARD}>
           <p className="py-6 text-center text-sm text-slate-500">
-            Sin menciones del léxico de conflicto en este período.
+            No se pudieron cargar las menciones de términos de conflicto.
           </p>
         </div>
       ) : null}
       {sub === "periodos" ? (
         <SemanasAnomalas items={anomalias} vidaMedia={filtro.vidaMedia} cfg={cfgAnomalias} />
       ) : null}
+      </SubPestanas>
     </div>
   );
 }

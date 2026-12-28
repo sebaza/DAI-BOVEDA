@@ -429,7 +429,7 @@ describe("pista de una fila", () => {
   });
   it("textoEsperado escribe el punto y el rango en puntos enteros", () => {
     const base = filasPaso(cerrada(2018), hist, null, null)[0];
-    assert.equal(textoEsperado({ ...base, esperado: { lo: 0.83, hi: 0.92, punto: 0.88 } }), "88 % (83–92)");
+    assert.equal(textoEsperado({ ...base, esperado: { lo: 0.83, hi: 0.92, punto: 0.88 } }), "88 % (entre 83 y 92)");
     assert.equal(textoEsperado({ ...base, esperado: null }), null);
   });
 });

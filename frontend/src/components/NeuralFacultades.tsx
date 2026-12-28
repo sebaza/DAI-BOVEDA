@@ -1,25 +1,27 @@
 "use client";
 
-// Pestaña «Modelo por facultad»: elige una facultad o un programa y ve, para cada tarea (T1 a T6), qué porcentaje de
-// estudiantes vivió la situación («Lo que ocurrió») y cuánto lo anticipó el modelo conservado. Debajo, una tabla para comparar
-// todas las facultades (o todos los programas) de un vistazo.
+// Pestaña «Modelo por facultad»: elija una facultad o un programa y vea, para cada tarea (T1 a T6), qué porcentaje de
+// estudiantes vivió la situación («Lo que ocurrió») y cuánto lo anticipó el modelo conservado. Debajo, siempre, una tabla que
+// compara todas las facultades (o los programas). La elección es la población compartida del módulo.
 // Solo agregados: nunca una persona. Se muestran todos los grupos; los de menos de 10 llevan la marca «pocos casos».
 import { useMemo, useState } from "react";
 
 import type { FacultadFiltro, GrupoTarea, ProgramaFiltro } from "../lib/neural";
 import {
-  cargarFacultades, cargarProgramas, etiquetaPrograma, facultadInicial, programaInicial,
-  type DatosFacultades, type DatosProgramas, type DatosTareaFacultad, type NivelVista, type ProgramaInfo,
+  cargarFacultades, cargarProgramas, etiquetaPrograma,
+  type DatosFacultades, type DatosProgramas, type DatosTareaFacultad, type NivelVista,
 } from "../lib/neuralFacultades";
-import { mostrarComparacion } from "../lib/neuralFacultadesComparacion";
+import { filtrarComparacion } from "../lib/neuralFacultadesComparacion";
+import { contar } from "../lib/neuralFormato";
 import { NOMBRE_CORTO, intervaloEsperada, intervaloObservada } from "../lib/neuralGraficosTareas";
 import {
   EVENTO_FACULTAD, FACULTAD_TEXTOS, FICHA_SIMPLE, etiquetaEvaluacion, lecturaBrecha, llenar, momentoSimple,
 } from "../lib/neuralLenguaSimple";
+import { COLOR_TAREA } from "../lib/paletaHistorico";
 import { Semaforo } from "./NeuralModelosSemaforo";
-import { BuscadorPoblacion, UCN, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
+import { NeuralSelectorPoblacion, UCN, resolverFiltro, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
 import {
-  CARD, Carga, ETIQUETA_CAMPO, FILA, INPUT, LeyendaPocosCasos, PocosCasos, SELECT, Segmentado, TD, TH, TablaScroll, Titulo, Vacio, entero,
+  CARD, Carga, ETIQUETA_CAMPO, FILA, INPUT, LeyendaPocosCasos, PocosCasos, Segmentado, TD, TH, TablaScroll, Titulo, Vacio, entero,
   pct, useCarga,
 } from "./NeuralUI";
 
@@ -31,67 +33,24 @@ const OPCIONES_NIVEL: readonly { id: NivelVista; label: string }[] = [
 /** Palabras del nivel elegido, para no repetir textos casi idénticos. */
 const PALABRAS = {
   facultad: { art: "la facultad", Este: "Esta facultad", plural: "facultades", todos: "todas las facultades" },
-  programa: { art: "el programa", Este: "Este programa", plural: "programas", todos: "todos los programas" },
+  programa: { art: "el programa", Este: "Este programa", plural: "programas", todos: "los programas" },
 } as const;
 
-/**
- * `seleccion` es la población que la persona eligió en otras pestañas: con un programa abre a nivel programa en ese programa; con
- * solo una facultad, a nivel facultad en esa facultad. Después los controles de esta pestaña son propios y no la modifican; si la
- * selección compartida cambia mientras tanto, la pestaña la vuelve a tomar. El buscador sí la modifica (igual que el de las otras
- * pestañas): elegir un resultado fija el nivel y el grupo de aquí y escribe la selección compartida.
- */
+const ID_CIFRAS = "neural-fac-cifras";
+
 export function NeuralFacultades({ seleccion, onSeleccion }: { seleccion: SeleccionPoblacion; onSeleccion: (s: SeleccionPoblacion) => void }) {
   const [nivel, setNivel] = useState<NivelVista>(seleccion.programa !== null ? "programa" : "facultad");
-  const [programaVisitado, setProgramaVisitado] = useState(seleccion.programa !== null);
-  // Cada nivel se carga una sola vez (el de programas solo cuando se pide) y su selección se conserva al alternar.
   const estadoF = useCarga((s) => cargarFacultades(s), []);
-  const estadoP = useCarga((s) => cargarProgramas(s), [], programaVisitado);
-  const [facultad, setFacultad] = useState<string | null>(seleccion.facultad);
-  const [programa, setPrograma] = useState<string | null>(seleccion.programa);
-  const [tomada, setTomada] = useState(seleccion);
-  // Aviso de que el programa compartido no está aquí y se abrió su facultad; se borra al elegir algo en esta pestaña.
-  const [aviso, setAviso] = useState<string | null>(null);
-  const [revisada, setRevisada] = useState<string | null>(null);
-  if (tomada.facultad !== seleccion.facultad || tomada.programa !== seleccion.programa) {
-    setTomada(seleccion);
-    setAviso(null);
-    setFacultad(seleccion.facultad);
-    setPrograma(seleccion.programa);
-    // Sin programa (una facultad o Toda la UCN) se pasa siempre a nivel facultad: con Toda la UCN muestra el aviso de que esta pestaña
-    // no tiene esa población, nunca un programa ni una facultad que la persona no eligió.
-    if (seleccion.programa !== null) { setProgramaVisitado(true); setNivel("programa"); }
-    else setNivel("facultad");
+  const estadoP = useCarga((s) => cargarProgramas(s), []);
+  // A programme chosen anywhere (search, selector, another tab) opens the programme level.
+  const [visto, setVisto] = useState(seleccion.programa);
+  if (visto !== seleccion.programa) {
+    setVisto(seleccion.programa);
+    if (seleccion.programa !== null) setNivel("programa");
   }
 
-  // Un programa compartido que esta pestaña no trae: si se conoce su facultad y esta pestaña la trae, se abre a nivel facultad en ella.
-  // Si no, se queda a nivel programa con el aviso de siempre (nunca se muestra otro programa sin decirlo).
-  const clave = `${seleccion.facultad}|${seleccion.programa}`;
-  if (revisada !== clave && nivel === "programa" && programa !== null && programa === seleccion.programa && estadoP.fase === "ok"
-    && !estadoP.datos.programas.some((p) => p.codigo === programa)) {
-    if (seleccion.facultad === UCN) setRevisada(clave);
-    else if (estadoF.fase === "ok") {
-      setRevisada(clave);
-      if (estadoF.datos.facultades.includes(seleccion.facultad)) {
-        setNivel("facultad");
-        setFacultad(seleccion.facultad);
-        setAviso(llenar(FACULTAD_TEXTOS.programaAFacultad, {
-          programa: `${seleccion.nombrePrograma ?? programa} (${programa})`, facultad: seleccion.facultad,
-        }));
-      }
-    }
-  }
-
-  const cambiarNivel = (n: NivelVista) => {
-    if (n === "programa") setProgramaVisitado(true);
-    setAviso(null);
-    setNivel(n);
-  };
-  const elegirFacultad = (f: string) => { setAviso(null); setFacultad(f); };
-  const elegirPrograma = (c: string) => { setAviso(null); setPrograma(c); };
-
-  // Lista del buscador: las facultades y los programas con cifras de ESTA pestaña. Es nula (el buscador avisa «Cargando…») hasta que se
-  // conocen ambas; los programas se cargan recién al enfocar el buscador (`onActivar`).
-  const jerarquiaBuscador = useMemo<FacultadFiltro[] | null>(() => {
+  // Faculties and programmes with figures in THIS tab; null until both are known.
+  const jerarquia = useMemo<FacultadFiltro[] | null>(() => {
     if (estadoF.fase === "cargando" || estadoP.fase === "cargando") return null;
     const grupos = new Map<string, ProgramaFiltro[]>();
     if (estadoF.fase === "ok") for (const f of estadoF.datos.facultades) grupos.set(f, []);
@@ -100,63 +59,44 @@ export function NeuralFacultades({ seleccion, onSeleccion }: { seleccion: Selecc
     }
     return [...grupos.entries()].map(([facultad, programas]) => ({ facultad, programas }));
   }, [estadoF, estadoP]);
-  const buscar = (s: SeleccionPoblacion) => {
-    setAviso(null);
-    setFacultad(s.facultad);
-    setPrograma(s.programa);
-    if (s.programa !== null) { setProgramaVisitado(true); setNivel("programa"); } else setNivel("facultad");
+  const sel = resolverFiltro(seleccion, jerarquia).seleccion;
+
+  // A name in the table updates the cards above and takes the view and the focus to them.
+  const elegir = (s: SeleccionPoblacion) => {
     onSeleccion(s);
+    requestAnimationFrame(() => {
+      const el = document.getElementById(ID_CIFRAS);
+      el?.scrollIntoView({ block: "start" });
+      el?.focus({ preventScroll: true });
+    });
   };
 
-  // La tabla que compara todos los grupos solo va con «Toda la UCN»: con una facultad o un programa elegidos se oculta.
-  const comparar = mostrarComparacion({ nivel, facultad, programa });
   return (
     <div className="space-y-5">
-      <section className={CARD} aria-label="Buscar facultad o programa">
-        <BuscadorPoblacion idPrefijo="neural-fac" jerarquia={jerarquiaBuscador} onSeleccion={buscar} onActivar={() => setProgramaVisitado(true)} />
-      </section>
-      <section className={CARD} aria-label="Elegir nivel">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="text-xs font-medium text-slate-400">Ver por</span>
-          <Segmentado opciones={OPCIONES_NIVEL} valor={nivel} onCambio={cambiarNivel} etiqueta="Ver por facultad o por programa" />
+      <NeuralSelectorPoblacion
+        idPrefijo="neural-fac" jerarquia={jerarquia} seleccion={sel} onSeleccion={onSeleccion}
+        programaSinDatos={false} facultadSinDatos={false} sinPrograma={nivel === "facultad"}
+      >
+        <div>
+          <span className={ETIQUETA_CAMPO}>Ver por</span>
+          <Segmentado opciones={OPCIONES_NIVEL} valor={nivel} onCambio={setNivel} etiqueta="Ver por facultad o por programa" />
         </div>
-      </section>
-      {aviso ? <p role="status" className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{aviso}</p> : null}
+      </NeuralSelectorPoblacion>
       {nivel === "facultad" ? (
         <Carga estado={estadoF} filas={5} alto="h-10">
           {(d) => (d.facultades.length === 0
-            ? <Vacio titulo="Sin cifras por facultad">Las tareas exportadas no traen cifras por facultad.</Vacio>
-            : <VistaFacultad datos={d} facultad={facultadVigente(d, facultad)} onElegir={elegirFacultad} nota={notaFacultad(d, facultad, seleccion)} comparar={comparar} />)}
+            ? <Vacio titulo="Sin cifras por facultad">Aún no hay cifras por facultad publicadas.</Vacio>
+            : <VistaFacultad datos={d} sel={sel} onElegir={elegir} />)}
         </Carga>
       ) : (
         <Carga estado={estadoP} filas={5} alto="h-10">
           {(d) => (d.programas.length === 0
-            ? <Vacio titulo="Sin cifras por programa">Las tareas exportadas no traen cifras por programa.</Vacio>
-            : <VistaPrograma datos={d} programa={programaVigente(d, programa)} onElegir={elegirPrograma} nota={notaPrograma(d, programa, seleccion)} comparar={comparar} />)}
+            ? <Vacio titulo="Sin cifras por programa">Aún no hay cifras por programa publicadas.</Vacio>
+            : <VistaPrograma datos={d} sel={sel} onElegir={elegir} />)}
         </Carga>
       )}
     </div>
   );
-}
-
-/** La facultad elegida si esta pestaña trae cifras para ella; si no, la que tiene más tareas (esta pestaña no ofrece lo que no tiene). */
-function facultadVigente(d: DatosFacultades, f: string | null): string {
-  return f !== null && d.facultades.includes(f) ? f : facultadInicial(d);
-}
-function programaVigente(d: DatosProgramas, c: string | null): string {
-  return c !== null && d.programas.some((p) => p.codigo === c) ? c : programaInicial(d);
-}
-
-/** Aviso cuando la selección compartida pide algo que esta pestaña no trae (y la persona aún no eligió otra cosa aquí). */
-function notaFacultad(d: DatosFacultades, f: string | null, sel: SeleccionPoblacion): string | null {
-  if (f === null || f !== sel.facultad || d.facultades.includes(f)) return null;
-  if (f === UCN) return llenar(FACULTAD_TEXTOS.sinDatosUcn, { otra: facultadVigente(d, f) });
-  return llenar(FACULTAD_TEXTOS.sinDatosFacultad, { facultad: f, otra: facultadVigente(d, f) });
-}
-function notaPrograma(d: DatosProgramas, c: string | null, sel: SeleccionPoblacion): string | null {
-  if (c === null || c !== sel.programa || d.programas.some((p) => p.codigo === c)) return null;
-  const otro = d.programas.find((p) => p.codigo === programaVigente(d, c));
-  return llenar(FACULTAD_TEXTOS.sinDatosPrograma, { programa: `${sel.nombrePrograma ?? c} (${c})`, otro: otro ? etiquetaPrograma(otro) : "otro programa" });
 }
 
 function textoCobertura(nivel: NivelVista, conDatos: number, total: number): string {
@@ -164,65 +104,35 @@ function textoCobertura(nivel: NivelVista, conDatos: number, total: number): str
   return `Hay cifras para ${conDatos} de ${total} tareas; en las demás no hay cifras para ${PALABRAS[nivel].art}.`;
 }
 
-// ---------------------------------------------------------------------------
-// Nivel facultad
-// ---------------------------------------------------------------------------
-function VistaFacultad({ datos, facultad, onElegir, nota, comparar }: { datos: DatosFacultades; facultad: string; onElegir: (f: string) => void; nota: string | null; comparar: boolean }) {
-  const conDatos = datos.tareas.filter((t) => t.porGrupo.has(facultad)).length;
+function VistaFacultad({ datos, sel, onElegir }: { datos: DatosFacultades; sel: SeleccionPoblacion; onElegir: (s: SeleccionPoblacion) => void }) {
+  const clave = datos.facultades.includes(sel.facultad) ? sel.facultad : null;
   const filas = useMemo(() => datos.facultades.map((f) => ({ clave: f, etiqueta: f, facultad: null })), [datos.facultades]);
   return (
-    <>
-      <section className={CARD} aria-label="Elegir facultad">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,26rem)_1fr] sm:items-end">
-          <div>
-            <label htmlFor="neural-facultad" className={ETIQUETA_CAMPO}>Facultad</label>
-            <select id="neural-facultad" className={SELECT} value={facultad} onChange={(e) => onElegir(e.target.value)}>
-              {datos.facultades.map((f) => <option key={f} value={f}>{f}</option>)}
-            </select>
-          </div>
-          <p className="text-sm leading-6 text-[var(--portal-muted)]" aria-live="polite">{textoCobertura("facultad", conDatos, datos.tareas.length)}</p>
-        </div>
-        {nota ? <p role="status" className="mt-3 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{nota}</p> : null}
-      </section>
-      <Detalle nivel="facultad" tareas={datos.tareas} clave={facultad} filas={filas} onElegir={onElegir} comparar={comparar} />
-    </>
+    <Detalle
+      nivel="facultad" tareas={datos.tareas} clave={clave} titulo={clave ?? ""} filas={filas}
+      aviso={clave !== null ? null : sel.facultad === UCN ? FACULTAD_TEXTOS.elijaFacultad : llenar(FACULTAD_TEXTOS.sinDatosFacultad, { facultad: sel.facultad })}
+      onElegir={(f) => onElegir({ facultad: f, programa: null, nombrePrograma: null })}
+    />
   );
 }
 
-// ---------------------------------------------------------------------------
-// Nivel programa
-// ---------------------------------------------------------------------------
-function VistaPrograma({ datos, programa, onElegir, nota, comparar }: { datos: DatosProgramas; programa: string; onElegir: (c: string) => void; nota: string | null; comparar: boolean }) {
-  const conDatos = datos.tareas.filter((t) => t.porGrupo.has(programa)).length;
-  const porFacultad = useMemo(() => {
-    const m = new Map<string, ProgramaInfo[]>();
-    for (const p of datos.programas) m.set(p.facultad, [...(m.get(p.facultad) ?? []), p]);
-    return [...m.entries()];
-  }, [datos.programas]);
+function VistaPrograma({ datos, sel, onElegir }: { datos: DatosProgramas; sel: SeleccionPoblacion; onElegir: (s: SeleccionPoblacion) => void }) {
+  const elegido = datos.programas.find((p) => p.codigo === sel.programa) ?? null;
   const filas = useMemo(
     () => datos.programas.map((p) => ({ clave: p.codigo, etiqueta: etiquetaPrograma(p), facultad: p.facultad })),
     [datos.programas],
   );
   return (
-    <>
-      <section className={CARD} aria-label="Elegir programa">
-        <div className="grid gap-3 sm:grid-cols-[minmax(0,32rem)_1fr] sm:items-end">
-          <div>
-            <label htmlFor="neural-programa" className={ETIQUETA_CAMPO}>Programa</label>
-            <select id="neural-programa" className={SELECT} value={programa} onChange={(e) => onElegir(e.target.value)}>
-              {porFacultad.map(([fac, ps]) => (
-                <optgroup key={fac} label={fac}>
-                  {ps.map((p) => <option key={p.codigo} value={p.codigo}>{etiquetaPrograma(p)}</option>)}
-                </optgroup>
-              ))}
-            </select>
-          </div>
-          <p className="text-sm leading-6 text-[var(--portal-muted)]" aria-live="polite">{textoCobertura("programa", conDatos, datos.tareas.length)}</p>
-        </div>
-        {nota ? <p role="status" className="mt-3 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{nota}</p> : null}
-      </section>
-      <Detalle nivel="programa" tareas={datos.tareas} clave={programa} filas={filas} onElegir={onElegir} comparar={comparar} />
-    </>
+    <Detalle
+      nivel="programa" tareas={datos.tareas} clave={elegido?.codigo ?? null} titulo={elegido ? etiquetaPrograma(elegido) : ""} filas={filas}
+      facultad={sel.facultad === UCN ? null : sel.facultad}
+      aviso={elegido ? null : sel.programa === null ? FACULTAD_TEXTOS.elijaPrograma
+        : llenar(FACULTAD_TEXTOS.sinDatosPrograma, { programa: `${sel.nombrePrograma ?? sel.programa} (${sel.programa})` })}
+      onElegir={(c) => {
+        const p = datos.programas.find((x) => x.codigo === c);
+        if (p) onElegir({ facultad: p.facultad, programa: p.codigo, nombrePrograma: p.nombre });
+      }}
+    />
   );
 }
 
@@ -231,22 +141,31 @@ function VistaPrograma({ datos, programa, onElegir, nota, comparar }: { datos: D
 // ---------------------------------------------------------------------------
 interface FilaComparar { clave: string; etiqueta: string; facultad: string | null }
 
-function Detalle({ nivel, tareas, clave, filas, onElegir, comparar }: {
-  nivel: NivelVista; tareas: DatosTareaFacultad[]; clave: string; filas: FilaComparar[]; onElegir: (c: string) => void; comparar: boolean;
+function Detalle({ nivel, tareas, clave, titulo, aviso, filas, facultad = null, onElegir }: {
+  nivel: NivelVista; tareas: DatosTareaFacultad[]; clave: string | null; titulo: string; aviso: string | null;
+  filas: FilaComparar[]; facultad?: string | null; onElegir: (c: string) => void;
 }) {
   const w = PALABRAS[nivel];
+  const conDatos = clave === null ? 0 : tareas.filter((t) => t.porGrupo.has(clave)).length;
   return (
     <>
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {tareas.map((t) => <TarjetaTarea key={t.tarea} t={t} nivel={nivel} clave={clave} />)}
-      </div>
+      {clave !== null ? (
+        <section id={ID_CIFRAS} tabIndex={-1} className="scroll-mt-24 space-y-3 focus:outline-none" aria-labelledby={`${ID_CIFRAS}-titulo`}>
+          <div>
+            <h2 id={`${ID_CIFRAS}-titulo`} className="text-lg font-semibold leading-7 text-[var(--portal-fg)]">{titulo}</h2>
+            <p className="text-sm leading-6 text-[var(--portal-muted)]" aria-live="polite">{textoCobertura(nivel, conDatos, tareas.length)}</p>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {tareas.map((t) => <TarjetaTarea key={t.tarea} t={t} nivel={nivel} clave={clave} />)}
+          </div>
+        </section>
+      ) : aviso ? <p role="status" className="max-w-3xl text-sm leading-6 text-[var(--portal-muted)]">{aviso}</p> : null}
 
-      {comparar ? (
       <section className={CARD} aria-label={`Comparar ${w.plural}`}>
-        <Titulo sub={`Porcentaje de lo que ocurrió en cada ${nivel}. Cada columna mide algo distinto: compara ${w.plural} hacia abajo, no tareas hacia el lado. Toca un nombre para ver su detalle arriba.`}>
+        <Titulo nivel={2} sub={`Porcentaje de lo que ocurrió en cada ${nivel}. Cada columna mide algo distinto: compare ${w.plural} hacia abajo, no tareas hacia el lado. Pulse un nombre para ver su detalle arriba.`}>
           Comparar {w.todos}
         </Titulo>
-        <TablaComparativa nivel={nivel} tareas={tareas} filas={filas} clave={clave} onElegir={onElegir} />
+        <TablaComparativa nivel={nivel} tareas={tareas} filas={filas} clave={clave} facultad={facultad} onElegir={onElegir} />
         <ul className="mt-3 space-y-1 text-xs leading-5 text-[var(--portal-muted)]">
           <li>«—» significa que la tarea no trae cifra para {w.art}. Bajo cada porcentaje va el número de personas de que sale; con menos de 10 se agrega la marca «pocos casos».</li>
           {tareas.filter((t) => t.alternativa && t.porGrupo.size > 0).map((t) => (
@@ -258,7 +177,6 @@ function Detalle({ nivel, tareas, clave, filas, onElegir, comparar }: {
           <li>El largo de la barra de fondo compara {w.plural} dentro de la misma columna.</li>
         </ul>
       </section>
-      ) : null}
     </>
   );
 }
@@ -310,7 +228,7 @@ function Cifras({ g, t, nivel }: { g: GrupoTarea; t: DatosTareaFacultad; nivel: 
   const ev = EVENTO_FACULTAD[t.tarea];
   const mostrarEsperada = t.pronostico === "confiable" || t.pronostico === "descriptivo";
   const io = intervaloObservada(g), ie = intervaloEsperada(g);
-  const de = <span className="text-sm font-normal text-[var(--portal-subtle)]"> de {entero(g.n)} {ev.unidad}</span>;
+  const de = <span className="text-sm font-normal text-[var(--portal-subtle)]"> de {entero(g.n)} {g.n === 1 ? ev.unidad.replace(/s\b/g, "") : ev.unidad}</span>;
   return (
     <div className={`space-y-3 ${g.pocos_casos ? "[&_.cifra]:opacity-60" : ""}`}>
       {g.pocos_casos ? <PocosCasos /> : null}
@@ -319,7 +237,7 @@ function Cifras({ g, t, nivel }: { g: GrupoTarea; t: DatosTareaFacultad; nivel: 
         <p className="cifra text-2xl font-semibold tabular-nums text-[var(--portal-fg)]">{pct(g.observada)}{de}</p>
         <p className="text-xs leading-5 text-[var(--portal-subtle)]">
           {io ? `Entre ${pct(io[0])} y ${pct(io[1])} (intervalo del 95 %). ` : ""}
-          {g.eventos != null ? `${entero(g.eventos)} casos.` : ""}
+          {g.eventos != null ? `${contar(g.eventos, "caso", "casos")}.` : ""}
         </p>
       </div>
       <div>
@@ -345,37 +263,23 @@ function Cifras({ g, t, nivel }: { g: GrupoTarea; t: DatosTareaFacultad; nivel: 
 // ---------------------------------------------------------------------------
 // Tabla comparativa: filas = facultades o programas, columnas = T1 a T6 (lo que ocurrió)
 // ---------------------------------------------------------------------------
-function TablaComparativa({ nivel, tareas, filas, clave, onElegir }: {
-  nivel: NivelVista; tareas: DatosTareaFacultad[]; filas: FilaComparar[]; clave: string; onElegir: (c: string) => void;
+function TablaComparativa({ nivel, tareas, filas, clave, facultad, onElegir }: {
+  nivel: NivelVista; tareas: DatosTareaFacultad[]; filas: FilaComparar[]; clave: string | null; facultad: string | null; onElegir: (c: string) => void;
 }) {
   const esPrograma = nivel === "programa";
-  const [filtroFac, setFiltroFac] = useState("");
   const [texto, setTexto] = useState("");
   const maximos = useMemo(
     () => tareas.map((t) => Math.max(0, ...[...t.porGrupo.values()].map((g) => g.observada ?? 0))),
     [tareas],
   );
-  const facultades = useMemo(() => [...new Set(filas.map((f) => f.facultad).filter((f): f is string => !!f))], [filas]);
-  const visibles = useMemo(() => {
-    const q = texto.trim().toLocaleLowerCase("es");
-    return filas.filter((f) => (!filtroFac || f.facultad === filtroFac) && (!q || f.etiqueta.toLocaleLowerCase("es").includes(q)));
-  }, [filas, filtroFac, texto]);
+  const visibles = useMemo(() => filtrarComparacion(filas, facultad, texto), [filas, facultad, texto]);
   return (
     <>
       {esPrograma ? (
-        <div className="mb-3 grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="neural-filtro-facultad" className={ETIQUETA_CAMPO}>Filtrar por facultad</label>
-            <select id="neural-filtro-facultad" className={SELECT} value={filtroFac} onChange={(e) => setFiltroFac(e.target.value)}>
-              <option value="">Todas las facultades</option>
-              {facultades.map((f) => <option key={f} value={f}>{f}</option>)}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="neural-filtro-texto" className={ETIQUETA_CAMPO}>Buscar programa</label>
-            <input id="neural-filtro-texto" type="search" className={INPUT} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nombre o código" />
-          </div>
-          <p className="text-xs text-[var(--portal-muted)] sm:col-span-2" aria-live="polite">Se muestran {visibles.length} de {filas.length} programas.</p>
+        <div className="mb-3 max-w-md">
+          <label htmlFor="neural-filtro-texto" className={ETIQUETA_CAMPO}>Buscar en la tabla</label>
+          <input id="neural-filtro-texto" type="search" className={INPUT} value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Nombre o código" />
+          <p className="mt-1 text-xs text-[var(--portal-muted)]" aria-live="polite">Se muestran {visibles.length} de {filas.length} programas{facultad ? ` (${facultad})` : ""}.</p>
         </div>
       ) : null}
       <TablaScroll etiqueta={`Porcentaje de lo que ocurrió por ${nivel} y tarea`}>
@@ -391,7 +295,6 @@ function TablaComparativa({ nivel, tareas, filas, clave, onElegir }: {
                   <span className="block text-xs font-normal text-[var(--portal-muted)]">{EVENTO_FACULTAD[t.tarea].cabecera}</span>
                   <span className="block text-xs font-normal text-[var(--portal-subtle)]">
                     {momentoSimple(t.tarea, t.vista.variante, t.vista.corte_k)}
-                    {t.tarea !== "t2" && t.tarea !== "t6" ? ` (k = ${t.vista.corte_k})` : ""}
                   </span>
                 </th>
               ))}
@@ -417,7 +320,7 @@ function TablaComparativa({ nivel, tareas, filas, clave, onElegir }: {
                     const ancho = v != null && maximos[i] > 0 ? Math.round((v / maximos[i]) * 100) : 0;
                     return (
                       <td key={t.tarea} className={`${TD} whitespace-nowrap tabular-nums ${g?.pocos_casos ? "opacity-60" : ""}`}
-                        style={v != null ? { background: `linear-gradient(90deg, color-mix(in srgb, var(--ucn-azul) 26%, transparent) ${ancho}%, transparent ${ancho}%)` } : undefined}>
+                        style={v != null ? { background: `linear-gradient(90deg, color-mix(in srgb, ${COLOR_TAREA[t.tarea]} 30%, transparent) ${ancho}%, transparent ${ancho}%)` } : undefined}>
                         {v != null && g ? <>{pct(v)}<span className="block text-xs text-[var(--portal-subtle)]">de {entero(g.n)}{g.pocos_casos ? <> <PocosCasos /></> : null}</span></> : t.porGrupo.size === 0
                           ? <span className="text-[var(--portal-subtle)]" title={`Aún no calculado por ${nivel}`}>·<span className="sr-only"> aún no calculado por {nivel}</span></span>
                           : <span className="text-[var(--portal-subtle)]" title="Sin cifra">—<span className="sr-only"> sin cifra</span></span>}

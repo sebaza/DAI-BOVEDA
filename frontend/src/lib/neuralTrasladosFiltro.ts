@@ -20,3 +20,6 @@ export function flujosDelPrograma(flujos: readonly FlujoTraslado[], programa: st
 export function totalDeFlujos(flujos: readonly FlujoTraslado[]): number {
   return flujos.reduce((s, f) => s + f.n, 0);
 }
+
+/** The server texts still say «abandono»: readers see that the person leaves the programme of origin. */
+export const sinAbandono = (texto: string): string => texto.replace(/abandono del (?:programa de )?origen/g, "salida del programa de origen");

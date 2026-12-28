@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 import { BovedaCabecera } from "./BovedaCabecera";
+import { BovedaRuta } from "./BovedaRuta";
 import { NeuralPanel } from "./NeuralPanel";
 import { PercepcionPanel } from "./PercepcionPanel";
 import { SimuladorContenido } from "./SimuladorContenido";
@@ -34,7 +34,7 @@ export function PaginaPages({ modulo }: { modulo?: "percepcion" | "neural" | "si
       if (hay) return { fase: "activo" };
       // Had a session and lost it (expiry, 401/403): tell the person why.
       return previo.fase === "activo"
-        ? { fase: "sin_acceso", aviso: "Tu acceso venció. Ingresa la clave nuevamente." }
+        ? { fase: "sin_acceso", aviso: "Su acceso venció. Ingrese la clave nuevamente." }
         : { fase: "sin_acceso" };
     });
     if (hay) setHuboAcceso(true);
@@ -61,64 +61,26 @@ export function PaginaPages({ modulo }: { modulo?: "percepcion" | "neural" | "si
     );
   }
   if (estado.fase === "sin_acceso") {
-    return <PinScreen aviso={huboAcceso ? estado.aviso : undefined} />;
+    const pedido = MODULOS_PAGES.find((m) => m.id === modulo)?.nombre;
+    return <PinScreen aviso={huboAcceso ? estado.aviso : undefined} modulo={pedido} />;
   }
   const salir = () => {
     limpiarToken({ silencioso: true });
     setEstado({ fase: "sin_acceso" }); // voluntary exit: no "expired" notice
   };
   if (!modulo) return <Recibidor modulos={MODULOS_PAGES} onCerrarSesion={salir} />;
-  if (modulo === "neural") {
-    return (
-      <div className="min-h-screen">
-        <BovedaCabecera onCerrarSesion={salir} modulo="DAI Neural" />
-        <main className="mx-auto max-w-[1500px] px-4 py-6 md:px-6">
-          <nav data-no-imprimir aria-label="Ruta de navegación" className="mb-4 min-w-0">
-            <ol className="flex min-w-0 items-center gap-2 text-sm">
-              <li className="shrink-0">
-                <Link href="/" className="rounded text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline">
-                  Recibidor
-                </Link>
-              </li>
-              <li aria-hidden="true" className="shrink-0 text-[var(--portal-subtle)]">›</li>
-              <li className="min-w-0 truncate font-semibold text-[var(--portal-fg)]" aria-current="page">
-                DAI Neural
-              </li>
-            </ol>
-          </nav>
-          <NeuralPanel />
-        </main>
-      </div>
-    );
-  }
-  if (modulo === "simulador") {
-    return (
-      <div className="min-h-screen">
-        <BovedaCabecera onCerrarSesion={salir} modulo="DAI Simulador" />
-        <main className="mx-auto max-w-[1500px] px-4 py-6 md:px-6">
-          <nav data-no-imprimir aria-label="Ruta de navegación" className="mb-4 min-w-0">
-            <ol className="flex min-w-0 items-center gap-2 text-sm">
-              <li className="shrink-0">
-                <Link href="/" className="rounded text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline">
-                  Recibidor
-                </Link>
-              </li>
-              <li aria-hidden="true" className="shrink-0 text-[var(--portal-subtle)]">›</li>
-              <li className="min-w-0 truncate font-semibold text-[var(--portal-fg)]" aria-current="page">
-                DAI Simulador
-              </li>
-            </ol>
-          </nav>
-          <SimuladorContenido />
-        </main>
-      </div>
-    );
-  }
+  const vista =
+    modulo === "neural"
+      ? { nombre: "DAI Neural", contenido: <NeuralPanel /> }
+      : modulo === "simulador"
+        ? { nombre: "DAI Simulador", contenido: <SimuladorContenido /> }
+        : { nombre: "Termómetro Institucional", contenido: <PercepcionPanel /> };
   return (
     <div className="min-h-screen">
-      <BovedaCabecera onCerrarSesion={salir} modulo="Termómetro Institucional" />
+      <BovedaCabecera onCerrarSesion={salir} modulo={vista.nombre} modulos={MODULOS_PAGES} />
       <main className="mx-auto max-w-[1500px] px-4 py-6 md:px-6">
-        <PercepcionPanel />
+        <BovedaRuta actual={vista.nombre} />
+        {vista.contenido}
       </main>
     </div>
   );

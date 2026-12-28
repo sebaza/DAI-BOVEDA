@@ -3,59 +3,57 @@
 import Link from "next/link";
 
 import { BovedaCabecera } from "./BovedaCabecera";
+import { useCifras } from "./BovedaCifras";
 import { BovedaEmblema } from "./BovedaEmblema";
 import { ModuloIcono } from "./ModuloIcono";
+import type { Cifra } from "../lib/recibidorCifras";
+import { CATALOGO } from "../lib/recibidorModulos";
 import { etiquetaRol } from "../lib/roles";
 import type { AuthUser, ModuloAcceso } from "../lib/session";
 
-interface ModuloInfo {
-  ruta: string;
-  descripcion: string;
+/** Figure block with a reserved height, so loading and empty states do not move the card. */
+function BloqueCifra({ cifra }: { cifra: Cifra | null | undefined }) {
+  return (
+    <div className="mt-3 sm:min-h-[7.5rem]">
+      {cifra === undefined ? (
+        <div aria-hidden="true" className="space-y-2">
+          <div className="portal-esqueleto h-4 w-2/3 rounded" />
+          <div className="portal-esqueleto h-9 w-1/3 rounded" />
+          <div className="portal-esqueleto h-4 w-5/6 rounded" />
+          <div className="portal-esqueleto h-4 w-1/2 rounded" />
+        </div>
+      ) : cifra ? (
+        <>
+          {cifra.titulo ? <p className="text-xs text-[var(--portal-muted)]">{cifra.titulo}</p> : null}
+          {cifra.valor ? <p className="text-3xl font-semibold leading-10 tabular-nums text-[var(--portal-fg)]">{cifra.valor}</p> : null}
+          {cifra.contexto ? <p className="text-sm text-[var(--portal-fg)]">{cifra.contexto}</p> : null}
+          {cifra.fecha ? <p className="mt-1 text-xs text-[var(--portal-muted)]">{cifra.fecha}</p> : null}
+        </>
+      ) : null}
+    </div>
+  );
 }
 
-// Catálogo del frontend: qué ruta abre cada módulo y cómo se describe.
-const CATALOGO: Record<string, ModuloInfo> = {
-  percepcion: {
-    ruta: "/percepcion",
-    descripcion: "Percepción de la comunidad UCN en redes sociales",
-  },
-  // En GitHub Pages la lista de módulos (MODULOS_PAGES) incluye Neural y sirve respuestas precalculadas, en solo lectura.
-  neural: {
-    ruta: "/neural",
-    descripcion: "Trayectorias estudiantiles: avance, malla y contexto de cohortes",
-  },
-  simulador: {
-    ruta: "/simulador",
-    descripcion: "Escenarios de matrícula e ingresos para decisiones institucionales",
-  },
-};
-
-function Compartimento({ modulo, mostrarRol }: { modulo: ModuloAcceso; mostrarRol: boolean }) {
+function Tarjeta({ modulo, mostrarRol, cifra }: { modulo: ModuloAcceso; mostrarRol: boolean; cifra: Cifra | null | undefined }) {
   const info = CATALOGO[modulo.id];
   const contenido = (
     <>
-      <div className="boveda-baul-interno">
-        <ModuloIcono id={modulo.id} />
-        <div className="min-w-0 text-center">
-          <p className="text-sm font-medium text-[var(--portal-muted)]">Compartimento</p>
-          <h2 className="portal-title mt-1 text-xl font-bold text-[var(--portal-fg)]">{modulo.nombre}</h2>
-        </div>
-        <p className="mt-3 text-center text-sm text-[var(--portal-muted)]">
-          {info?.descripcion ?? "Módulo de la Bóveda DAI"}
-        </p>
-        <div className="mt-5 flex min-h-9 flex-wrap items-center justify-center gap-3">
-          {mostrarRol ? <span className="portal-pill bg-[var(--boveda-fondo)]">{etiquetaRol(modulo.rol)}</span> : null}
-          {info ? <span className="boveda-cta">Entrar →</span> : null}
-        </div>
+      <div className="flex items-center gap-3">
+        <ModuloIcono id={modulo.id} className="shrink-0 text-[var(--accent)]" />
+        <h2 className="portal-title min-w-0 text-lg font-bold text-[var(--portal-fg)]">{modulo.nombre}</h2>
+      </div>
+      <p className="mt-2 text-sm text-[var(--portal-muted)]">{info?.descripcion ?? "Módulo de la Bóveda DAI"}</p>
+      <BloqueCifra cifra={cifra} />
+      <div className="mt-auto flex min-h-9 flex-wrap items-center justify-between gap-3 pt-3">
+        {mostrarRol ? <span className="portal-pill bg-[var(--boveda-fondo)]">{etiquetaRol(modulo.rol)}</span> : null}
+        {info ? <span className="boveda-cta ml-auto">Entrar →</span> : null}
       </div>
     </>
   );
-  if (!info) return <div className="boveda-madera boveda-baul w-full opacity-70">{contenido}</div>;
+  const clase = "boveda-madera boveda-baul flex h-full w-full flex-col p-4 sm:p-5";
+  if (!info) return <div className={`${clase} opacity-70`}>{contenido}</div>;
   return (
-    <Link
-      href={info.ruta}
-      className="boveda-madera boveda-baul block w-full"
-    >
+    <Link href={info.ruta} className={clase}>
       {contenido}
     </Link>
   );
@@ -70,42 +68,36 @@ interface RecibidorProps {
 
 export function Recibidor({ usuario, modulos: modulosSinSesion = [], onCerrarSesion }: RecibidorProps) {
   const modulos = usuario ? usuario.modulos : modulosSinSesion;
-  const saludo = usuario ? `Te damos la bienvenida, ${usuario.name || usuario.email}` : "Te damos la bienvenida";
+  const cifraDe = useCifras(modulos.map((m) => m.id));
+  // Never the email: it wraps badly on a phone and the header already shows it.
+  const saludo = usuario?.name && !usuario.name.includes("@") ? `Le damos la bienvenida, ${usuario.name}` : "Le damos la bienvenida";
   return (
     <div className="flex min-h-screen flex-col">
       <BovedaCabecera usuario={usuario} onCerrarSesion={onCerrarSesion} />
-      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-10 md:px-6 md:py-14">
-        <div className="flex flex-col items-center text-center">
-          <BovedaEmblema size={64} />
-          <p className="mt-5 text-sm font-medium text-[var(--portal-muted)]">Recibidor</p>
-          <h1 className="portal-title mt-2 max-w-full break-words text-3xl font-bold text-[var(--portal-fg)] md:text-4xl">
-            {saludo}
-          </h1>
-          <p className="mt-3 max-w-xl text-base text-[var(--portal-muted)]">
-            Elige un compartimento para entrar. Cada módulo guarda información reservada a la dirección
-            universitaria.
-          </p>
-          {usuario?.is_admin ? <p className="portal-pill mt-4">Acceso de administración</p> : null}
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 md:px-6 md:py-8">
+        <div className="flex items-center gap-3">
+          <BovedaEmblema size={40} />
+          <div className="min-w-0">
+            <h1 className="portal-title break-words text-xl font-bold text-[var(--portal-fg)] sm:text-2xl">{saludo}</h1>
+            <p className="text-sm text-[var(--portal-muted)]">Información reservada a la dirección universitaria.</p>
+          </div>
         </div>
+        {usuario?.is_admin ? <p className="portal-pill mt-3">Acceso de administración</p> : null}
 
         {modulos.length === 0 ? (
-          <div className="boveda-madera boveda-baul mx-auto mt-10 max-w-lg text-center">
+          <div className="boveda-madera boveda-baul mx-auto mt-6 max-w-lg text-center">
             <div className="boveda-baul-interno">
-              <h2 className="portal-title text-lg font-bold text-[var(--portal-fg)]">
-                Aún no tienes compartimentos asignados
-              </h2>
+              <h2 className="portal-title text-lg font-bold text-[var(--portal-fg)]">Aún no tiene módulos asignados</h2>
               <p className="mt-2 text-sm text-[var(--portal-muted)]">
-                Tu cuenta ya está activa, pero ningún módulo está habilitado para ti. Pide acceso al equipo de la
-                Dirección de Análisis Institucional (DAI) y vuelve a ingresar.
+                Su cuenta ya está activa, pero ningún módulo está habilitado para usted. Pida acceso al equipo de la
+                Dirección de Análisis Institucional (DAI) y vuelva a ingresar.
               </p>
             </div>
           </div>
         ) : (
-          <div className="mx-auto mt-10 flex max-w-4xl flex-wrap justify-center gap-5">
+          <div className="mt-5 grid gap-4 sm:grid-cols-2 md:mt-8 lg:grid-cols-3">
             {modulos.map((m) => (
-              <div key={m.id} className="w-full max-w-md sm:w-[calc(50%-0.625rem)] lg:w-[calc(33.333%-0.85rem)]">
-                <Compartimento modulo={m} mostrarRol={usuario ? !usuario.is_admin : false} />
-              </div>
+              <Tarjeta key={m.id} modulo={m} mostrarRol={usuario ? !usuario.is_admin : false} cifra={cifraDe(m.id)} />
             ))}
           </div>
         )}

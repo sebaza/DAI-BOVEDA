@@ -3,6 +3,7 @@
 // Pestaña «Calidad de los datos»: primero la respuesta para quien decide (¿los datos pasan los chequeos? ¿qué límites tienen?);
 // las cargas por fuente y las tablas de resultados quedan plegadas.
 import { neuralApi } from "../lib/neural";
+import { resumenChequeos } from "../lib/neuralCalidad";
 import { CARD, Carga, FILA, Insignia, Metrica, TD, TH, TablaScroll, Titulo, Vacio, entero, useCarga } from "./NeuralUI";
 
 function fechaHora(iso: string | null): string {
@@ -21,19 +22,33 @@ export function NeuralCalidad() {
         return (
           <div className="space-y-5">
             <section className={CARD} aria-label="Estado de los datos">
-              <Titulo sub="Chequeos automáticos de coherencia de los datos cargados.">¿Los datos están en orden?</Titulo>
-              <p className="mb-3 flex flex-wrap items-center gap-2 text-base leading-7 text-[var(--portal-fg)]">
-                <Insignia tono={sinDiferencias ? "azul" : "aviso"}>{sinDiferencias ? "Sin diferencias" : "Hay diferencias por revisar"}</Insignia>
-                {sinDiferencias
-                  ? `Los datos aprobaron ${entero(ok)} de ${entero(total)} chequeos.`
-                  : `Los datos aprobaron ${entero(ok)} de ${entero(total)} chequeos; ${entero(fallidos.length)} muestran diferencias que se explican abajo.`}
+              <Titulo nivel={2} sub="Chequeos automáticos de coherencia de los datos cargados.">¿Los datos están en orden?</Titulo>
+              <p className="mb-3 max-w-3xl text-base leading-7 text-[var(--portal-fg)]">{resumenChequeos(ok, total, fallidos)}</p>
+              <p className="mb-3">
+                <Insignia tono={sinDiferencias ? "azul" : "aviso"}>{sinDiferencias ? "Sin diferencias" : "Hay diferencias registradas"}</Insignia>
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
                 <Metrica etiqueta="Chequeos aprobados" valor={`${entero(ok)} de ${entero(total)}`} />
                 <Metrica etiqueta="Chequeos con diferencias" valor={entero(fallidos.length)} detalle={sinDiferencias ? "Nada que revisar" : "Revisar el detalle"} />
               </div>
+            </section>
+
+            <section className={CARD} aria-label="Límites de los datos">
+              <Titulo nivel={2} sub="Qué cubren los datos y qué no, para no pedirles más de lo que pueden dar.">Cobertura y límites de los datos</Titulo>
+              <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]">
+                {d.cobertura.map((c, i) => <li key={i}>{c}</li>)}
+              </ul>
+            </section>
+
+            <details className="rounded-md border border-[var(--boveda-linea)] p-4">
+              <summary className="cursor-pointer text-base font-semibold text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
+                Detalle técnico
+                <span className="ml-2 text-xs font-normal text-[var(--portal-muted)]">chequeos, cargas por fuente y tablas de resultados</span>
+              </summary>
+              <div className="mt-4 space-y-5">
               {fallidos.length > 0 ? (
-                <div className="mt-4">
+                <section aria-label="Chequeos con diferencias">
+                  <Titulo nivel={2} sub="Cada chequeo con su valor esperado, el obtenido y la explicación registrada.">Chequeos con diferencias</Titulo>
                   <TablaScroll etiqueta="Chequeos con diferencias">
                     <table className="w-full">
                       <caption className="sr-only">Chequeos de auditoría con diferencias</caption>
@@ -52,25 +67,10 @@ export function NeuralCalidad() {
                       </tbody>
                     </table>
                   </TablaScroll>
-                </div>
+                </section>
               ) : null}
-            </section>
-
-            <section className={CARD} aria-label="Límites de los datos">
-              <Titulo sub="Qué cubren los datos y qué no, para no pedirles más de lo que pueden dar.">Cobertura y límites de los datos</Titulo>
-              <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]">
-                {d.cobertura.map((c, i) => <li key={i}>{c}</li>)}
-              </ul>
-            </section>
-
-            <details className="rounded-md border border-[var(--boveda-linea)] p-4">
-              <summary className="cursor-pointer text-base font-semibold text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
-                Detalle técnico
-                <span className="ml-2 text-xs font-normal text-[var(--portal-muted)]">cargas por fuente y tablas de resultados</span>
-              </summary>
-              <div className="mt-4 space-y-5">
                 <section aria-label="Últimas cargas por fuente">
-                  <Titulo sub="Última carga registrada de cada fuente de datos.">Cargas por fuente</Titulo>
+                  <Titulo nivel={2} sub="Última carga registrada de cada fuente de datos.">Cargas por fuente</Titulo>
                   {d.cargas.length === 0 ? <Vacio>No hay cargas registradas.</Vacio> : (
                     <TablaScroll etiqueta="Cargas por fuente">
                       <table className="w-full">
@@ -95,7 +95,7 @@ export function NeuralCalidad() {
                 </section>
 
                 <section aria-label="Tablas de resultados">
-                  <Titulo sub="Tablas resumen (marts) que alimentan las demás pestañas.">Tablas de resultados</Titulo>
+                  <Titulo nivel={2} sub="Tablas de resumen que alimentan las demás pestañas.">Tablas de resultados</Titulo>
                   {d.marts.length === 0 ? <Vacio>Las tablas de resultados aún no están construidas.</Vacio> : (
                     <TablaScroll etiqueta="Tablas de resultados">
                       <table className="w-full">

@@ -3,11 +3,12 @@
 import { esc } from "./neuralGraficos";
 import type { FilaPerspectiva } from "./neuralPerspectiva";
 import { PALETA } from "./paleta";
+import { COLOR_DEJARON, COLOR_EGRESADOS, COLOR_MATRICULADOS } from "./paletaHistorico";
 
 const ent = (v: number) => Math.round(v).toLocaleString("es-CL");
 const pc = (v: number) => `${(v * 100).toLocaleString("es-CL", { maximumFractionDigits: 0 })} %`;
 
-export const COLOR_PERSPECTIVA = { egresados: PALETA.serie3, salidas: PALETA.adverso, siguen: PALETA.favorable } as const;
+export const COLOR_PERSPECTIVA = { egresados: COLOR_EGRESADOS, salidas: COLOR_DEJARON, siguen: COLOR_MATRICULADOS } as const;
 export const NOMBRES_PERSPECTIVA = { egresados: "Egresados", salidas: "Salidas", siguen: "Siguen estudiando" } as const;
 const GRUPOS = ["egresados", "salidas", "siguen"] as const;
 

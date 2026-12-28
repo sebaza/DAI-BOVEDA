@@ -289,6 +289,9 @@ export function PercepcionFranjaEventos({
 
   if (!desde || !hasta) return null;
 
+  // Before the width is measured `total` is 0 too, so wait for it before saying there are none.
+  const sinEventos = ancho > 0 && total === 0;
+  const desplegada = abierta && !sinEventos;
   const visibles = CATEGORIAS_EVENTO.filter((c) => conteos[c.clave]);
   /** Porcentaje del rango a píxeles reales, para decidir si algo es visible. */
   const anchoPx = (pct: number) => (pct / 100) * ancho;
@@ -297,7 +300,7 @@ export function PercepcionFranjaEventos({
     // Los márgenes replican EXACTAMENTE el grid.left/right del gráfico. Nada puede ir
     // al costado: le robaría ancho al eje y cada evento quedaría corrido de su fecha.
     <div className="-mt-1" style={{ marginLeft: 40, marginRight: 24 }}>
-      {abierta ? (
+      {desplegada ? (
         <ul className="mb-1 flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
           {visibles.map((c) => {
             const on = true;   // lo que llega acá ya viene filtrado por «Marcas»
@@ -330,7 +333,7 @@ export function PercepcionFranjaEventos({
       <div
         ref={ref}
         className="relative w-full overflow-hidden rounded-b-md bg-white/[0.02] transition-all duration-200"
-        style={{ height: abierta ? ALTO : ALTO_PLEGADA }}
+        style={{ height: desplegada ? ALTO : ALTO_PLEGADA }}
       >
         {/* BARRAS abajo: son el tramo, el "piso" temporal. */}
         {barras.map((b) => {
@@ -419,15 +422,17 @@ export function PercepcionFranjaEventos({
           : null}
       </div>
 
-      <button
-        type="button"
-        onClick={() => setAbierta((v) => !v)}
-        className="mt-1 rounded border border-white/10 px-2 py-0.5 text-xs text-slate-400 transition hover:border-white/25 hover:text-slate-100"
-        aria-expanded={abierta}
-      >
-        {abierta ? "▾" : "▸"} calendario ({total})
-        {abierta ? "" : " · clic para desplegar"}
-      </button>
+      {sinEventos ? <p className="mt-1 text-xs text-slate-400">Sin eventos del calendario en este período</p> : (
+        <button
+          type="button"
+          onClick={() => setAbierta((v) => !v)}
+          className="mt-1 rounded border border-white/10 px-2 py-0.5 text-xs text-slate-400 transition hover:border-white/25 hover:text-slate-100"
+          aria-expanded={abierta}
+        >
+          {abierta ? "▾" : "▸"} calendario ({total})
+          {abierta ? "" : " · clic para desplegar"}
+        </button>
+      )}
     </div>
   );
 }

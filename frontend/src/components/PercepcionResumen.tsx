@@ -32,6 +32,8 @@ import type {
 } from "../lib/percepcion";
 import { esCancelacion, percepcionApi } from "../lib/percepcion";
 import type { Destino } from "./PercepcionPanel";
+import { conclusionResumen, unidadDeteccion } from "../lib/percepcionConclusiones";
+import { conSigno, num, pct } from "../lib/percepcionFormato";
 import { PercepcionConflicto } from "./PercepcionConflicto";
 import { PercepcionResumenSemanal } from "./PercepcionResumenSemanal";
 import {
@@ -41,6 +43,7 @@ import {
   COLOR_NEG,
   COLOR_NEU,
   COLOR_POS,
+  Conclusion,
   Delta,
   Indice,
   RotuloMetodo,
@@ -48,7 +51,6 @@ import {
   TituloBloque,
   colorIndice,
   fechaCorta,
-  fmt,
   labelEmocion,
   lecturaIndice,
   nro,
@@ -88,14 +90,14 @@ function ComoFueCambiando({ meses }: { meses: MesSerie[] }) {
   return (
     <div className="mt-4 border-t border-white/5 pt-3">
       <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-xs font-medium text-slate-400">
+        <h3 className="text-xs font-medium text-slate-400">
           Cómo fue cambiando
-        </span>
+        </h3>
         <span className="text-sm text-slate-500">
           {mesCorto(primero.mes)} → {mesCorto(ultimo.mes)} ·{" "}
           <strong style={{ color: delta > 0 ? COLOR_POS : delta < 0 ? COLOR_NEG : COLOR_NEU }}>
-            {delta > 0 ? "▲ +" : delta < 0 ? "▼ " : "— "}
-            {delta.toFixed(1)} pts
+            {delta > 0 ? "▲ " : delta < 0 ? "▼ " : "— "}
+            {conSigno(delta)} pts
           </strong>
         </span>
       </div>
@@ -114,7 +116,7 @@ function ComoFueCambiando({ meses }: { meses: MesSerie[] }) {
               title={
                 m.indice == null
                   ? `${mesCorto(m.mes)}: sin datos`
-                  : `${mesCorto(m.mes)}: índice ${m.indice.toFixed(1)} · ${nro(m.n_comentarios)} comentarios`
+                  : `${mesCorto(m.mes)}: índice ${num(m.indice)} · ${nro(m.n_comentarios)} comentarios`
               }
             />
           );
@@ -122,7 +124,7 @@ function ComoFueCambiando({ meses }: { meses: MesSerie[] }) {
       </div>
       <div className="mt-1 flex justify-between text-sm text-slate-500">
         <span>{mesCorto(ultimos[0]?.mes)}</span>
-        <span>escala {min.toFixed(0)}–{max.toFixed(0)}</span>
+        <span>escala {num(min, 0)}–{num(max, 0)}</span>
         <span>{mesCorto(ultimos[ultimos.length - 1]?.mes)}</span>
       </div>
     </div>
@@ -193,7 +195,7 @@ function QueCambio({ data }: { data: ImpactoPalabrasResponse }) {
       </ul>
       <p className="mt-1.5 text-sm leading-4 text-slate-500">
         Sobre {nro(data.vocabulario)} palabras presentes en los dos períodos
-        {data.similitud === null ? null : ` · parecido entre períodos ${data.similitud.toFixed(2)}`}.
+        {data.similitud === null ? null : ` · parecido entre períodos ${num(data.similitud, 2)}`}.
         Solo entran las que se dicen en ambos: una palabra que aparece de la nada
         daría el impacto máximo por el solo hecho de ser nueva.
       </p>
@@ -202,16 +204,15 @@ function QueCambio({ data }: { data: ImpactoPalabrasResponse }) {
 }
 
 function PalabrasQuePesan({
-  palabras, minimo, vidaMedia,
+  palabras, minimo,
 }: {
   palabras: PalabraDestacada[];
   minimo: number;
-  vidaMedia: number;
 }) {
   if (palabras.length === 0) return null;
   return (
     <div className={CARD}>
-      <TituloBloque titulo="Las palabras que más pesan" ignoraRecencia vidaMedia={vidaMedia}>
+      <TituloBloque titulo="Las palabras que más pesan" vidaMedia={0}>
         No las más repetidas —esas son siempre “felicitaciones” y “gracias”— sino las que
         arrastran más comentarios <strong className="text-slate-400">negativos</strong>. Solo
         entran palabras dichas en al menos {minimo} comentarios del período.
@@ -232,7 +233,7 @@ function PalabrasQuePesan({
               className="w-24 shrink-0 text-right text-xs font-semibold tabular-nums"
               style={{ color: p.pct_neg >= 30 ? COLOR_NEG : COLOR_NEU }}
             >
-              {p.pct_neg}% negativo
+              {pct(p.pct_neg)} negativo
             </span>
           </li>
         ))}
@@ -249,29 +250,31 @@ function PalabrasQuePesan({
  * — "sin alertas" es información, no un bloque vacío.
  */
 function AlertasActivas({
-  anomalias, nFamilias, nMenciones, onVerAlertas,
+  anomalias, unidadSemanas, nFamilias, nMenciones, onVerAlertas,
 }: {
   anomalias: AnomaliaItem[];
+  unidadSemanas: number;
   nFamilias: number;
   nMenciones: number;
   onVerAlertas?: () => void;
 }) {
   const hay = anomalias.length > 0 || nFamilias > 0;
   const top = [...anomalias].sort((a, b) => b.severidad - a.severidad).slice(0, 2);
+  const unidad = unidadDeteccion(unidadSemanas);
   return (
     <div className={`${CARD} ${hay ? "border-[var(--alerta-media)]" : "border-[var(--ucn-azul-borde)]"}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-sm font-medium text-slate-100">
+          <h2 className="text-sm font-medium text-slate-100">
             {hay ? "Hay señales para revisar" : "Sin alertas en este período"}
-          </div>
+          </h2>
           <div className="mt-1 text-sm leading-5 text-slate-400">
             {hay ? (
               <>
                 {anomalias.length > 0 ? (
                   <>
                     <strong className="text-ucn-tierra-clara">{anomalias.length}</strong>{" "}
-                    {anomalias.length === 1 ? "semana se apartó" : "semanas se apartaron"} de su
+                    {anomalias.length === 1 ? `${unidad.singular} se apartó` : `${unidad.plural} se apartaron`} de su
                     historia reciente
                   </>
                 ) : null}
@@ -288,7 +291,7 @@ function AlertasActivas({
                 ) : null}
               </>
             ) : (
-              "Ninguna semana se apartó de su historia reciente y no hay menciones del léxico crítico."
+              "Ningún período se apartó de su historia reciente y no hay menciones de términos de conflicto."
             )}
           </div>
         </div>
@@ -338,8 +341,10 @@ function PosturaInstitucional({
     <div className={CARD}>
       <TituloBloque titulo="Postura hacia la UCN" ignoraRecencia>
         Distinta del tono: «¿paro? 😍» es positivo y adverso a la vez. Se deduce del
-        tono y del tema — acierta el 80,7 % contra tu anotación, y nunca confunde
-        favorable con adverso.
+        tono y del tema; la regla coincide en el 80,7 % de los casos con una revisión hecha
+        por personas, sin confundir favorable con adverso. «Adverso a la UCN» suma los
+        comentarios negativos y los neutros de cuentas de federaciones estudiantiles; por
+        eso supera al número de comentarios negativos.
       </TituloBloque>
 
       {/* Barra apilada: el reparto se lee de un vistazo y los porcentajes suman 100. */}
@@ -349,7 +354,7 @@ function PosturaInstitucional({
             <div
               key={d.postura}
               style={{ width: `${d.pct}%`, background: COLOR[d.postura] ?? PALETA.neutro }}
-              title={`${d.etiqueta}: ${nro(d.n)} (${d.pct}%)`}
+              title={`${d.etiqueta}: ${nro(d.n)} (${pct(d.pct)})`}
             />
           ) : null,
         )}
@@ -361,7 +366,7 @@ function PosturaInstitucional({
               className="inline-block h-2 w-2 rounded-full"
               style={{ background: COLOR[d.postura] ?? PALETA.neutro }}
             />
-            {d.etiqueta} <span className="text-slate-100">{d.pct}%</span>
+            {d.etiqueta} <span className="text-slate-100">{pct(d.pct)}</span>
             <span className="text-slate-500">({nro(d.n)})</span>
           </span>
         ))}
@@ -374,7 +379,7 @@ function PosturaInstitucional({
           <p className="text-sm text-slate-500">
             De dónde sale lo adverso
             {/* Sin voseo: español latinoamericano neutro (regla de Alberto, 2026-08-07). */}
-            {onIrA ? <span className="text-slate-500"> · toca un tema para leerlo</span> : null}
+            {onIrA ? <span className="text-slate-500"> · toque un tema para leerlo</span> : null}
           </p>
           {/* CADA TEMA ES UN SALTO a la conversación que lo sostiene.
               Es la pregunta que sigue siempre a este bloque —«¿y qué dicen?»— y
@@ -391,7 +396,7 @@ function PosturaInstitucional({
                   {/* Mismo naranja que la barra: el número habla de lo adverso y
                       tiene que leerse como parte de esa serie, no como un acento suelto. */}
                   <span className="ml-auto" style={{ color: COLOR.adverso }}>
-                    {t.pct}% del tema
+                    {pct(t.pct)} del tema
                   </span>
                 </>
               );
@@ -409,7 +414,7 @@ function PosturaInstitucional({
                         vista: "conversacion",
                         sub: "publicaciones",
                         filtro: { tema: t.tema },
-                        desde: `${t.etiqueta} · ${t.pct}% adverso`,
+                        desde: `${t.etiqueta} · ${pct(t.pct)} adverso`,
                       })
                     }
                     className="toque-alto group -mx-1.5 flex w-[calc(100%+0.75rem)] items-baseline gap-2 rounded-lg px-1.5 py-1 text-left text-sm transition hover:bg-white/[0.06]"
@@ -457,8 +462,8 @@ const SUB_RESUMEN = [
     id: "estado",
     label: "¿Cómo estamos?",
     hint:
-      "El estado del período: el resumen en palabras, el índice con su distribución, los " +
-      "comentarios adversos y si hay algo que requiera atención.",
+      "El estado del período: el índice con su distribución, si hay algo que requiera " +
+      "atención, los comentarios negativos y el resumen en palabras.",
   },
   {
     id: "cambio",
@@ -470,9 +475,12 @@ const SUB_RESUMEN = [
 ] as const;
 
 export function PercepcionResumen({
-  filtro, onVerAlertas, onVerComparar, onIrA,
+  filtro, sub, onSub, onVerAlertas, onVerComparar, onIrA,
 }: {
   filtro: Filtro;
+  /** Controlled by the panel so it can travel in the page address. */
+  sub: "estado" | "cambio";
+  onSub: (s: "estado" | "cambio") => void;
   /** Salta a la pestaña Alertas. Opcional para poder montar el bloque solo. */
   onVerAlertas?: () => void;
   /** Salta a la pestaña Comparar, que es donde vive el detalle por tema y área. */
@@ -485,9 +493,9 @@ export function PercepcionResumen({
    * componente sigue montándose suelto. */
   onIrA?: (d: Destino) => void;
 }) {
-  const [sub, setSub] = useState<"estado" | "cambio">("estado");
   const [data, setData] = useState<SintesisResponse | null>(null);
   const [anomalias, setAnomalias] = useState<AnomaliaItem[]>([]);
+  const [unidadSemanas, setUnidadSemanas] = useState(2);
   const [nFamilias, setNFamilias] = useState(0);
   const [nMenciones, setNMenciones] = useState(0);
   const [dest, setDest] = useState<DestacadosResponse | null>(null);
@@ -506,7 +514,7 @@ export function PercepcionResumen({
       // nivel/orden fijos: los cortes por tema y área se muestran en Comparar,
       // que es quien tiene los selectores. Acá solo se usan el titular y los cambios.
       const [s, a, t, d, imp, pos] = await Promise.all([
-        percepcionApi.sintesis("facultad", "peor", filtro, opts),
+        percepcionApi.sintesisDelPeriodo(filtro, opts),
         percepcionApi.anomalias(filtro, opts).catch(() => null),
         percepcionApi.terminos(filtro, opts).catch(() => null),
         percepcionApi.destacados(filtro, opts).catch(() => null),
@@ -519,6 +527,7 @@ export function PercepcionResumen({
       setDest(d);
       setImpacto(imp);
       setAnomalias(a?.items ?? []);
+      setUnidadSemanas(a?.config?.unidad_semanas ?? 2);
       setNFamilias(t?.familias.length ?? 0);
       setNMenciones(t?.global?.n_con_termino ?? 0);
     } catch (e) {
@@ -577,30 +586,24 @@ export function PercepcionResumen({
         </div>
       ) : null}
 
-      <SubPestanas opciones={SUB_RESUMEN} activa={sub} onCambio={setSub} />
+      <SubPestanas opciones={SUB_RESUMEN} activa={sub} onCambio={onSub}>
 
       {sub !== "estado" ? null : (
       <>
-      {/* Resumen semanal en prosa. Va PRIMERO porque es la pregunta que se hace antes
-          que "cuánto": el número dice cómo estamos, el párrafo dice qué pasó. Se monta
-          aparte y con su propia carga para que un fallo de OpenAI no arrastre al resto
-          del resumen, que es todo determinista.
-
-          NO recibe `filtro` a propósito: es a nivel universidad y por semana cerrada
-          (ver el docstring del componente). */}
-      <PercepcionResumenSemanal />
+      <Conclusion>{conclusionResumen(data)}</Conclusion>
 
       {/* Titular: el estado general en una línea. */}
       <div className={CARD}>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-slate-400">
+          <h2 className="text-xs font-medium text-slate-400">
             Percepción del período
-          </span>
-          <RotuloMetodo vidaMedia={filtro.vidaMedia} />
+          </h2>
+          {/* Always the plain average of the range (see sintesisDelPeriodo), whatever the recency control says. */}
+          <RotuloMetodo vidaMedia={0} />
         </div>
         <div className="mt-1 flex items-baseline gap-3">
           <span className="text-4xl font-bold" style={{ color: colorIndice(g.indice) }}>
-            {fmt(g.indice)}
+            {num(g.indice)}
           </span>
           <span className="text-base text-slate-400">{lecturaIndice(g.indice)}</span>
         </div>
@@ -613,7 +616,7 @@ export function PercepcionResumen({
               <strong className="text-slate-400">
                 {labelEmocion(g.emocion_dominante.emocion, g.emocion_dominante.etiqueta)}
               </strong>{" "}
-              ({g.emocion_dominante.pct}%)
+              ({pct(g.emocion_dominante.pct)})
             </>
           ) : null}
         </div>
@@ -641,6 +644,9 @@ export function PercepcionResumen({
               Negativo ({nro(g.distribucion.negativo)})
             </span>
           </div>
+          <p className="mt-1 text-sm text-slate-500">
+            Reparto según el tono de cada comentario, sobre los que ya tienen tema asignado.
+          </p>
         </div>
         )}
         {/* La silueta va DENTRO del titular: un número sin su trayectoria no
@@ -648,6 +654,14 @@ export function PercepcionResumen({
         {dest ? <ComoFueCambiando meses={dest.serie_mensual} /> : null}
       </div>
 
+      {/* Active alerts right after the index card. */}
+      <AlertasActivas
+        anomalias={anomalias}
+        unidadSemanas={unidadSemanas}
+        nFamilias={nFamilias}
+        nMenciones={nMenciones}
+        onVerAlertas={onVerAlertas}
+      />
       {/* PEGADO al índice, y a propósito. El índice es un promedio de tono: sobre
           cientos de mensajes amables, una decena de mensajes duros no lo mueve. Leerlo
           solo durante un conflicto es cómo se llega a la conclusión contraria. */}
@@ -655,14 +669,9 @@ export function PercepcionResumen({
 
       {postura ? <PosturaInstitucional data={postura} onIrA={onIrA} /> : null}
 
-      {/* Las alertas van antes que el movimiento: si hay conversación de paro,
-          eso pesa más que la variación de un tema. */}
-      <AlertasActivas
-        anomalias={anomalias}
-        nFamilias={nFamilias}
-        nMenciones={nMenciones}
-        onVerAlertas={onVerAlertas}
-      />
+      {/* The AI-written weekly text goes last: everything above is deterministic. It does
+          not take `filtro`: it is university-wide and per closed week. */}
+      <PercepcionResumenSemanal />
       </>
       )}
 
@@ -674,15 +683,15 @@ export function PercepcionResumen({
           clasificación — y "lo más hablado" habría repetido siempre Académico y
           Eventos. Lo informativo es el movimiento. */}
       <div className={CARD}>
-        <TituloBloque titulo="Qué cambió" ignoraRecencia vidaMedia={filtro.vidaMedia}>
+        <TituloBloque titulo="Qué cambió" vidaMedia={0}>
           {data.periodo_anterior ? (
             <>
               Comparado con el período anterior ({fechaCorta(data.periodo_anterior.desde)} –{" "}
               {fechaCorta(data.periodo_anterior.hasta)}). Solo temas con al menos {min}{" "}
-              comentarios: con menos, una variación del 300% es ruido.
+              comentarios: con menos, una variación del 300 % es azar.
             </>
           ) : (
-            <>Elige un rango acotado (30 d, 90 d, 1 año…) para comparar contra el período previo.</>
+            <>Elija un rango acotado (1 mes, 3 meses, 1 año…) para comparar contra el período previo.</>
           )}
         </TituloBloque>
         {/* La emoción que más creció va DENTRO de "Qué cambió": es la misma
@@ -694,9 +703,9 @@ export function PercepcionResumen({
             <strong style={{ color: COLOR_COPPER }}>
               {labelEmocion(dest.emocion_cambio.emocion, dest.emocion_cambio.etiqueta)}
             </strong>
-            : pasó de {dest.emocion_cambio.pct_anterior}% a {dest.emocion_cambio.pct}% de la
+            : pasó de {pct(dest.emocion_cambio.pct_anterior)} a {pct(dest.emocion_cambio.pct)} de la
             conversación{" "}
-            <strong className="text-slate-400">(+{dest.emocion_cambio.delta_pp} pts)</strong>
+            <strong className="text-slate-400">({conSigno(dest.emocion_cambio.delta_pp)} pts)</strong>
             {dest.emocion_cambio.es_nueva ? " — no aparecía en el período anterior" : ""}.
           </p>
         ) : null}
@@ -747,7 +756,6 @@ export function PercepcionResumen({
         <PalabrasQuePesan
           palabras={dest.palabras}
           minimo={dest.vocabulario_min}
-          vidaMedia={filtro.vidaMedia}
         />
       ) : null}
 
@@ -792,6 +800,7 @@ export function PercepcionResumen({
       ) : null}
       </>
       )}
+      </SubPestanas>
     </div>
   );
 }

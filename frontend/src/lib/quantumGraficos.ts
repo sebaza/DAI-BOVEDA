@@ -93,11 +93,11 @@ export function opcionMatricula(historico: readonly PuntoHistorico[], base: Seri
   return {
     animation: false,
     // La cuadrícula empieza bajo todas las filas de la leyenda, según el ancho del gráfico.
-    grid: { left: 8, right: 16, top: arribaLeyenda(leyenda.map((l) => l.name), ancho), bottom: 8, containLabel: true },
+    grid: { left: 8, right: 16, top: arribaLeyenda(leyenda.map((l) => l.name), ancho, { extra: 24 }), bottom: 8, containLabel: true },   // extra: the axis name
     legend: { top: 0, data: leyenda, ...LEYENDA, textStyle: { color: PALETA.muted, fontSize: 13 } },
     tooltip: { trigger: "axis", valueFormatter: (v: unknown) => (v == null ? "—" : formatoCifra(Number(v))) },
     xAxis: { type: "category", data: eje.map(String), boundaryGap: false },
-    yAxis: { type: "value", scale: true, axisLabel: { formatter: (v: number) => formatoCifra(v) }, splitLine: { lineStyle: { color: PALETA.linea } } },
+    yAxis: { type: "value", name: "Estudiantes", nameTextStyle: { color: PALETA.muted, align: "left" }, scale: true, axisLabel: { formatter: (v: number) => formatoCifra(v) }, splitLine: { lineStyle: { color: PALETA.linea } } },
     series: [
       { name: `${nombreBanda} (suelo)`, type: "line", stack: "banda", data: piso, lineStyle: { opacity: 0 }, areaStyle: { opacity: 0 }, ...sinSimbolo },
       { name: nombreBanda, type: "line", stack: "banda", data: anchoBanda, lineStyle: { opacity: 0 }, itemStyle: { color: PALETA.azul, opacity: 0.4 }, areaStyle: { color: PALETA.azul, opacity: 0.22 }, ...sinSimbolo },

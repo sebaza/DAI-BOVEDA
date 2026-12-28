@@ -11,7 +11,6 @@ import { CARD, Pestanas, type PestanaDef } from "./NeuralUI";
 import { QuantumIngresosCifras, QuantumIngresosUnidades } from "./QuantumIngresos";
 import { QuantumLineaTiempo } from "./QuantumLineaTiempo";
 import { QuantumMargenCifras } from "./QuantumMargen";
-import { QuantumMetodologia } from "./QuantumMetodologia";
 import { QuantumCohortes, QuantumFlujos, QuantumImpacto } from "./QuantumResultados";
 
 const TX = QUANTUM_TEXTOS.tablero;
@@ -45,7 +44,6 @@ export function QuantumDetalle({ r, anio, onAnio, cargando, ajustesDeUnidad, hay
             <QuantumImpacto r={r} cargando={cargando} avisos={avisos} />
             {r.finanzas ? <QuantumIngresosCifras fin={r.finanzas} anios={r.anios} cargando={cargando} /> : null}
             {r.finanzas?.margen ? <QuantumMargenCifras margen={r.finanzas.margen} anios={r.anios} cargando={cargando} aparte={aparte} /> : null}
-            <QuantumMetodologia r={r} sinMarco />
           </>
         ) : null}
       </div>

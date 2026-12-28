@@ -23,6 +23,7 @@ import { useMovimiento } from "../lib/useMovimiento";
 import {
   esCancelacion,
   percepcionApi,
+  revisionApi,
   type ComentarioScoring,
   type OpcionesScoring,
   type OrdenScoring,
@@ -148,7 +149,7 @@ function Ficha({
     // Corregir exige el porqué; confirmar no: no hay nada que explicar cuando el
     // modelo acertó, y pedirlo solo lograría que nadie confirme.
     if (!confirmar && !just.trim()) {
-      onError("Escribe el por qué antes de guardar la corrección.");
+      onError("Escriba el porqué antes de guardar la corrección.");
       return;
     }
     setGuardando(true);
@@ -394,7 +395,7 @@ export function PercepcionRevision({ onCambio }: { onCambio?: () => void }) {
       const [cola, opc, tem, cal] = await Promise.all([
         percepcionApi.comentariosScoring(OBJETIVO, {}, o, opts),
         percepcionApi.scoringOpciones(opts),
-        percepcionApi.curacionTemas(opts),
+        revisionApi.curacionTemas(opts),
         percepcionApi.calidad(opts),
       ]);
       setItems(cola.items);
