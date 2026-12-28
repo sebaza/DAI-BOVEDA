@@ -250,8 +250,9 @@ describe("charts reserve their legend by width", () => {
     const [chico, grande] = [m(290), m(1100)];
     assert.ok(chico.grid.top > grande.grid.top);
     assert.ok(chico.grid.top >= arribaLeyenda(chico.legend.data.map((d) => d.name), 290));
-    assert.equal(grande.grid.top, arribaLeyenda(grande.legend.data.map((d) => d.name), 1100));
+    assert.equal(grande.grid.top, arribaLeyenda(grande.legend.data.map((d) => d.name), 1100, { extra: 24 }));
   });
+  it("matrícula: the Y axis says what it counts", () => assert.equal((m(900) as unknown as { yAxis: { name: string } }).yAxis.name, "Estudiantes"));
   it("matrícula legend uses the plain names", () => {
     assert.deepEqual(m(900).legend.data.map((d) => d.name), ["Histórico", "Oficial (SIES)", "Base", "Con más matrícula nueva", "Escenario", "Rango probable"]);
   });

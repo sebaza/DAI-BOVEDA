@@ -7,10 +7,10 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import type { FacultadFiltro, FiltroVista, ProgramaFiltro } from "../lib/neural";
+import { normalizarBusqueda } from "../lib/neuralFormato";
+import { BUSQUEDA_LIMITE, BUSQUEDA_MINIMA, UCN, buscarEnJerarquia, textoDeBusqueda, type OpcionBusqueda } from "../lib/neuralBusqueda";
 import { SELECTOR_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
 import { CARD, ETIQUETA_CAMPO, SELECT } from "./NeuralUI";
-
-export const UCN = "Toda la UCN";
 
 /** Lo que eligió la persona: la facultad («Toda la UCN» si ninguna) y, opcionalmente, un programa de esa facultad (código y nombre). */
 export interface SeleccionPoblacion { facultad: string; programa: string | null; nombrePrograma: string | null }
@@ -69,62 +69,27 @@ export function resolverFiltro(sel: SeleccionPoblacion, jerarquia: readonly Facu
 }
 
 // ---- Búsqueda: «ingenieria», «8616» o «comp» encuentran facultades y programas de toda la jerarquía, con o sin tildes ----
-/** Mínimo de letras para empezar a buscar y tope de opciones visibles (el resto se avisa, no se dibuja). */
-export const BUSQUEDA_MINIMA = 2;
-export const BUSQUEDA_LIMITE = 50;
+export { BUSQUEDA_LIMITE, BUSQUEDA_MINIMA, UCN, buscarEnJerarquia, normalizarBusqueda, type OpcionBusqueda };
 
-/** Minúsculas, sin tildes ni espacios sobrantes: «Ingeniería » y «ingenieria» son lo mismo. */
-export function normalizarBusqueda(texto: string): string {
-  return texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
-}
+/** Lets a tab that already lists the programmes filter that list with this box, instead of covering it with the floating one. */
+export interface BusquedaControlada { texto: string; onTexto: (t: string) => void; onEnter: () => void; idLista: string }
 
-export type OpcionBusqueda =
-  | { tipo: "facultad"; facultad: string }
-  | { tipo: "programa"; facultad: string; programa: ProgramaFiltro };
+const CLASE_BUSCADOR = "h-11 w-full min-w-0 rounded border border-[var(--boveda-linea-fuerte)] bg-[var(--boveda-madera)] px-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 hover:border-white/20 focus:border-[var(--portal-cyan)]";
 
-/** Palabras de una búsqueda: «civil computacion» son dos, y deben aparecer todas (en cualquier orden). */
-const palabrasDe = (q: string) => q.split(/\s+/).filter(Boolean);
-const contieneTodas = (texto: string, palabras: readonly string[]) => palabras.every((w) => texto.includes(w));
-
-/**
- * Opciones que coinciden con el texto, en tres grupos: primero las facultades, luego los programas que coinciden por su propio nombre
- * o código, y al final los que coinciden solo por el nombre de su facultad. Con varias palabras basta que todas aparezcan, en
- * cualquier orden («civil computacion» encuentra «Ingeniería Civil en Computación e Informática»).
- * `total` cuenta todas las coincidencias; `opciones` trae como mucho `limite`. Con menos de dos letras no hay búsqueda.
- */
-export function buscarEnJerarquia(
-  jerarquia: readonly FacultadFiltro[] | null, texto: string, limite: number = BUSQUEDA_LIMITE,
-): { opciones: OpcionBusqueda[]; total: number } {
-  const q = normalizarBusqueda(texto);
-  if (q.length < BUSQUEDA_MINIMA || jerarquia === null) return { opciones: [], total: 0 };
-  const palabras = palabrasDe(q);
-  const facultades: OpcionBusqueda[] = [];
-  const porSuNombre: OpcionBusqueda[] = [];
-  const porSuFacultad: OpcionBusqueda[] = [];
-  for (const f of jerarquia) {
-    if (f.facultad === UCN) continue;
-    const nombreFacultad = normalizarBusqueda(f.facultad);
-    if (contieneTodas(nombreFacultad, palabras)) facultades.push({ tipo: "facultad", facultad: f.facultad });
-    for (const p of f.programas) {
-      const propio = `${normalizarBusqueda(p.nombre)} ${normalizarBusqueda(p.codigo)}`;
-      const opcion: OpcionBusqueda = { tipo: "programa", facultad: f.facultad, programa: p };
-      if (contieneTodas(propio, palabras)) porSuNombre.push(opcion);
-      else if (contieneTodas(`${propio} ${nombreFacultad}`, palabras)) porSuFacultad.push(opcion);
-    }
-  }
-  const todas = [...facultades, ...porSuNombre, ...porSuFacultad];
-  return { opciones: todas.slice(0, limite), total: todas.length };
-}
+/** Height the floating list may take below the input, so its end stays on screen. */
+const ALTO_LISTA = { min: 160, max: 288, margen: 12 };
 
 const etiquetaPrograma = (p: ProgramaFiltro) => `${p.nombre} (${p.codigo})`;
 
 /** Buscador (combobox) de facultades y programas de `jerarquia`; con `jerarquia` nula (aún cargando) avisa «Cargando…» en vez de «Sin coincidencias». */
-export function BuscadorPoblacion({ idPrefijo, jerarquia, onSeleccion, onActivar }: {
+export function BuscadorPoblacion({ idPrefijo, jerarquia, onSeleccion, onActivar, busqueda }: {
   idPrefijo: string;
   jerarquia: readonly FacultadFiltro[] | null;
   onSeleccion: (s: SeleccionPoblacion) => void;
   /** Se llama al enfocar el campo: la pestaña puede cargar entonces la lista que aún no tiene. */
   onActivar?: () => void;
+  /** Controlled mode: no floating list, the text filters a list owned by the caller. */
+  busqueda?: BusquedaControlada;
 }) {
   const idLista = `${useId()}-lista`;
   const raiz = useRef<HTMLDivElement>(null);
@@ -132,8 +97,12 @@ export function BuscadorPoblacion({ idPrefijo, jerarquia, onSeleccion, onActivar
   const [abierta, setAbierta] = useState(false);
   const [activa, setActiva] = useState(0);
   const { opciones, total } = useMemo(() => buscarEnJerarquia(jerarquia, texto), [jerarquia, texto]);
-  const buscando = normalizarBusqueda(texto).length >= BUSQUEDA_MINIMA;
-  const visible = abierta && buscando;
+  const buscando = textoDeBusqueda(texto).length >= BUSQUEDA_MINIMA;
+  const visible = !busqueda && abierta && buscando;
+  const entrada = useRef<HTMLInputElement>(null);
+  const lista = useRef<HTMLUListElement>(null);
+  const porTeclado = useRef(false);
+  const [altoMaximo, setAltoMaximo] = useState(ALTO_LISTA.max);
   const idOpcion = (i: number) => `${idLista}-${i}`;
 
   // Un clic fuera cierra la lista.
@@ -144,10 +113,29 @@ export function BuscadorPoblacion({ idPrefijo, jerarquia, onSeleccion, onActivar
     return () => document.removeEventListener("pointerdown", fuera);
   }, [abierta]);
 
-  // La opción activa siempre queda a la vista dentro de la lista con scroll.
+  // Keyboard moves keep the active option in sight by scrolling only the list. Never on hover, and never the page:
+  // scrolling under the pointer would move the option away while it is being clicked.
   useEffect(() => {
-    if (visible && opciones.length > 0) document.getElementById(`${idLista}-${activa}`)?.scrollIntoView?.({ block: "nearest" });
-  }, [visible, activa, opciones.length, idLista]);
+    if (!porTeclado.current) return;
+    porTeclado.current = false;
+    const ul = lista.current;
+    const li = document.getElementById(`${idLista}-${activa}`);
+    if (!ul || !li) return;
+    if (li.offsetTop < ul.scrollTop) ul.scrollTop = li.offsetTop;
+    else if (li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight) ul.scrollTop = li.offsetTop + li.offsetHeight - ul.clientHeight;
+  }, [activa, idLista]);
+
+  useEffect(() => {
+    if (!visible) return;
+    const medir = () => {
+      const abajo = entrada.current?.getBoundingClientRect().bottom ?? 0;
+      const espacio = (window.visualViewport?.height ?? window.innerHeight) - abajo - ALTO_LISTA.margen;
+      setAltoMaximo(Math.round(Math.min(ALTO_LISTA.max, Math.max(ALTO_LISTA.min, espacio))));
+    };
+    medir();
+    window.addEventListener("resize", medir);
+    return () => window.removeEventListener("resize", medir);
+  }, [visible, texto]);
 
   function elegir(o: OpcionBusqueda) {
     onSeleccion(o.tipo === "facultad"
@@ -159,11 +147,17 @@ export function BuscadorPoblacion({ idPrefijo, jerarquia, onSeleccion, onActivar
   }
 
   function alTeclear(e: KeyboardEvent<HTMLInputElement>) {
+    if (busqueda) {
+      if (e.key === "Enter") { e.preventDefault(); busqueda.onEnter(); }
+      else if (e.key === "Escape") { e.preventDefault(); busqueda.onTexto(""); }
+      return;
+    }
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!buscando || opciones.length === 0) return;
       e.preventDefault();
       if (!abierta) { setAbierta(true); return; }
       const paso = e.key === "ArrowDown" ? 1 : -1;
+      porTeclado.current = true;
       setActiva((a) => (a + paso + opciones.length) % opciones.length);
     } else if (e.key === "Enter") {
       if (visible && opciones[activa]) { e.preventDefault(); elegir(opciones[activa]); }
@@ -180,18 +174,24 @@ export function BuscadorPoblacion({ idPrefijo, jerarquia, onSeleccion, onActivar
     <div ref={raiz} className="relative min-w-0 sm:max-w-md">
       <label htmlFor={`${idPrefijo}-buscar`} className={ETIQUETA_CAMPO}>{TX.buscador}</label>
       <input
-        id={`${idPrefijo}-buscar`} type="text" role="combobox" autoComplete="off" spellCheck={false}
-        aria-expanded={visible} aria-controls={idLista} aria-autocomplete="list" aria-haspopup="listbox"
-        aria-activedescendant={visible && opciones.length > 0 ? idOpcion(activa) : undefined}
-        placeholder={TX.buscadorAyuda} value={texto}
-        className="h-11 w-full min-w-0 rounded border border-[var(--boveda-linea-fuerte)] bg-[var(--boveda-madera)] px-3 text-sm text-slate-100 outline-none transition placeholder:text-slate-500 hover:border-white/20 focus:border-[var(--portal-cyan)]"
-        onChange={(e) => { setTexto(e.target.value); setAbierta(true); setActiva(0); }}
+        ref={entrada} id={`${idPrefijo}-buscar`} type={busqueda ? "search" : "text"} autoComplete="off" spellCheck={false}
+        {...(busqueda ? { "aria-controls": busqueda.idLista } : {
+          role: "combobox", "aria-expanded": visible, "aria-controls": idLista, "aria-autocomplete": "list" as const, "aria-haspopup": "listbox" as const,
+          "aria-activedescendant": visible && opciones.length > 0 ? idOpcion(activa) : undefined,
+        })}
+        placeholder={TX.buscadorAyuda} value={busqueda ? busqueda.texto : texto}
+        className={CLASE_BUSCADOR}
+        onChange={(e) => {
+          if (busqueda) { busqueda.onTexto(e.target.value); return; }
+          setTexto(e.target.value); setAbierta(true); setActiva(0);
+          if (lista.current) lista.current.scrollTop = 0;
+        }}
         onFocus={() => { setAbierta(true); onActivar?.(); }} onKeyDown={alTeclear}
       />
       <div role="status" aria-live="polite" className="sr-only">{aviso}</div>
       {visible ? (
-        <div className="absolute left-0 right-0 z-20 mt-1 overflow-hidden rounded border border-[var(--boveda-linea-fuerte)] bg-[var(--boveda-madera)] shadow-lg">
-          <ul id={idLista} role="listbox" aria-label={TX.buscador} className="m-0 max-h-72 list-none overflow-y-auto p-0">
+        <div style={{ maxHeight: altoMaximo }} className="absolute left-0 right-0 z-20 mt-1 flex flex-col overflow-hidden rounded border border-[var(--boveda-linea-fuerte)] bg-[var(--boveda-madera)] shadow-lg">
+          <ul ref={lista} id={idLista} role="listbox" aria-label={TX.buscador} className="relative m-0 min-h-0 list-none overflow-y-auto p-0">
             {opciones.map((o, i) => (
               <li
                 key={o.tipo === "facultad" ? `f-${o.facultad}` : `p-${o.facultad}-${o.programa.codigo}`}
@@ -231,7 +231,11 @@ export function AvisoSeccionSinPoblacion({ seleccion }: { seleccion: SeleccionPo
   return <p className="max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.seccionSinPoblacion}</p>;
 }
 
-export function NeuralSelectorPoblacion({ idPrefijo, jerarquia, seleccion, onSeleccion, programaSinDatos, facultadSinDatos, children }: {
+export function NeuralSelectorPoblacion({ idPrefijo, jerarquia, seleccion, onSeleccion, programaSinDatos, facultadSinDatos, sinPrograma, busqueda, children }: {
+  /** Hides the programme list (a tab showing faculties only). */
+  sinPrograma?: boolean;
+  /** Passed to the search box; it also starts unfolded on phones, because the list it filters is on screen. */
+  busqueda?: BusquedaControlada;
   idPrefijo: string;
   jerarquia: readonly FacultadFiltro[] | null;
   seleccion: SeleccionPoblacion;
@@ -246,7 +250,7 @@ export function NeuralSelectorPoblacion({ idPrefijo, jerarquia, seleccion, onSel
   const programas = jerarquia?.find((f) => f.facultad === seleccion.facultad)?.programas ?? [];
   const valorPrograma = seleccion.programa !== null && programas.some((p) => p.codigo === seleccion.programa) ? seleccion.programa : "";
   // La población que esta pestaña muestra de verdad (no la elección cruda): la lee el encabezado de impresión del panel.
-  const programaVisible = programas.find((p) => p.codigo === valorPrograma);
+  const programaVisible = sinPrograma ? undefined : programas.find((p) => p.codigo === valorPrograma);
   const poblacionResuelta = jerarquia === null
     ? null
     : facultadSinDatos
@@ -254,11 +258,23 @@ export function NeuralSelectorPoblacion({ idPrefijo, jerarquia, seleccion, onSel
       : programaVisible
         ? `${seleccion.facultad} · ${programaVisible.nombre} (${programaVisible.codigo})`
         : seleccion.facultad;
+  // On a phone the controls start folded, showing the current population, so the first figure is not pushed down.
+  const [plegado, setAbierto] = useState<boolean | null>(null);
+  const abierto = plegado ?? busqueda !== undefined;
   return (
     <section className={`${CARD} space-y-3`} aria-label={TX.etiqueta}>
       {poblacionResuelta ? <span hidden data-poblacion-resuelta>{poblacionResuelta}</span> : null}
-      <BuscadorPoblacion idPrefijo={idPrefijo} jerarquia={jerarquia} onSeleccion={onSeleccion} />
-      <div className="flex flex-wrap items-end gap-3">
+      <button
+        type="button" aria-expanded={abierto} aria-controls={`${idPrefijo}-controles`} onClick={() => setAbierto(!abierto)}
+        className="flex min-h-11 w-full items-center justify-between gap-2 text-left text-sm sm:hidden"
+      >
+        <span className="min-w-0"><span className="text-[var(--portal-muted)]">{TX.poblacion}: </span><b className="font-semibold text-[var(--portal-fg)]">{poblacionResuelta ?? seleccion.facultad}</b></span>
+        <span className="shrink-0 font-semibold text-[var(--ucn-azul-claro)]">{abierto ? TX.cerrar : TX.cambiar}</span>
+      </button>
+      <div id={`${idPrefijo}-controles`} className={`${abierto ? "flex" : "hidden"} flex-wrap items-end gap-3 sm:flex`}>
+        <div className="w-full min-w-0 sm:w-[26rem]">
+          <BuscadorPoblacion idPrefijo={idPrefijo} jerarquia={jerarquia} onSeleccion={onSeleccion} busqueda={busqueda} />
+        </div>
         <div className="min-w-0 flex-1 basis-56 sm:max-w-xs">
           <label htmlFor={`${idPrefijo}-facultad`} className={ETIQUETA_CAMPO}>{TX.facultad}</label>
           <select
@@ -268,7 +284,7 @@ export function NeuralSelectorPoblacion({ idPrefijo, jerarquia, seleccion, onSel
             {facultades.map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
         </div>
-        {seleccion.facultad !== UCN && programas.length > 0 ? (
+        {!sinPrograma && seleccion.facultad !== UCN && programas.length > 0 ? (
           <div className="min-w-0 flex-1 basis-56 sm:max-w-md">
             <label htmlFor={`${idPrefijo}-programa`} className={ETIQUETA_CAMPO}>{TX.programa}</label>
             <select

@@ -31,14 +31,14 @@ const TRAZOS: Record<string, ReactNode> = {
 };
 
 /** Icon of a module by its id; null when the module has none. */
-export function ModuloIcono({ id, size = 30 }: { id: string; size?: number }) {
+export function ModuloIcono({ id, size = 30, className = "mx-auto mb-3 text-[var(--accent)]" }: { id: string; size?: number; className?: string }) {
   const trazos = TRAZOS[id];
   if (!trazos) return null;
   return (
     <svg
       aria-hidden="true" focusable="false" width={size} height={size} viewBox="0 0 32 32" fill="none"
       stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
-      className="mx-auto mb-3 text-[var(--accent)]"
+      className={className}
     >
       {trazos}
     </svg>

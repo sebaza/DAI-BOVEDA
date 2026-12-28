@@ -1,12 +1,11 @@
-// Una frase corta con su detalle en un ⓘ: el detalle va como tooltip y como texto para lectores de pantalla (el patrón de la banda observada).
-import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
+// Una frase corta con su detalle en un ⓘ que se abre al pulsarlo.
+import { AyudaIcono } from "./AyudaIcono";
 
-export function QuantumNotaCorta({ texto, detalle }: { texto: string; detalle: string }) {
+export function QuantumNotaCorta({ texto, detalle, nombre }: { texto: string; detalle: string; nombre: string }) {
   return (
-    <span title={detalle}>
+    <span>
       {texto}{" "}
-      <span aria-hidden="true" className="cursor-help">{QUANTUM_TEXTOS.palancas.linea.ayudaIcono}</span>
-      <span className="sr-only"> {detalle}</span>
+      <AyudaIcono nombre={nombre} texto={detalle} />
     </span>
   );
 }

@@ -30,7 +30,7 @@ import {
   type UnidadVolatilidad,
   type VolatilidadResponse,
 } from "../lib/percepcion";
-import { CARD, COLOR_COPPER, SELECT, TituloBloque, fmt, nro } from "./PercepcionUI";
+import { CARD, COLOR_COPPER, ConAyuda, SELECT, TituloBloque, fmt, nro } from "./PercepcionUI";
 
 type Nivel = "campus" | "facultad" | "departamento";
 
@@ -52,12 +52,12 @@ function Fila({ u, maximo }: { u: UnidadVolatilidad; maximo: number }) {
             {u.nombre}
           </span>
           {!u.evidencia_suficiente ? (
-            <span
+            <ConAyuda
+              texto={`Mediana de ${nro(u.n_mediana)} comentarios por semana. El ruido ya está descontado, pero la cifra tiene más incertidumbre.`}
               className="shrink-0 text-sm text-slate-500"
-              title={`Mediana de ${u.n_mediana} comentarios por semana. El ruido ya está descontado, pero la cifra tiene más incertidumbre.`}
             >
               volumen bajo
-            </span>
+            </ConAyuda>
           ) : null}
         </div>
         <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/5">
@@ -80,12 +80,12 @@ function Fila({ u, maximo }: { u: UnidadVolatilidad; maximo: number }) {
             {fmt(real)}
           </span>
         ) : (
-          <span
+          <ConAyuda
+            texto="Su variación no supera al ruido de muestreo. No significa que sea estable: significa que con este volumen no se puede afirmar ni una cosa ni la otra."
             className="text-sm text-slate-500"
-            title="Su variación no supera al ruido de muestreo. No significa que sea estable: significa que con este volumen no se puede afirmar ni una cosa ni la otra."
           >
             sin señal
-          </span>
+          </ConAyuda>
         )}
       </div>
     </div>
@@ -127,6 +127,7 @@ export function PercepcionVolatilidad() {
         titulo="Qué unidad se mueve de verdad"
         extra={
           <select
+            aria-label="Agrupar unidades por"
             className={`${SELECT} ml-auto`}
             value={nivel}
             onChange={(e) => setNivel(e.target.value as Nivel)}

@@ -35,6 +35,7 @@ import { useSolicitudVigente } from "../lib/solicitud";
 
 import type { Filtro, PublicacionesDominantesResponse } from "../lib/percepcion";
 import { esCancelacion, percepcionApi } from "../lib/percepcion";
+import { pct } from "../lib/percepcionFormato";
 import { CARD, TituloBloque, colorIndice, fmt, nro } from "./PercepcionUI";
 
 /** Por encima de acá, el promedio del período describe a UNA publicación. */
@@ -68,7 +69,7 @@ export function PercepcionDominantes({ filtro }: { filtro: Filtro }) {
 
   return (
     <div className={`${CARD} transition-opacity duration-200`} style={{ opacity: cargando ? 0.55 : 1 }} aria-busy={cargando}>
-      <TituloBloque titulo="Lo más hablado del período" vidaMedia={filtro.vidaMedia} ignoraRecencia>
+      <TituloBloque titulo="Lo más hablado del período" vidaMedia={0}>
         Las publicaciones que concentran la conversación, ordenadas por cuántos
         comentarios juntaron. Es lo que explica un movimiento del índice cuando el
         calendario no alcanza: una caída puede ser descontento, un sorteo donde la
@@ -92,7 +93,7 @@ export function PercepcionDominantes({ filtro }: { filtro: Filtro }) {
             <strong className="text-slate-100">{nro(data.n_publicaciones)}</strong>{" "}
             publicaciones. La más grande junta{" "}
             <strong className={concentrado ? "text-ucn-tierra-clara" : "text-slate-100"}>
-              {conc}%
+              {conc == null ? "—" : pct(conc)}
             </strong>{" "}
             del período.
             {concentrado ? (
@@ -130,7 +131,7 @@ export function PercepcionDominantes({ filtro }: { filtro: Filtro }) {
                   </span>
                 </div>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-slate-500">
-                  {p.pct_neg !== null ? <span>{p.pct_neg}% negativos</span> : null}
+                  {p.pct_neg !== null ? <span>{pct(p.pct_neg)} negativos</span> : null}
                   {/* Barra de PESO en la muestra, no de índice: es la variable que
                       decide si el promedio del período se puede leer. */}
                   <span className="flex flex-1 items-center gap-2">
@@ -140,7 +141,7 @@ export function PercepcionDominantes({ filtro }: { filtro: Filtro }) {
                         style={{ width: `${Math.min(100, p.pct_del_periodo)}%` }}
                       />
                     </span>
-                    <span className="tabular-nums">{p.pct_del_periodo}% del período</span>
+                    <span className="tabular-nums">{pct(p.pct_del_periodo)} del período</span>
                   </span>
                 </div>
               </li>

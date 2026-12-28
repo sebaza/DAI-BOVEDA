@@ -245,12 +245,12 @@ export function titularEnCurso(f: HistGeneracionFila): string {
 
 const minuscula = (t: string): string => t.charAt(0).toLowerCase() + t.slice(1);
 
-/** «88 % (83–92)»: el valor más probable y el rango esperado de una fila, en puntos porcentuales enteros; `null` sin lo esperado. */
+/** «88 % (entre 83 y 92)»: el valor más probable y el rango esperado de una fila, en puntos porcentuales enteros; `null` sin lo esperado. */
 export function textoEsperado(f: FilaPaso): string | null {
   if (!f.esperado) return null;
   const e = (v: number) => Math.round(v * 100).toLocaleString("es-CL");
   if (f.esperado.lo == null || f.esperado.hi == null) return `${e(f.esperado.punto)} % (${TX.sinRango})`;
-  return `${e(f.esperado.punto)} % (${e(f.esperado.lo)}–${e(f.esperado.hi)})`;
+  return `${e(f.esperado.punto)} % (entre ${e(f.esperado.lo)} y ${e(f.esperado.hi)})`;
 }
 
 /** Posición de lo dibujado en la pista de una fila, en % del ancho (0 a 100): barra, rango esperado, punto más probable y marca de lo habitual. */

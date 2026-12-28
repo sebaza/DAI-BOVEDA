@@ -69,6 +69,7 @@ export function QuantumComparar(p: PropsComparar) {
     const nd = p.descriptores.find((x) => x.tipo === t);
     setTipo(t); setValor("0"); setReferencia(""); setAfecta("ambas"); setUnidad(nd ? unidadInicial(nd, true) : "pp");
   };
+  const faltaValor = !corriendo && referencia === "" && valorNumerico(valor) === 0 && !noMedible;
   const parteProbada = (): Partial<ParteAjuste> => ({ valor: referencia ? "0" : String(valorNumerico(valor)), unidad, modo: "inmediata", desde: null, hasta: null, referencia: referencia || null, ...(unaSalida ? { afecta } : {}) });
 
   const comparar = async () => {
@@ -135,7 +136,7 @@ export function QuantumComparar(p: PropsComparar) {
           ) : null}
           {conReferencia ? (
             <Campo id="cmp-ref" etiqueta={TX.referencia}>
-              <select id="cmp-ref" className={SELECT} value={referencia} disabled={corriendo || unaSalida} onChange={(ev) => setReferencia(ev.target.value as ReferenciaHistorica | "")}>
+              <select id="cmp-ref" className={SELECT} value={referencia} disabled={corriendo || unaSalida} aria-describedby={unaSalida ? "cmp-ref-motivo" : undefined} onChange={(ev) => setReferencia(ev.target.value as ReferenciaHistorica | "")}>
                 {opcionesReferencia().map((o) => <option key={o.valor} value={o.valor}>{o.texto}</option>)}
               </select>
             </Campo>
@@ -152,8 +153,10 @@ export function QuantumComparar(p: PropsComparar) {
           </Campo>
           {corriendo
             ? <button type="button" className={BOTON} onClick={() => ctrl.current?.abort()}>{TX.cancelar}</button>
-            : <button type="button" className={BOTON} disabled={!hayValor} onClick={() => void comparar()}>{TX.comparar}</button>}
+            : <button type="button" className={BOTON} disabled={!hayValor} aria-describedby={faltaValor ? "cmp-sin-valor" : undefined} onClick={() => void comparar()}>{TX.comparar}</button>}
+          {faltaValor ? <p id="cmp-sin-valor" className="self-center text-sm text-[var(--portal-muted)]">{TX.sinValor}</p> : null}
         </div>
+        {conReferencia && unaSalida ? <p id="cmp-ref-motivo" className="text-sm text-[var(--portal-muted)]">{TXP.afecta.sinReferencia.replace("{opcion}", TXP.afecta.opciones[afecta])}</p> : null}
         <p className="text-sm text-[var(--portal-muted)]">{TX.nota}</p>
         {noMedible ? <p role="status" className="text-sm text-[var(--portal-muted)]">{TXP.titulacion.noMedible}</p> : null}
         <p role="status" aria-live="polite" className="min-h-5 text-sm text-[var(--portal-fg)]">

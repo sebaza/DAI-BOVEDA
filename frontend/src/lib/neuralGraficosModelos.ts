@@ -24,16 +24,16 @@ export interface DefinicionMetrica { id: string; etiqueta: string; descripcion: 
 
 export const METRICAS_TAREA: Record<TareaModelo, DefinicionMetrica[]> = {
   t1: [
-    { id: "ap", etiqueta: "AP", descripcion: "Precisión promedio: qué tan arriba quedan las personas que dejan de continuar.", menorEsMejor: false, decimales: 3 },
-    { id: "roc_auc", etiqueta: "ROC-AUC", descripcion: "Probabilidad de ordenar a una persona que no continúa por encima de una que sí.", menorEsMejor: false, decimales: 3 },
+    { id: "ap", etiqueta: "Precisión de la lista", descripcion: "Precisión promedio: qué tan arriba quedan las personas que dejan de continuar.", menorEsMejor: false, decimales: 3 },
+    { id: "roc_auc", etiqueta: "Orden del riesgo", descripcion: "Probabilidad de ordenar a una persona que no continúa por encima de una que sí.", menorEsMejor: false, decimales: 3 },
   ],
   t2: [
-    { id: "ap", etiqueta: "AP", descripcion: "Precisión promedio para detectar la reprobación del curso.", menorEsMejor: false, decimales: 3 },
-    { id: "roc_auc", etiqueta: "ROC-AUC", descripcion: "Probabilidad de ordenar un intento reprobado por encima de uno aprobado.", menorEsMejor: false, decimales: 3 },
+    { id: "ap", etiqueta: "Precisión de la lista", descripcion: "Precisión promedio para detectar la reprobación del curso.", menorEsMejor: false, decimales: 3 },
+    { id: "roc_auc", etiqueta: "Orden del riesgo", descripcion: "Probabilidad de ordenar un intento reprobado por encima de uno aprobado.", menorEsMejor: false, decimales: 3 },
   ],
   t3: [
-    { id: "c_12", etiqueta: "C(12)", descripcion: "Índice de concordancia a 12 semestres: orden correcto de quién egresa antes.", menorEsMejor: false, decimales: 3 },
-    { id: "ibs", etiqueta: "IBS", descripcion: "Error de Brier integrado: error de las probabilidades a lo largo del tiempo (menor es mejor).", menorEsMejor: true, decimales: 4 },
+    { id: "c_12", etiqueta: "Orden de los egresos", descripcion: "Índice de concordancia a 12 semestres: orden correcto de quién egresa antes.", menorEsMejor: false, decimales: 3 },
+    { id: "ibs", etiqueta: "Error de las probabilidades", descripcion: "Error de Brier integrado: error de las probabilidades a lo largo del tiempo (menor es mejor).", menorEsMejor: true, decimales: 4 },
   ],
 };
 
@@ -105,7 +105,7 @@ export function opcionEscalera(
         const m = filas[i];
         const x = m?.metricas[def.id];
         if (!m || !x || x.valor == null) return "";
-        const ic = x.ic_inf != null && x.ic_sup != null ? ` [${coma(x.ic_inf, def.decimales)}; ${coma(x.ic_sup, def.decimales)}]` : "";
+        const ic = x.ic_inf != null && x.ic_sup != null ? ` (entre ${coma(x.ic_inf, def.decimales)} y ${coma(x.ic_sup, def.decimales)})` : "";
         return [
           `<strong>${esc(m.nombre)}</strong>`,
           `${esc(m.escalon_nombre)}`,
@@ -147,7 +147,7 @@ export function opcionEscalera(
 
 export function textoIntervalo(v: number | null, lo: number | null, hi: number | null, dec = 3): string {
   if (v == null) return "—";
-  return lo != null && hi != null ? `${coma(v, dec)} [${coma(lo, dec)}; ${coma(hi, dec)}]` : coma(v, dec);
+  return lo != null && hi != null ? `${coma(v, dec)} (entre ${coma(lo, dec)} y ${coma(hi, dec)})` : coma(v, dec);
 }
 
 export function textoDelta(c: Pick<ComparacionModelos, "delta" | "ic_inf" | "ic_sup"> | undefined, dec = 3): string {

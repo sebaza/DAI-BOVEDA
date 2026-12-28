@@ -28,7 +28,7 @@ function authHeaders(): Headers {
 async function errorDeRespuesta(res: Response): Promise<Error> {
   if (MODO_PAGES && (res.status === 401 || res.status === 403)) {
     limpiarToken();
-    return new Error("Tu acceso venció. Ingresa el PIN nuevamente.");
+    return new Error("Su acceso venció. Ingrese el PIN nuevamente.");
   }
   return new Error((await res.text()) || `Error ${res.status}`);
 }
@@ -1128,6 +1128,28 @@ export interface ResumenSemanalResponse {
 // Callable that rejects, so a stray call degrades (caught) instead of throwing synchronously.
 const SOLO_LOCAL = (() => Promise.reject(new Error("solo disponible en modo local"))) as never;
 
+// Outside `percepcionApi` because two methods share it: an object that refers to itself cannot
+// be split by the minifier, which then keeps the admin method names in the Pages bundle.
+const pedirSintesis = (
+  nivel: "facultad" | "campus" | "departamento",
+  orden: OrdenSintesis,
+  f: Filtro, opts?: ReqOpts,
+): Promise<SintesisResponse> =>
+  getJson<SintesisResponse>(`/percepcion/sintesis?${qs(f, { nivel, orden })}`, opts?.signal);
+
+/**
+ * Lists of the review screen (local only). The Pages bundle may not even carry their names (`pages.yml` rejects it),
+ * so there the whole object is empty; `PercepcionPanel` never mounts that screen in Pages.
+ */
+export const revisionApi = MODO_PAGES ? ({} as never) : {
+  curacionTemas: (opts?: ReqOpts): Promise<{ items: TemaAsignable[] }> =>
+    getJson<{ items: TemaAsignable[] }>("/percepcion/curacion/temas", opts?.signal),
+  curacionPublicaciones: (opts?: ReqOpts): Promise<{ items: PublicacionCurar[] }> =>
+    getJson<{ items: PublicacionCurar[] }>("/percepcion/curacion/publicaciones", opts?.signal),
+  curacionComentarios: (opts?: ReqOpts): Promise<{ items: ComentarioCurar[] }> =>
+    getJson<{ items: ComentarioCurar[] }>("/percepcion/curacion/comentarios", opts?.signal),
+};
+
 export const percepcionApi = {
   filtros: (opts?: ReqOpts): Promise<FiltrosResponse> => getJson<FiltrosResponse>("/percepcion/filtros", opts?.signal),
 
@@ -1229,12 +1251,19 @@ export const percepcionApi = {
 
   // Capa 1 del resumen ejecutivo: trae los DOS cortes (temas y áreas) + focos en
   // una sola llamada, para no cruzar N endpoints en el cliente.
-  sintesis: (
-    nivel: "facultad" | "campus" | "departamento",
-    orden: OrdenSintesis,
-    f: Filtro, opts?: ReqOpts,
+  sintesis: pedirSintesis,
+
+  /**
+   * Same endpoint for Resumen and Comparar: the plain average of the chosen range.
+   * Recency is forced to 0; with a 30-day decay every range of 30 days or more gave the
+   * same index, because older comments weigh nothing.
+   */
+  sintesisDelPeriodo: (
+    f: Filtro,
+    opts?: ReqOpts,
+    corte: { nivel: "facultad" | "campus" | "departamento"; orden: OrdenSintesis } = { nivel: "facultad", orden: "peor" },
   ): Promise<SintesisResponse> =>
-    getJson<SintesisResponse>(`/percepcion/sintesis?${qs(f, { nivel, orden })}`, opts?.signal),
+    pedirSintesis(corte.nivel, corte.orden, { ...f, vidaMedia: 0 }, opts),
 
   nube: (
     f: Filtro,
@@ -1299,12 +1328,6 @@ export const percepcionApi = {
   /** `etiquetaAuto` is the automatic label on screen: if a rebuild changed it, the API answers 409. */
   renombrarSubtema: MODO_PAGES ? SOLO_LOCAL : (id: number, etiqueta: string | null, etiquetaAuto?: string): Promise<SubtemaItem> =>
     sendJson<SubtemaItem>("PUT", `/percepcion/curacion/subtemas/${id}`, { etiqueta, etiqueta_auto: etiquetaAuto }),
-  curacionTemas: MODO_PAGES ? SOLO_LOCAL : (opts?: ReqOpts): Promise<{ items: TemaAsignable[] }> =>
-    getJson<{ items: TemaAsignable[] }>("/percepcion/curacion/temas", opts?.signal),
-  curacionPublicaciones: MODO_PAGES ? SOLO_LOCAL : (opts?: ReqOpts): Promise<{ items: PublicacionCurar[] }> =>
-    getJson<{ items: PublicacionCurar[] }>("/percepcion/curacion/publicaciones", opts?.signal),
-  curacionComentarios: MODO_PAGES ? SOLO_LOCAL : (opts?: ReqOpts): Promise<{ items: ComentarioCurar[] }> =>
-    getJson<{ items: ComentarioCurar[] }>("/percepcion/curacion/comentarios", opts?.signal),
   asignarTemaPublicacion: MODO_PAGES ? SOLO_LOCAL : (id: number, tema: string): Promise<AsignarTemaResponse> =>
     postJson<AsignarTemaResponse>(`/percepcion/curacion/publicacion/${id}`, { tema }),
   asignarTemaComentario: MODO_PAGES ? SOLO_LOCAL : (id: number, tema: string): Promise<AsignarTemaResponse> =>

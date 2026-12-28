@@ -52,9 +52,7 @@ export function NeuralModelos({ onVerFacultades }: { onVerFacultades?: () => voi
       <Carga estado={estado} filas={5} alto="h-8">
         {(datos) =>
           !datos.disponible ? (
-            <Vacio titulo="El resumen de resultados aún no se exportó">
-              Para ver los resultados, el equipo debe ejecutar <code>python tools/exportar_resumen_modelos.py</code> en Redes. Los diagramas se verán igual cuando esté disponible.
-            </Vacio>
+            <Vacio titulo="Sin resultados">Los resultados aún no están publicados.</Vacio>
           ) : (
             <Contenido datos={datos} sub={sub} onSub={setSub} tarea={tarea} onTarea={setTarea} onVerFacultades={onVerFacultades} />
           )
@@ -74,7 +72,17 @@ function Contenido({
       {esDetalle(sub) ? <Segmentado etiqueta="Qué modelo explicar" opciones={DETALLES} valor={sub} onCambio={onSub} /> : null}
       <p className="text-sm leading-6 text-[var(--portal-muted)]">{PROPOSITO_MODELOS[sub]}</p>
       <div role="tabpanel" id={`${PREFIJO}-panel-${pestana}`} aria-labelledby={`${PREFIJO}-tab-${pestana}`} className="vista-entrar space-y-5">
-        {sub === "panorama" ? <><Panorama onSub={onSub} onTarea={onTarea} onVerFacultades={onVerFacultades} /><AntesYDespues filas={datos.comparacion_reentrenamiento} /></>
+        {sub === "panorama" ? (
+          <>
+            <Panorama onSub={onSub} onTarea={onTarea} onVerFacultades={onVerFacultades} />
+            {datos.comparacion_reentrenamiento?.length ? (
+              <details className="rounded-md border border-[var(--boveda-linea)] p-4">
+                <summary className="cursor-pointer text-base font-semibold text-[var(--portal-fg)]">Detalle técnico: antes y después del reentrenamiento</summary>
+                <div className="mt-4"><AntesYDespues filas={datos.comparacion_reentrenamiento} /></div>
+              </details>
+            ) : null}
+          </>
+        )
           : sub === "tareas" ? <PorTarea tarea={tarea} onTarea={onTarea} />
           : sub === "gru" ? <VistaGRU datos={datos} />
           : sub === "graphsage" ? <VistaGraphSAGE datos={datos} />
@@ -155,18 +163,18 @@ function Panorama({ onSub, onTarea, onVerFacultades }: { onSub: (s: Sub) => void
   return (
     <>
       <Seccion etiqueta="Qué se probó">
-        <Titulo sub="Seis preguntas sobre la trayectoria de los estudiantes, cada una con su semáforo. Los resultados se miden con casos recientes que el modelo nunca vio al aprender.">
+        <Titulo nivel={2} sub="Seis preguntas sobre la trayectoria de los estudiantes, cada una con su semáforo. Los resultados se miden con casos recientes que el modelo nunca vio al aprender.">
           Qué se probó y qué se encontró
         </Titulo>
         {onVerFacultades ? (
           <p className="-mt-1 mb-3 text-sm text-[var(--portal-muted)]">
-            ¿Quieres ver cómo le fue a cada facultad?{" "}
+            ¿Quiere ver cómo le fue a cada facultad?{" "}
             <button type="button" onClick={onVerFacultades} className="font-semibold text-[var(--ucn-azul-claro)] underline-offset-4 hover:underline">Ir a «Modelo por facultad» →</button>
           </p>
         ) : null}
         <Carga estado={estado} filas={4} alto="h-8">
           {(d) => (!d.disponible || d.tareas.length === 0
-            ? <Vacio titulo="El resumen por tarea aún no se exportó">Para ver las seis tareas, el equipo debe ejecutar <code>python tools/exportar_resumen_modelos.py</code> en Redes.</Vacio>
+            ? <Vacio titulo="Sin resultados">Los resultados aún no están publicados.</Vacio>
             : (
               <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                 {d.tareas.map((t) => {
@@ -181,7 +189,7 @@ function Panorama({ onSub, onTarea, onVerFacultades }: { onSub: (s: Sub) => void
         </Carga>
       </Seccion>
       <Seccion etiqueta="Cómo leer los resultados">
-        <Titulo>Cómo leer los resultados</Titulo>
+        <Titulo nivel={2}>Cómo leer los resultados</Titulo>
         <ul className="list-disc space-y-1 pl-5 text-sm leading-6 text-[var(--portal-muted)]">
           <li>Los modelos se comparan de menos a más información: primero el perfil de ingreso, luego el desempeño académico hasta el momento de la estimación y, por último, la secuencia semestre a semestre o la relación entre cursos.</li>
           <li>Una mejora pequeña no es una mejora demostrada: solo se cuenta como real cuando se mantiene tras descontar la incertidumbre de la medición.</li>
@@ -247,13 +255,13 @@ function VistaGRU({ datos }: { datos: ResumenModelos }) {
   }, [arq, tarea, k]);
   return (
     <Seccion etiqueta="GRU">
-      <Titulo sub="Una red que lee la historia académica semestre a semestre, en orden, y la resume en una memoria.">GRU desenrollada sobre los semestres</Titulo>
+      <Titulo nivel={2} sub="Una red que lee la historia académica semestre a semestre, en orden, y la resume en una memoria.">GRU desenrollada sobre los semestres</Titulo>
       <div className="flex flex-wrap items-center gap-3">
         <Segmentado etiqueta="Tarea" valor={tarea} onCambio={setTarea}
           opciones={[{ id: "t1", label: "T1 · Continuidad" }, { id: "t3", label: "T3 · Tiempo hasta egreso" }]} />
         <Segmentado etiqueta="Semestres antes del corte" valor={String(k)}
           onCambio={(v) => (tarea === "t1" ? setK1(Number(v)) : setK3(Number(v)))}
-          opciones={(tarea === "t1" ? [1, 2] : [2, 4]).map((x) => ({ id: String(x), label: `k = ${x}` }))} />
+          opciones={(tarea === "t1" ? [1, 2] : [2, 4]).map((x) => ({ id: String(x), label: String(x) }))} />
       </div>
       <DiagramaGRU key={`${tarea}-${k}`} p={p} />
       <Explicacion
@@ -291,7 +299,7 @@ function VistaGraphSAGE({ datos }: { datos: ResumenModelos }) {
   };
   return (
     <Seccion etiqueta="GraphSAGE">
-      <Titulo sub="Una red que da a cada curso una representación que mezcla sus atributos con los de sus prerrequisitos y de los cursos que dependen de él.">
+      <Titulo nivel={2} sub="Una red que da a cada curso una representación que mezcla sus atributos con los de sus prerrequisitos y de los cursos que dependen de él.">
         GraphSAGE sobre el grafo curricular
       </Titulo>
       <div className="max-w-md">
@@ -334,7 +342,7 @@ function VistaMLP({ datos }: { datos: ResumenModelos }) {
   const capas = (textoCodigo(arq, "nn_mlp_agg", "capas") ?? "128-64").split("-").map(Number);
   return (
     <Seccion etiqueta="Red de capas">
-      <Titulo sub="La red más simple: capas de neuronas conectadas. Aquí se usa en T3 (Tiempo hasta egreso) sin secuencia, con los agregados al corte.">Red de capas (perceptrón multicapa)</Titulo>
+      <Titulo nivel={2} sub="La red más simple: capas de neuronas conectadas. Aquí se usa en T3 (Tiempo hasta egreso) sin secuencia, con los agregados al corte.">Red de capas (perceptrón multicapa)</Titulo>
       <DiagramaMLP p={{ entrada: "variables + embeddings", capas, salidaTexto: "U semestres × 3" }} />
       <Explicacion
         mira="El perfil de ingreso (puntajes, vía, colegio, programa) y, desde el segundo semestre, los agregados al corte: créditos, tasas, convalidaciones, interrupciones. Las variables categóricas se convierten en vectores aprendidos (embeddings)."
@@ -366,7 +374,7 @@ function VistaCatBoost({ datos }: { datos: ResumenModelos }) {
   };
   return (
     <Seccion etiqueta="CatBoost">
-      <Titulo sub="Un conjunto de árboles de decisión que se corrigen unos a otros. Es el modelo de comparación fuerte frente a las redes.">CatBoost: árboles en secuencia</Titulo>
+      <Titulo nivel={2} sub="Un conjunto de árboles de decisión que se corrigen unos a otros. Es el modelo de comparación fuerte frente a las redes.">CatBoost: árboles en secuencia</Titulo>
       <Segmentado etiqueta="Tarea" valor={tarea} onCambio={setTarea}
         opciones={(["t1", "t2", "t3"] as const).map((id) => ({ id, label: NOMBRE_CORTO[id] }))} />
       <DiagramaCatBoost p={p} />

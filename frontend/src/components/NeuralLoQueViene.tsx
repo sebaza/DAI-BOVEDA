@@ -4,7 +4,7 @@
 // orden: umbral (dónde poner tutorías, lo principal), continuidad, eliminación y egreso. Cada bloque trae su gráfico, un número clave,
 // una frase de qué se está mirando y «Cómo usarlo». Los números vienen del servidor (todos los grupos, con la marca «pocos casos» bajo 10;
 // un bloque puede venir vacío): aquí solo se ordenan y se dibujan. Nunca hay una cifra ni una lista por estudiante.
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 
 import {
   neuralApi, type ConModelo, type FacultadFiltro, type ModeloVisible, type ProyCohorte, type ProyCohorteEgreso, type ProyContinuidad, type ProyEgreso, type ProyEliminacion, type ProyHito, type ProyHorizonte,
@@ -22,7 +22,7 @@ import { EtiquetaModelo, PoblacionContext, textoPoblacion } from "./NeuralModelo
 import { NeuralSelectorPoblacion, UCN, resolverFiltro, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
 import {
   Aviso, Carga, type DatosGrafico, FILA, LeyendaPocosCasos, MarcoGrafico, Notas, PocosCasos, TD, TH, TablaScroll, Vacio,
-  entero, pct, useAncho, useCarga,
+  CorteDatosContext, entero, pct, useAncho, useCarga,
 } from "./NeuralUI";
 
 const PREFIJO = "neural-proy";
@@ -36,7 +36,7 @@ export const rangoTexto = (lo: number | null, hi: number | null) =>
 export const respaldoTexto = (r: { generaciones?: number | null; rango_extrapolado?: boolean }) =>
   r.generaciones == null ? "" : `${llenar(r.generaciones === 1 ? TX.respaldo1 : TX.respaldo, { n: String(r.generaciones) })}${r.rango_extrapolado ? ` ${TX.extrapolado}` : ""}`;
 const periodoCorto = (p: string) => periodoLegible(p).replace("semestre", "sem.");
-const textoCorte = (corte: string | null) => (corte ? llenar(TX.corte, { corte: `${periodoLegible(corte)} (${corte})` }) : "");
+const textoCorte = (corte: string | null) => (corte ? llenar(TX.corte, { corte: periodoLegible(corte) }) : "");
 const etiquetaCohorte = (c: number | string) => (typeof c === "number" ? `Ingreso ${c}` : TX.cohorteOtra);
 const etiquetaFila = (c: number | string, corte: string | null) => `${etiquetaCohorte(c)}${corte ? ` · corte ${periodoCorto(corte)}` : ""}`;
 
@@ -48,11 +48,14 @@ const modeloPorCohorte = (b: ConModelo) => !b.modelo && (b.modelos?.length ?? 0)
 
 export function NeuralLoQueViene({ seleccion, onSeleccion }: { seleccion: SeleccionPoblacion; onSeleccion: (s: SeleccionPoblacion) => void }) {
   const [jerarquia, setJerarquia] = useState<FacultadFiltro[] | null>(null);
+  const reportarCorte = useContext(CorteDatosContext);
   const r = resolverFiltro(seleccion, jerarquia);
   const estado = useCarga((s) => neuralApi.proyeccion(r.filtro, s), [r.filtro.facultad, r.filtro.programa]);
   useEffect(() => {
-    if (estado.fase === "ok") setJerarquia(estado.datos.jerarquia ?? []);
-  }, [estado]);
+    if (estado.fase !== "ok") return;
+    setJerarquia(estado.datos.jerarquia ?? []);
+    reportarCorte(estado.datos.corte);
+  }, [estado, reportarCorte]);
   const notaFacultades = jerarquia ? notaListaDeFacultades(jerarquia.map((f) => f.facultad)) : null;
   return (
     <div className="space-y-5">

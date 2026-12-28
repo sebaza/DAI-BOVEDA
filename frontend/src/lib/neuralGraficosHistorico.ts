@@ -8,16 +8,19 @@ import { OPACIDAD_POCOS, datoPocos, esc, marcaPocos } from "./neuralGraficos";
 import { type TramoCohortes } from "./neuralHistoricoResumen";
 import { HISTORICO_TEXTOS } from "./neuralLenguaSimple";
 import { PALETA, SUPERFICIE } from "./paleta";
-import { COLOR_NEURAL, COLOR_SIES, COLORES_SEMESTRES, TRAMOS_TIEMPO } from "./paletaHistorico";
+import {
+  COLOR_DEJARON, COLOR_ELIMINADOS as NARANJA, COLOR_MATRICULADOS, COLOR_NEURAL, COLOR_REPROBACION, COLOR_SIES, COLORES_SEMESTRES, TRAMOS_TIEMPO,
+} from "./paletaHistorico";
 
 const coma = (v: number, dec = 1) => v.toLocaleString("es-CL", { minimumFractionDigits: dec, maximumFractionDigits: dec });
 const pc = (v: number | null | undefined, dec = 1) => (v == null ? "—" : `${coma(v * 100, dec)} %`);
 const ent = (v: number) => Math.round(v).toLocaleString("es-CL");
 const EJE_PCT = (dec = 0) => ({ formatter: (v: number) => `${coma(v * 100, dec)} %` });
 
-export const COLOR_DEJAN = PALETA.azul;
-export const COLOR_ELIMINADOS = PALETA.adverso;
-export const COLOR_SIGUIERON = PALETA.favorable;
+/** «No continuaron» (left UCN): also the reach of the model over them. */
+export const COLOR_DEJAN = COLOR_DEJARON;
+export const COLOR_ELIMINADOS = NARANJA;
+export const COLOR_SIGUIERON = COLOR_MATRICULADOS;
 const SIN_DATO = "sin dato";
 
 // ---------------------------------------------------------------------------
@@ -94,7 +97,7 @@ export function opcionPuntosFacultad(
         if (!f) return "";
         const dif = (f.pct_siguieron - f.pct_esperado) * 100;
         return [`<strong>${esc(f.facultad)}</strong>`, `Estudiantes: ${ent(f.n)}${marcaPocos(f.pocos_casos)}`, `Siguieron: ${pc(f.pct_siguieron)} de ${ent(f.n)}`,
-          `El modelo esperaba: ${pc(f.pct_esperado)}`, `Diferencia: ${dif > 0 ? "+" : ""}${coma(dif, 1)} puntos`].join("<br/>");
+          `El modelo anticipó: ${pc(f.pct_esperado)}`, `Diferencia: ${dif > 0 ? "+" : ""}${coma(dif, 1)} puntos`].join("<br/>");
       },
     },
     xAxis: { type: "value", min: minimo, max: 1, axisLabel: EJE_PCT(0), name: "% que siguió", nameLocation: "middle", nameGap: 24,
@@ -111,7 +114,7 @@ export function opcionPuntosFacultad(
         const ocurrio = api.coord([api.value(1), y]);
         const esperado = api.coord([api.value(2), y]);
         const resaltada = seleccionada != null && puntos[y]?.facultad === seleccionada;
-        const color = resaltada ? PALETA.azulClaro : COLOR_SIGUIERON;
+        const color = resaltada ? PALETA.fg : COLOR_SIGUIERON;
         const op = api.value(3) === 1 ? OPACIDAD_POCOS : 1;
         return {
           type: "group", children: [
@@ -148,8 +151,8 @@ export function opcionAnios(anios: readonly HistAnio[], anioReglamento: number):
   const series: Record<string, unknown>[] = [observada];
   if (hayEsperado) {
     series.push({
-      name: "El modelo esperaba", type: "line", data: anios.map((a) => a.tasa_esperada), symbol: "diamond", symbolSize: 8, smooth: false,
-      connectNulls: false, lineStyle: { width: 2, type: "dashed", color: PALETA.azulClaro }, itemStyle: { color: PALETA.azulClaro },
+      name: "El modelo anticipó", type: "line", data: anios.map((a) => a.tasa_esperada), symbol: "diamond", symbolSize: 8, smooth: false,
+      connectNulls: false, lineStyle: { width: 2, type: "dashed", color: PALETA.muted }, itemStyle: { color: PALETA.muted },
     });
   }
   const option = {
@@ -163,7 +166,7 @@ export function opcionAnios(anios: readonly HistAnio[], anioReglamento: number):
         if (!a) return "";
         const filas = [`<strong>${a.anio}${a.parcial ? " (año parcial)" : ""}</strong>`,
           `Ocurrió: ${ent(a.eliminados)} de ${ent(a.n)} estudiantes (${pc(a.tasa)})${marcaPocos(a.pocos_casos)}`];
-        if (a.esperados != null && a.tasa_esperada != null) filas.push(`El modelo esperaba: ${ent(a.esperados)} (${pc(a.tasa_esperada)})`);
+        if (a.esperados != null && a.tasa_esperada != null) filas.push(`El modelo anticipó: ${ent(a.esperados)} (${pc(a.tasa_esperada)})`);
         return filas.join("<br/>");
       },
     },
@@ -259,14 +262,14 @@ export function opcionPerfil(dim: HistPerfilDimension, ancho: number): Opcion {
   const option = {
     animation: false,
     grid: { left: 8, right: 16, top: 30, bottom: 30, containLabel: true },
-    legend: { top: 0, data: ["Siguió", "El modelo esperaba"] },
+    legend: { top: 0, data: ["Siguió", "El modelo anticipó"] },
     tooltip: {
       trigger: "axis", axisPointer: { type: "shadow" },
       formatter: (params: unknown) => {
         const f = filas[(params as { dataIndex: number }[])[0]?.dataIndex ?? -1];
         if (!f) return "";
         return [`<strong>${esc(f.etiqueta)}</strong>`, `Estudiantes: ${ent(f.n)}${marcaPocos(f.pocos_casos)}`, `Siguió: ${pc(f.pct_siguieron)} de ${ent(f.n)}`,
-          `El modelo esperaba: ${pc(f.pct_esperado)}`].join("<br/>");
+          `El modelo anticipó: ${pc(f.pct_esperado)}`].join("<br/>");
       },
     },
     xAxis: { type: "value", min: (v: { min: number }) => Math.max(0, Math.floor((v.min - 0.05) * 20) / 20), max: 1, axisLabel: EJE_PCT(0),
@@ -275,7 +278,7 @@ export function opcionPerfil(dim: HistPerfilDimension, ancho: number): Opcion {
       axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho), overflow: "break" } },
     series: [
       { name: "Siguió", type: "bar", data: filas.map((f) => datoPocos(f.pct_siguieron, f.pocos_casos)), itemStyle: { color: COLOR_SIGUIERON }, barMaxWidth: 14 },
-      { name: "El modelo esperaba", type: "bar", data: filas.map((f) => ({ value: f.pct_esperado, itemStyle: { opacity: f.pocos_casos ? 0.45 * OPACIDAD_POCOS : 0.45 } })), itemStyle: { color: PALETA.azulClaro, opacity: 0.45 }, barMaxWidth: 14 },
+      { name: "El modelo anticipó", type: "bar", data: filas.map((f) => ({ value: f.pct_esperado, itemStyle: { opacity: f.pocos_casos ? 0.45 * OPACIDAD_POCOS : 0.45 } })), itemStyle: { color: PALETA.azulClaro, opacity: 0.45 }, barMaxWidth: 14 },
     ],
   };
   return { option, alto: Math.max(170, filas.length * 46 + 70) };
@@ -319,7 +322,7 @@ export function opcionRamos(filas: readonly ConPocos<HistRamoFila>[], ancho: num
   const angosto = ancho > 0 && ancho < 460;
   const valor = (f: HistRamoFila) => (medida === "tasa" ? f.tasa : f.reprobados);
   const conIntervalo = medida === "tasa";
-  const textoTasa = (f: ConPocos<HistRamoFila>, dec: number) => (f.lo != null && f.hi != null ? `${pc(f.tasa, dec)} (${pc(f.lo, dec)}–${pc(f.hi, dec)})` : pc(f.tasa, dec));
+  const textoTasa = (f: ConPocos<HistRamoFila>, dec: number) => (f.lo != null && f.hi != null ? `${pc(f.tasa, dec)} (entre ${pc(f.lo, dec)} y ${pc(f.hi, dec)})` : pc(f.tasa, dec));
   const option = {
     animation: false,
     grid: { left: 8, right: conIntervalo ? (angosto ? 112 : 132) : (angosto ? 46 : 58), top: 6, bottom: 6, containLabel: true },
@@ -336,11 +339,11 @@ export function opcionRamos(filas: readonly ConPocos<HistRamoFila>[], ancho: num
     yAxis: { type: "category", data: filas.map((f) => recortar(f.nombre, angosto ? 28 : 40)), inverse: true, axisTick: { show: false },
       axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
     series: [{
-      type: "bar", barMaxWidth: 16, data: filas.map((f) => datoPocos(valor(f), f.pocos)), itemStyle: { color: COLOR_ELIMINADOS, borderRadius: [0, 2, 2, 0] },
+      type: "bar", barMaxWidth: 16, data: filas.map((f) => datoPocos(valor(f), f.pocos)), itemStyle: { color: COLOR_REPROBACION, borderRadius: [0, 2, 2, 0] },
       label: { show: true, position: "right", color: PALETA.muted, fontSize: 13,
         formatter: (p: { value: number; dataIndex: number }) => {
           const f = filas[p.dataIndex];
-          return medida === "tasa" && f ? textoTasa(f, 0) : ent(p.value);
+          return medida === "tasa" && f ? pc(f.tasa, 0) : ent(p.value);
         } },
     }],
   };
@@ -363,10 +366,10 @@ export function opcionEsperado(filas: readonly FilaEsperado[], ancho: number): O
         const f = filas[(p as { dataIndex: number }).dataIndex];
         if (!f) return "";
         return [`<strong>${esc(f.nombre)}</strong>`, `Inscripciones: ${ent(f.intentos)}${marcaPocos(f.pocos)}`, `Reprobaciones: ${ent(f.observados)}`,
-          `El modelo esperaba: ${ent(f.esperados)}`, `Diferencia: ${f.diferencia > 0 ? "+" : ""}${ent(f.diferencia)} (rango ${ent(f.lo)} a ${ent(f.hi)})`].join("<br/>");
+          `El modelo anticipó: ${ent(f.esperados)}`, `Diferencia: ${f.diferencia > 0 ? "+" : ""}${ent(f.diferencia)} (entre ${ent(f.lo)} y ${ent(f.hi)})`].join("<br/>");
       },
     },
-    xAxis: { type: "value", min: -extremo * 1.1, max: extremo * 1.1, name: "reprobaciones de más (+) o de menos (−) que lo esperado", nameLocation: "middle", nameGap: 24,
+    xAxis: { type: "value", min: -extremo * 1.1, max: extremo * 1.1, name: "reprobaciones de más (+) o de menos (−) que lo anticipado", nameLocation: "middle", nameGap: 24,
       splitLine: REJILLA, axisLabel: { formatter: (v: number) => ent(v) } },
     yAxis: { type: "category", data: filas.map((f) => recortar(f.nombre, angosto ? 26 : 38)), inverse: true, axisTick: { show: false },
       axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
@@ -379,7 +382,7 @@ export function opcionEsperado(filas: readonly FilaEsperado[], ancho: number): O
         const lo = api.coord([api.value(2), y]);
         const hi = api.coord([api.value(3), y]);
         const mas = api.value(2) > 0;
-        const color = mas ? COLOR_ELIMINADOS : PALETA.azul;
+        const color = mas ? COLOR_REPROBACION : PALETA.neutro;
         const op = api.value(4) === 1 ? OPACIDAD_POCOS : 1;
         return {
           type: "group", children: [
@@ -412,7 +415,7 @@ export function opcionCuellos(filas: readonly ConPocos<HistCuelloFila>[], ancho:
     yAxis: { type: "category", data: filas.map((f) => recortar(f.nombre, angosto ? 28 : 40)), inverse: true, axisTick: { show: false },
       axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
     series: [{
-      type: "bar", barMaxWidth: 16, data: filas.map((f) => datoPocos(f.impacto, f.pocos)), itemStyle: { color: PALETA.serie3, borderRadius: [0, 2, 2, 0] },
+      type: "bar", barMaxWidth: 16, data: filas.map((f) => datoPocos(f.impacto, f.pocos)), itemStyle: { color: COLOR_REPROBACION, borderRadius: [0, 2, 2, 0] },
       label: { show: true, position: "right", color: PALETA.muted, fontSize: 13, formatter: (p: { value: number }) => ent(p.value) },
     }],
   };
@@ -436,7 +439,7 @@ export function opcionSemestreMalla(filas: readonly HistSemestreMallaFila[]): Op
     xAxis: { type: "category", data: filas.map((f) => String(f.semestre)), name: "Semestre de la malla", nameLocation: "middle", nameGap: 26 },
     yAxis: { type: "value", min: 0, axisLabel: EJE_PCT(0), name: "% de ramos reprobados", nameLocation: "end", nameGap: 8, splitLine: REJILLA },
     series: [{
-      type: "bar", data: filas.map((f) => f.tasa), itemStyle: { color: COLOR_ELIMINADOS }, barMaxWidth: 30,
+      type: "bar", data: filas.map((f) => f.tasa), itemStyle: { color: COLOR_REPROBACION }, barMaxWidth: 30,
       label: { show: true, position: "top", color: PALETA.muted, fontSize: 13, formatter: (p: { value: number | null }) => (p.value == null ? "—" : pc(p.value, 0)) },
     }],
   };
@@ -449,7 +452,8 @@ export function opcionCausalesPrograma(filas: readonly HistProgramaCausales[], a
   const grupos: { grupo: string; etiqueta: string }[] = [];
   for (const f of filas) for (const c of f.causales ?? []) if (!grupos.some((g) => g.grupo === c.grupo)) grupos.push({ grupo: c.grupo, etiqueta: c.etiqueta });
   grupos.sort((a, b) => (a.grupo === "otros" ? 1 : b.grupo === "otros" ? -1 : 0));
-  const colores = [PALETA.adverso, PALETA.azul, PALETA.serie3, PALETA.azulClaro, PALETA.tierraClara, PALETA.neutro];
+  // All are causes of elimination: shades of its colour and neutrals, never the colour of another outcome.
+  const colores = [NARANJA, "#f4a582", "#8f3b1b", "#f7d0bd", PALETA.muted, PALETA.neutro];
   const parte = (f: HistProgramaCausales, g: string) => {
     const c = (f.causales ?? []).find((x) => x.grupo === g);
     return c ? c.n / f.total : 0;
@@ -595,7 +599,7 @@ export function opcionSenales(senales: readonly HistSenal[], ancho: number): Opc
     yAxis: { type: "category", data: senales.map((s) => recortar(s.etiqueta, angosto ? 28 : 40)), inverse: true, axisTick: { show: false },
       axisLabel: { fontSize: 13, width: anchoEtiqueta(ancho, 220), overflow: "break" } },
     series: [{
-      type: "bar", barMaxWidth: 16, data: senales.map((s) => s.peso_pct), itemStyle: { color: COLOR_DEJAN, borderRadius: [0, 2, 2, 0] },
+      type: "bar", barMaxWidth: 16, data: senales.map((s) => s.peso_pct), itemStyle: { color: PALETA.muted, borderRadius: [0, 2, 2, 0] },
       label: { show: true, position: "right", color: PALETA.muted, fontSize: 13, formatter: (p: { value: number }) => `${coma(p.value, 0)} %` },
     }],
   };
@@ -701,7 +705,7 @@ export function opcionTasaEliminacion(filas: readonly HistEliminadoAnio[], anioR
   });
   const serie: Record<string, unknown> = {
     name: "Tasa de eliminación", type: "line", data, symbol: "circle", symbolSize: 6, smooth: false,
-    lineStyle: { width: 2, color: COLOR_NEURAL }, itemStyle: { color: COLOR_NEURAL },
+    lineStyle: { width: 2, color: NARANJA }, itemStyle: { color: NARANJA },
   };
   if (idxReglamento >= 0) {
     serie.markLine = {

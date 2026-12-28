@@ -11,8 +11,9 @@
 // Acá va solo lo que se usa en más de un lado. Lo específico de una vista
 // (opciones de ECharts, controles de la nube) se queda en su componente.
 
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { PALETA } from "@/lib/paleta";
+import { conSigno, lecturaIndice, nro, num, pct as porciento } from "../lib/percepcionFormato";
 import { RellenoAnimado } from "./RellenoAnimado";
 
 export const CARD = "boveda-placa-card p-4 sm:p-5";
@@ -58,27 +59,51 @@ export function colorIndice(v: number | null): string {
   return COLOR_POS;
 }
 
-export function fmt(v: number | null | undefined, dec = 1): string {
-  return v == null ? "—" : v.toFixed(dec);
+/** Formats live in lib/percepcionFormato (es-CL); re-exported for the Percepción views. */
+export { fechaCorta, lecturaIndice, nro } from "../lib/percepcionFormato";
+export const fmt = num;
+
+/** Deterministic one-sentence summary that opens each tab. */
+export function Conclusion({ children }: { children: ReactNode }) {
+  return (
+    <p className="border-l-[3px] border-l-[var(--portal-cyan)] pl-3 text-base leading-7 text-slate-100">
+      {children}
+    </p>
+  );
 }
 
-/** 57.5 → "Favorable". El número solo no le dice nada a quien no vive el tablero. */
-export function lecturaIndice(v: number | null): string {
-  if (v == null) return "Sin señal";
-  if (v < 40) return "Desfavorable";
-  if (v < 50) return "Bajo el neutro";
-  if (v < 60) return "Neutro";
-  return "Favorable";
-}
-
-export function fechaCorta(iso?: string | null): string {
-  if (!iso) return "—";
-  const [a, m, d] = iso.split("-");
-  return d && m && a ? `${d}/${m}/${a}` : iso;
-}
-
-export function nro(v: number): string {
-  return v.toLocaleString("es-CL");
+/** Method explanation reachable by touch and keyboard, not only on hover. */
+export function ConAyuda({
+  texto, className = "", style, children,
+}: {
+  texto: string;
+  className?: string;
+  style?: React.CSSProperties;
+  children: ReactNode;
+}) {
+  const [abierta, setAbierta] = useState(false);
+  const id = useId();
+  return (
+    <span className="inline-flex max-w-xs flex-col items-start gap-1">
+      <button
+        type="button"
+        onClick={() => setAbierta((v) => !v)}
+        aria-expanded={abierta}
+        aria-controls={abierta ? id : undefined}
+        title={texto}
+        className={`cursor-help text-left ${className}`}
+        style={style}
+      >
+        {children}
+        <span aria-hidden="true" className="ml-1 opacity-70">ⓘ</span>
+      </button>
+      {abierta ? (
+        <span id={id} role="note" className="block whitespace-normal text-sm font-normal leading-5 text-slate-400">
+          {texto}
+        </span>
+      ) : null}
+    </span>
+  );
 }
 
 /**
@@ -105,10 +130,8 @@ export function RotuloMetodo({
       ? `recencia ${vidaMedia} d`
       : "promedio del período";
   const ayuda = ignoraRecencia
-    ? "Este bloque ignora el control de recencia a propósito. La detección de " +
-      "anomalías corre sin decaimiento porque, aplicándolo, el evento se reparte y " +
-      "deja de destacar: medido sobre el paro de 2026, el |z| máximo caía a 1.98 " +
-      "contra un umbral de 2.5, o sea CERO detecciones."
+    ? "Este bloque no usa el control de recencia a propósito: si los comentarios antiguos " +
+      "pesaran menos, los episodios dejarían de destacar y no se detectarían."
     : conRecencia
       ? `Lo más reciente pesa más: el peso baja día a día y a los ${vidaMedia} días un ` +
         "comentario deja de contar. Una unidad sin actividad en ese lapso queda sin " +
@@ -116,29 +139,16 @@ export function RotuloMetodo({
       : "Cada comentario del período pesa igual, sin importar si es de hoy o de hace un " +
         "mes. Responde “de qué se habló en este período”.";
   return (
-    <span
+    <ConAyuda
+      texto={ayuda}
       className={`rounded border px-2 py-0.5 text-xs font-medium ${
         conRecencia
           ? "border-[color-mix(in_srgb,var(--portal-copper)_30%,transparent)] bg-[color-mix(in_srgb,var(--portal-copper)_10%,transparent)] text-ucn-tierra-clara"
           : "border-white/10 bg-white/[0.04] text-slate-400"
       }`}
-      title={ayuda}
     >
       {texto}
-    </span>
-  );
-}
-
-/** Índice ausente por recencia: la unidad tiene comentarios pero ninguno entra en
- *  la ventana. Decirlo con palabras — un guion mudo se lee como "falta el dato". */
-export function SinActividadReciente({ dias }: { dias: number }) {
-  return (
-    <span
-      className="text-sm text-slate-500"
-      title={`Tiene comentarios en el período, pero ninguno dentro de los últimos ${dias} días que pondera la recencia. Pon la recencia en "off" para ver su índice del período completo.`}
-    >
-      sin actividad reciente
-    </span>
+    </ConAyuda>
   );
 }
 
@@ -148,7 +158,7 @@ export function Indice({ valor, evidencia }: { valor: number | null; evidencia: 
     <div className="flex items-baseline gap-2">
       <span
         className="text-lg font-bold tabular-nums"
-        style={{ color: colorIndice(valor), opacity: evidencia ? 1 : 0.45 }}
+        style={{ color: colorIndice(valor), opacity: evidencia ? 1 : 0.75 }}
       >
         {fmt(valor)}
       </span>
@@ -172,15 +182,15 @@ export function BarraConfianza({ valor }: { valor: number }) {
     <span
       className="flex items-center gap-2"
       title={
-        `Confianza ${pct}%. Combina cuántos comentarios hay (satura en 30) con ` +
-        "qué tan seguro estuvo el modelo. Por debajo de 30% el índice es referencial."
+        `Confianza ${porciento(pct)}. Combina cuántos comentarios hay (satura en 30) con ` +
+        "qué tan seguro estuvo el modelo. Por debajo de 30 % el índice es referencial."
       }
     >
       <span className="h-1.5 w-12 shrink-0 overflow-hidden rounded-full bg-white/[0.06]">
         <RellenoAnimado ancho={pct} className="block h-full rounded-full" style={{ background: color }} />
       </span>
       <span className="text-xs tabular-nums" style={{ color }}>
-        {pct}%
+        {porciento(pct)}
       </span>
     </span>
   );
@@ -222,19 +232,20 @@ export function Delta({
       style={{ color }}
       title={`Variación de ${titulo} contra el período anterior`}
     >
-      {flecha} {valor > 0 ? "+" : ""}{valor}{sufijo}
+      {flecha} {conSigno(valor, Number.isInteger(valor) ? 0 : 1)}
+      {sufijo === "%" ? "\u00a0%" : sufijo}
     </span>
   );
 }
 
 export function SinEvidencia({ n, minimo }: { n: number; minimo: number }) {
   return (
-    <span
+    <ConAyuda
+      texto={`Solo ${nro(n)} comentarios (se necesitan ${minimo} para leer el índice como tendencia). La cifra es referencial.`}
       className="rounded border border-[var(--alerta-media)] bg-[var(--ucn-tierra-suave)] px-2 py-0.5 text-xs font-semibold text-ucn-tierra-clara"
-      title={`Solo ${n} comentarios (se necesitan ${minimo} para leer el índice como tendencia). La cifra es referencial.`}
     >
       muestra insuficiente
-    </span>
+    </ConAyuda>
   );
 }
 
@@ -269,12 +280,12 @@ export function BarraSentimiento({
   return (
     <div
       className={`flex w-full overflow-hidden rounded bg-white/[0.06] ${alta ? "h-5" : "h-2"}`}
-      title={`${pos} positivos · ${neu} neutrales · ${neg} negativos`}
+      title={`${nro(pos)} positivos · ${nro(neu)} neutrales · ${nro(neg)} negativos`}
       role="img"
       aria-label={
-        `${Math.round((100 * pos) / total)}% positivo, ` +
-        `${Math.round((100 * neu) / total)}% neutral, ` +
-        `${Math.round((100 * neg) / total)}% negativo`
+        `${Math.round((100 * pos) / total)} % positivo, ` +
+        `${Math.round((100 * neu) / total)} % neutral, ` +
+        `${Math.round((100 * neg) / total)} % negativo`
       }
     >
       {partes.map((p) => {
@@ -288,7 +299,7 @@ export function BarraSentimiento({
           >
             {alta && ancho >= ANCHO_MINIMO_ETIQUETA ? (
               <span className="text-xs font-bold tabular-nums" style={{ color: PALETA.panel }}>
-                {Math.round(ancho)}%
+                {porciento(Math.round(ancho))}
               </span>
             ) : null}
           </RellenoAnimado>
@@ -313,7 +324,7 @@ export function TituloBloque({
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-[var(--portal-line)] pb-3">
-        <span className="portal-title text-lg font-semibold text-slate-100">{titulo}</span>
+        <h2 className="portal-title text-lg font-semibold text-slate-100">{titulo}</h2>
         {vidaMedia === undefined ? null : (
           <RotuloMetodo vidaMedia={vidaMedia} ignoraRecencia={ignoraRecencia} />
         )}
@@ -360,13 +371,33 @@ export function SubPestanas<T extends string>({
   opciones,
   activa,
   onCambio,
+  children,
+  className = "space-y-4",
 }: {
   opciones: readonly SubSeccion<T>[];
   activa: T;
   onCambio: (id: T) => void;
+  /** Content of the active sub-tab; rendered inside its tabpanel. */
+  children?: ReactNode;
+  className?: string;
 }) {
   const sel = opciones.find((o) => o.id === activa);
+  const uid = useId();
+  const mover = (e: React.KeyboardEvent<HTMLButtonElement>, i: number) => {
+    const n = opciones.length;
+    const destino =
+      e.key === "ArrowRight" ? (i + 1) % n
+      : e.key === "ArrowLeft" ? (i - 1 + n) % n
+      : e.key === "Home" ? 0
+      : e.key === "End" ? n - 1
+      : null;
+    if (destino === null) return;
+    e.preventDefault();
+    onCambio(opciones[destino].id);
+    (e.currentTarget.parentElement?.children[destino] as HTMLElement | undefined)?.focus();
+  };
   return (
+    <>
     <div className="space-y-2">
       {/* SUBRAYADO, no píldoras. Las pestañas de sección ya son píldoras cian, y dos
           filas de píldoras una encima de la otra se leen como un solo grupo de seis
@@ -375,12 +406,16 @@ export function SubPestanas<T extends string>({
           sola — cambia la FORMA, no solo el color. */}
       <div className="flex flex-wrap items-end gap-x-5 gap-y-1 border-b border-white/10"
            role="tablist">
-        {opciones.map((o) => (
+        {opciones.map((o, i) => (
           <button
             key={o.id}
+            id={`${uid}-${o.id}`}
             type="button"
             role="tab"
             aria-selected={activa === o.id}
+            aria-controls={children === undefined ? undefined : `${uid}-panel`}
+            tabIndex={activa === o.id ? 0 : -1}
+            onKeyDown={(e) => mover(e, i)}
             onClick={() => onCambio(o.id)}
             className={
               "toque-alto -mb-px border-b-2 px-0.5 pb-2 text-sm transition " +
@@ -393,8 +428,14 @@ export function SubPestanas<T extends string>({
           </button>
         ))}
       </div>
-      {sel ? <p className="text-sm leading-5 text-slate-500">{sel.hint}</p> : null}
+      {sel ? <p className="hidden text-sm leading-5 text-slate-500 sm:block">{sel.hint}</p> : null}
     </div>
+    {children === undefined ? null : (
+      <div id={`${uid}-panel`} role="tabpanel" aria-labelledby={`${uid}-${activa}`} className={className}>
+        {children}
+      </div>
+    )}
+    </>
   );
 }
 

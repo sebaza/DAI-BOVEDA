@@ -6,7 +6,7 @@ import { esc } from "./neuralGraficos";
 import { etiquetaGeneracion, notaObservacionGeneracion, partesGeneraciones, type ParteGeneracion } from "./neuralGeneraciones";
 import { HISTORICO_TEXTOS, PASO_ESPERA_TEXTOS as TX, llenar } from "./neuralLenguaSimple";
 import { PALETA } from "./paleta";
-import { CATEGORICO, COLOR_NEURAL, colorParteGeneracion } from "./paletaHistorico";
+import { COLOR_MATRICULADOS, COLOR_TAREA, colorParteGeneracion } from "./paletaHistorico";
 
 type Opcion = { option: Record<string, unknown>; alto: number };
 
@@ -16,10 +16,12 @@ const ent = (v: number) => Math.round(v).toLocaleString("es-CL");
 const EJE_PCT = { formatter: (v: number) => `${coma(v * 100, 0)} %` };
 const REJILLA = { lineStyle: { color: PALETA.linea } };
 
-/** Color de lo esperado (ámbar del conjunto categórico validado); lo observado usa el azul de Neural y lo habitual el color del texto. */
-export const COLOR_ESPERADO: string = CATEGORICO[3];
-export const COLOR_PASO: string = COLOR_NEURAL;
-export const COLOR_HABITUAL: string = PALETA.fg;
+/** What happened takes the colour of its outcome; what is expected is light neutral and what is usual, grey. */
+export const COLOR_ESPERADO: string = PALETA.fg;
+export const COLOR_HABITUAL: string = PALETA.muted;
+/** Row ids start with the task («t3_nominal»); row t1 counts who stayed, so it is the enrolled colour. */
+export const colorPaso = (id: string): string =>
+  id.startsWith("t1") ? COLOR_MATRICULADOS : COLOR_TAREA[id.slice(0, 2) as keyof typeof COLOR_TAREA] ?? PALETA.neutro;
 
 /** Color de una parte: las del embudo usan el de la portada; las tres de quien aún no tiene egreso, salida ni cambio (generaciones en curso) y «sin información» van en neutros. */
 const colorParte = (k: ParteGeneracion): string => colorParteGeneracion(k);

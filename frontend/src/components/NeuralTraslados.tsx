@@ -2,7 +2,7 @@
 
 // Vista «Traslados»: paso de personas entre programas de pregrado (P61). Solo agregados; llegan todos los flujos y los
 // grupos de menos de 10 personas traen la marca «pocos casos»: el gráfico muestra los más grandes y la tabla lista todos.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   neuralApi, type BalanceFacultad, type BalancePrograma, type FlujoTraslado, type ParamsTraslados, type ResumenTraslados,
@@ -12,11 +12,11 @@ import {
   COLOR_TIPO, ETIQUETA_TIPO, opcionBalance, opcionBalanceAnios, opcionSankey, opcionTipoPorAnio, recortar, valoresBalance,
 } from "../lib/neuralGraficosTraslados";
 import { TRASLADOS_TEXTOS as TX, limpiarCodigos, llenar } from "../lib/neuralLenguaSimple";
-import { flujosDelPrograma, modoSeccionTraslados, totalDeFlujos } from "../lib/neuralTrasladosFiltro";
+import { flujosDelPrograma, modoSeccionTraslados, sinAbandono, totalDeFlujos } from "../lib/neuralTrasladosFiltro";
 import { EChartsChart } from "./EChartsChart";
 import { NeuralSelectorPoblacion, UCN, resolverFiltro, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
 import {
-  Aviso, BOTON, CARD, Carga, ETIQUETA_CAMPO, ErrorCarga, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, Metrica, Notas, POCOS_CASOS, PocosCasos,
+  Aviso, BOTON, CARD, Carga, CorteDatosContext, ETIQUETA_CAMPO, ErrorCarga, FILA, Insignia, LeyendaPocosCasos, MarcoGrafico, Metrica, Notas, POCOS_CASOS, PocosCasos,
   SELECT, Segmentado, TD, TH, TablaScroll, Titulo, Vacio, entero, useAncho, useCarga,
 } from "./NeuralUI";
 
@@ -88,6 +88,8 @@ export function NeuralTraslados({ seleccion, onSeleccion }: {
     () => (lista.fase === "cargando" ? null : lista.fase === "ok" ? lista.datos.jerarquia ?? [] : []),
     [lista],
   );
+  const informarCorte = useContext(CorteDatosContext);
+  useEffect(() => { if (lista.fase === "ok") informarCorte(lista.datos.generaciones?.corte); }, [lista, informarCorte]);
   const r = resolverFiltro(seleccion, jerarquia);
   // Con un programa elegido se ve su detalle y el resumen sigue siendo de toda la UCN; sin programa, el resumen es de la facultad.
   const facultad = elegido === null && !r.esperandoLista ? r.filtro.facultad : null;
@@ -132,8 +134,8 @@ export function NeuralTraslados({ seleccion, onSeleccion }: {
         programaSinDatos={false} facultadSinDatos={r.facultadSinDatos}
       />
       <Aviso titulo="Qué es un traslado">
-        Es el paso de una persona de un programa de pregrado a otro. Los cambios de carrera y de sede cuentan como abandono del
-        programa de origen; la elección de especialidad desde un plan común, no. Se muestran solo agregados y todos los grupos: los de menos de 10 personas llevan la marca «pocos casos».
+        Es el paso de una persona de un programa de pregrado a otro. En los cambios de carrera y de sede la persona cuenta como que
+        «deja el programa de origen»; en la elección de especialidad desde un plan común, no. Los grupos de menos de 10 llevan la marca «pocos casos».
       </Aviso>
       {d == null ? (
         <Carga estado={estado} filas={5} alto="h-8">{() => null}</Carga>
@@ -152,16 +154,15 @@ export function NeuralTraslados({ seleccion, onSeleccion }: {
           {d.facultad ? <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">{llenar(TX.reglaFacultad, { facultad: d.facultad })}</p> : null}
           {modoSeccionTraslados("indicadores", elegido) === "completa" ? <Indicadores d={d} /> : null}
           {d.balance_facultad ? <BalanceDeFacultad b={d.balance_facultad} /> : null}
+          {modoSeccionTraslados("balance", elegido) === "completa" ? (
+            <Balance d={d} sinEleccion={sinEleccion} onModo={setSinEleccion} elegido={elegido} onElegir={elegir} />
+          ) : null}
           {modoSeccionTraslados("tipos", elegido) === "completa" ? <Tipos d={d} /> : null}
           <Flujos d={dFlujos ?? d} />
           {modoSeccionTraslados("porAnio", elegido) === "completa" ? <PorAnio d={d} /> : null}
-          {modoSeccionTraslados("balance", elegido) === "completa" ? (
-            <Balance d={d} sinEleccion={sinEleccion} onModo={setSinEleccion} elegido={elegido} onElegir={elegir} />
-          ) : (
-            <p className="text-sm text-[var(--portal-muted)]">{TX.soloUcn}</p>
-          )}
+          {modoSeccionTraslados("balance", elegido) === "completa" ? null : <p className="text-sm text-[var(--portal-muted)]">{TX.soloUcn}</p>}
           {d.balance_facultad ? <Internos b={d.balance_facultad} /> : null}
-          <Notas notas={d.notas} titulo="Cómo se cuenta cada traslado" />
+          <Notas notas={d.notas.map(sinAbandono)} titulo="Cómo se cuenta cada traslado" />
         </div>
       )}
     </div>
@@ -221,7 +222,7 @@ function Filtros({
         </div>
         <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-[var(--portal-fg)]">
           <input type="checkbox" checked={soloAbandono} onChange={(e) => onSoloAbandono(e.target.checked)} className="h-5 w-5 accent-[var(--ucn-azul)]" />
-          Solo los que cuentan como abandono
+          Solo los que dejan el programa de origen
         </label>
       </div>
       <p className="mt-2 text-xs text-[var(--portal-muted)]">
@@ -240,7 +241,7 @@ function Indicadores({ d }: { d: ResumenTraslados }) {
   return (
     <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Metrica etiqueta="Traslados" valor={entero(d.total)} detalle={d.facultad ? TX.indicadorTraslados : "entre programas de pregrado"} />
-      <Metrica etiqueta="Cuentan como abandono" valor={entero(abandonoTotal)} detalle="cambio de carrera, de sede y otros" />
+      <Metrica etiqueta="Dejan el programa de origen" valor={entero(abandonoTotal)} detalle="cambio de carrera, de sede y otros" />
       <Metrica etiqueta="Elección de especialidad" valor={entero(eleccion)} detalle="no es pérdida del origen" />
       <Metrica etiqueta="Excluidos por ambiguos" valor={entero(d.ambiguos_excluidos)} detalle="empieza otro programa en la misma ventana: no se sabe cuál es el destino" />
     </dl>
@@ -250,7 +251,7 @@ function Indicadores({ d }: { d: ResumenTraslados }) {
 function Tipos({ d }: { d: ResumenTraslados }) {
   return (
     <section className={CARD} aria-label="Cómo se cuenta cada tipo">
-      <Titulo sub="Cada traslado se clasifica en un solo tipo, en este orden de prioridad.">Cómo se cuenta cada tipo</Titulo>
+      <Titulo nivel={2} sub="Cada traslado se clasifica en un solo tipo, en este orden de prioridad.">Cómo se cuenta cada tipo</Titulo>
       <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {d.por_tipo.map((t) => (
           <li key={t.tipo} className="rounded-md border border-[var(--boveda-linea)] p-3" style={{ borderLeft: `3px solid ${COLOR_TIPO[t.tipo]}` }}>
@@ -258,8 +259,8 @@ function Tipos({ d }: { d: ResumenTraslados }) {
               <p className="text-sm font-semibold text-[var(--portal-fg)]">{t.etiqueta}</p>
               <p className={`text-lg font-semibold text-[var(--portal-fg)] ${t.pocos_casos ? "opacity-60" : ""}`}><Celda v={t.n} pocos={t.pocos_casos} /></p>
             </div>
-            <div className="mt-1"><Insignia tono={t.cuenta_abandono ? "aviso" : "azul"}>{t.cuenta_abandono ? "Cuenta como abandono" : "No es pérdida"}</Insignia></div>
-            <p className="mt-2 text-xs leading-5 text-[var(--portal-muted)]">{limpiarCodigos(t.descripcion)}</p>
+            <div className="mt-1"><Insignia tono={t.cuenta_abandono ? "aviso" : "azul"}>{t.cuenta_abandono ? "Deja el programa de origen" : "No es pérdida"}</Insignia></div>
+            <p className="mt-2 text-xs leading-5 text-[var(--portal-muted)]">{sinAbandono(limpiarCodigos(t.descripcion))}</p>
           </li>
         ))}
       </ul>
@@ -275,7 +276,7 @@ function Flujos({ d }: { d: ResumenTraslados }) {
   const enGrafico = graficados.reduce((s, f) => s + f.n, 0);
   return (
     <section className={CARD} aria-label="Flujos entre programas">
-      <Titulo sub="El diagrama dibuja los flujos más grandes; la tabla de abajo los lista todos. El color indica el tipo principal del flujo.">
+      <Titulo nivel={2} sub="El diagrama dibuja los flujos más grandes; la tabla de abajo los lista todos. El color indica el tipo principal del flujo.">
         Flujos entre programas
       </Titulo>
       {d.flujos.length === 0 ? (
@@ -355,8 +356,9 @@ function PorAnio({ d }: { d: ResumenTraslados }) {
   if (d.por_anio.length === 0) return null;
   return (
     <section className={CARD} aria-label="Traslados por año">
-      <Titulo sub="Año de ingreso al programa de destino. Los tramos más claros son grupos de menos de 10 traslados.">Traslados por año y tipo</Titulo>
-      <MarcoGrafico descripcion="Barras apiladas por año y tipo de traslado.">
+      <Titulo nivel={2} sub="Año de ingreso al programa de destino. Los tramos más claros son grupos de menos de 10 traslados.">Traslados por año y tipo</Titulo>
+      <MarcoGrafico descripcion="Barras apiladas por año y tipo de traslado."
+        datos={{ columnas: ["Año", "Tipo de traslado", "Traslados"], filas: d.por_anio.map((f) => [f.anio, ETIQUETA_TIPO[f.tipo], f.n]), columnaN: 2, unidad: "traslados" }}>
         <EChartsChart option={option} height={300} ariaLabel="Traslados por año, apilados por tipo." />
       </MarcoGrafico>
       {d.por_anio.some((f) => f.pocos_casos) ? <div className="mt-2"><LeyendaPocosCasos grafico unidad="traslados" /></div> : null}
@@ -369,7 +371,7 @@ function BalanceDeFacultad({ b }: { b: BalanceFacultad }) {
   const conPocos = (v: number) => <Celda v={v} pocos={v > 0 && v < POCOS_CASOS} />;
   return (
     <section className={CARD} aria-label={llenar(TX.tituloBalance, { facultad: b.facultad })}>
-      <Titulo sub={TX.subBalance}>{llenar(TX.tituloBalance, { facultad: b.facultad })}</Titulo>
+      <Titulo nivel={2} sub={TX.subBalance}>{llenar(TX.tituloBalance, { facultad: b.facultad })}</Titulo>
       <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metrica etiqueta={TX.ganados} valor={conPocos(b.ganados_total)} detalle={<>{TX.ganadosDetalle}; {TX.sinEleccion}: {conPocos(b.ganados_sin_eleccion)}</>} />
         <Metrica etiqueta={TX.perdidos} valor={conPocos(b.perdidos_total)} detalle={<>{TX.perdidosDetalle}; {TX.sinEleccion}: {conPocos(b.perdidos_sin_eleccion)}</>} />
@@ -388,7 +390,7 @@ function Internos({ b }: { b: BalanceFacultad }) {
   const nombre = (n: string | null, cod: string) => n ?? cod;
   return (
     <section className={CARD} aria-label={TX.tituloInternos}>
-      <Titulo sub={TX.subInternos}>{TX.tituloInternos}</Titulo>
+      <Titulo nivel={2} sub={TX.subInternos}>{TX.tituloInternos}</Titulo>
       {b.internos.flujos.length === 0 ? (
         <Vacio titulo="Sin traslados internos">{TX.internosVacio}</Vacio>
       ) : (
@@ -427,7 +429,7 @@ function Balance({
   );
   return (
     <section className={CARD} aria-label="Balance por programa">
-      <Titulo sub={d.facultad ? TX.subBalanceProgramas : "Ganados: personas que llegan desde otro programa. Perdidos: personas que se van a otro programa. Neto = ganados − perdidos."}>
+      <Titulo nivel={2} sub={d.facultad ? TX.subBalanceProgramas : "Ganados: personas que llegan desde otro programa. Perdidos: personas que se van a otro programa. Neto = ganados − perdidos."}>
         {d.facultad ? TX.balanceProgramas : "Balance por programa"}
       </Titulo>
       <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -538,7 +540,7 @@ function ContenidoPrograma({ d, onCerrar, compacto }: { d: TrasladosPrograma; on
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <Titulo sub={`Programa ${d.cod_programa}`}>Traslados de {d.nombre_programa ?? d.cod_programa}</Titulo>
+        <Titulo nivel={2} sub={`Programa ${d.cod_programa}`}>Traslados de {d.nombre_programa ?? d.cod_programa}</Titulo>
         {onCerrar ? (
           <button type="button" onClick={onCerrar} className="min-h-11 rounded border border-[var(--boveda-linea-fuerte)] px-3 py-1 text-xs font-semibold text-[var(--portal-fg)] hover:bg-white/[0.06]">
             Cerrar
@@ -565,7 +567,8 @@ function ContenidoPrograma({ d, onCerrar, compacto }: { d: TrasladosPrograma; on
         </div>
       ) : null}
       {hayAnios ? (
-        <MarcoGrafico descripcion="Ganados, perdidos y neto por año.">
+        <MarcoGrafico descripcion="Ganados, perdidos y neto por año."
+          datos={{ columnas: ["Año", "Ganados", "Perdidos", "Neto"], filas: d.por_anio.map((f) => [f.anio, f.ganados, f.perdidos, f.neto]) }}>
           <EChartsChart option={anios} height={260} ariaLabel="Ganados, perdidos y neto por año." />
         </MarcoGrafico>
       ) : null}

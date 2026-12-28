@@ -137,7 +137,7 @@ export function PercepcionSubtemas() {
     <div className={CARD}>
       <TituloBloque titulo="Subtemas">
         El modelo local agrupa los comentarios de cada tema y le pone un nombre con sus palabras más
-        características. Aquí puedes reemplazarlo por uno propio (hasta {LARGO_MAX} caracteres, sin @ ni enlaces).
+        características. Aquí puede reemplazarlo por uno propio (hasta {LARGO_MAX} caracteres, sin @ ni enlaces).
       </TituloBloque>
       {error ? (
         <div className="mb-2 rounded-lg bg-[var(--ucn-tierra-suave)] px-3 py-1.5 text-sm text-ucn-tierra-clara">{error}</div>

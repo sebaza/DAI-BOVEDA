@@ -96,7 +96,7 @@ export function QuantumCompararTabla({ resultado, variable, agrupar, razonNoAgre
           </tbody>
         </table>
       </div>
-      <p className="text-sm text-[var(--portal-muted)]">{T.pie.replace("{version}", resultado.version_datos).replace("{realizaciones}", String(resultado.realizaciones)).replace("{semilla}", String(resultado.semilla))}</p>
+      <p className="text-sm text-[var(--portal-muted)]">{T.pie.replace("{version}", resultado.version_datos)}</p>
     </div>
   );
 }

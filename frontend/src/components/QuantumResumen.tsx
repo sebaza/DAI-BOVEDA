@@ -54,6 +54,22 @@ export function QuantumResumen({ r, cargando, titulados = false, aparte = false,
  * tenue, el nivel del primer año y las notas. Si el escenario no cambia nada, una sola cifra rotulada «Base» y «Sin cambio». Lo que no cabe baja a la línea siguiente.
  */
 function TarjetaResumen({ t }: { t: TarjetaKpi }) {
+  // The sign changes with the reference year: every year gets the same weight.
+  if (t.porReferencia) {
+    return (
+      <div className="flex min-w-0 flex-col gap-1 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2">
+        <span className="text-xs font-medium text-[var(--portal-muted)]">{t.etiqueta}</span>
+        {t.porReferencia.map((x) => (
+          <div key={x.rotulo} className="flex min-w-0 flex-col">
+            <span className="text-lg font-semibold text-[var(--portal-fg)]">{x.escenario} <span className="text-sm font-normal text-[var(--portal-muted)]">{t.unidad}</span></span>
+            <span className="text-xs text-[var(--portal-fg)]">{x.rotulo}</span>
+            <span className="text-xs text-[var(--portal-muted)]">{x.base === x.escenario ? x.diferencia : `${TX.base} ${x.base} ${t.unidad} · ${x.diferencia}`}</span>
+          </div>
+        ))}
+        <span className="text-xs font-semibold text-ucn-tierra-clara">{t.alerta}</span>
+      </div>
+    );
+  }
   const unidad = t.unidad ? <span className="text-sm font-normal text-[var(--portal-muted)]"> {t.unidad}</span> : null;
   return (
     <div className="flex min-w-0 flex-col gap-0.5 rounded-md border border-white/10 bg-white/[0.02] px-3 py-2">

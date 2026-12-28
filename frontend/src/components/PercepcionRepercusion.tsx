@@ -18,16 +18,23 @@ import type { Filtro, RepercusionResponse } from "../lib/percepcion";
 import { esCancelacion, percepcionApi } from "../lib/percepcion";
 import { PALETA } from "../lib/paleta";
 import { EChartsChart } from "./EChartsChart";
+import { pct } from "../lib/percepcionFormato";
 import { CARD, TituloBloque, nro } from "./PercepcionUI";
 
 const TOP = 5;
 
 function opcionSemanas(data: RepercusionResponse): Record<string, unknown> {
   return {
-    tooltip: { trigger: "axis", valueFormatter: (v: number) => `${v}%` },
-    grid: { left: 8, right: 12, top: 10, bottom: 4, containLabel: true },
-    xAxis: { type: "category", data: data.semanas.map((s) => s.semana.slice(5)), axisLabel: { fontSize: 13 } },
-    yAxis: { type: "value", min: 0, axisLabel: { fontSize: 13, formatter: "{value}%" } },
+    tooltip: { trigger: "axis", valueFormatter: (v: number) => pct(v) },
+    grid: { left: 8, right: 12, top: 28, bottom: 24, containLabel: true },
+    xAxis: {
+      type: "category", data: data.semanas.map((s) => s.semana.slice(5).split("-").reverse().join("/")),
+      axisLabel: { fontSize: 13 }, name: "Semana", nameLocation: "middle", nameGap: 28,
+    },
+    yAxis: {
+      type: "value", min: 0, axisLabel: { fontSize: 13, formatter: "{value} %" },
+      name: "% con etiquetas", nameTextStyle: { align: "left", fontSize: 13 },
+    },
     series: [
       {
         type: "line",
@@ -81,7 +88,7 @@ export function PercepcionRepercusion({ filtro }: { filtro: Filtro }) {
         <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <div>
             <div className="text-[32px] font-semibold leading-none tabular-nums text-slate-100">
-              {data.porcentaje.toLocaleString("es-CL")}%
+              {pct(data.porcentaje)}
             </div>
             <p className="mt-2 text-sm leading-5 text-slate-400">
               {nro(data.con_etiqueta)} de {nro(data.comentarios)} comentarios.{" "}
@@ -105,7 +112,7 @@ export function PercepcionRepercusion({ filtro }: { filtro: Filtro }) {
                     {p.fecha ?? "—"} · {p.cuenta ?? "(cuenta sin nombre)"}
                   </span>
                   <span className="shrink-0 tabular-nums">
-                    <strong className="text-slate-100">{p.porcentaje.toLocaleString("es-CL")}%</strong>
+                    <strong className="text-slate-100">{pct(p.porcentaje)}</strong>
                     {" · "}{nro(p.con_etiqueta)} de {nro(p.n_comentarios)}
                   </span>
                 </li>
@@ -116,7 +123,7 @@ export function PercepcionRepercusion({ filtro }: { filtro: Filtro }) {
       ) : !cargando && !error ? (
         <p className="py-6 text-center text-sm text-slate-500">
           {data && !data.disponible
-            ? "Aún no hay datos de repercusión: falta precalcular los derivados."
+            ? "Aún no hay datos de repercusión."
             : "Sin comentarios en este período."}
         </p>
       ) : null}

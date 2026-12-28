@@ -3,6 +3,10 @@
 import type { BalancePrograma, BalanceAnio, FlujoTraslado, TipoTraslado } from "./neural";
 import { OPACIDAD_POCOS, datoPocos, esc, marcaPocos } from "./neuralGraficos";
 import { PALETA, SUPERFICIE } from "./paleta";
+import { COLOR_CAMBIO } from "./paletaHistorico";
+
+/** Gained and lost are changes of programme: lost takes that colour, gained a light neutral blue, net the text colour. */
+const COLOR_GANADOS = PALETA.azulClaro;
 
 const nf = (v: number) => v.toLocaleString("es-CL");
 
@@ -10,8 +14,8 @@ export const COLOR_TIPO: Record<TipoTraslado, string> = {
   eleccion_especialidad: PALETA.azulClaro,
   cambio_ciclo: PALETA.serie4,
   continuacion_estudios: PALETA.neutro,
-  cambio_carrera: PALETA.adverso,
-  traslado_sede: PALETA.serie3,
+  cambio_carrera: COLOR_CAMBIO,
+  traslado_sede: "#f0cd80",
   traslado_otro: PALETA.tierraClara,
 };
 
@@ -61,7 +65,7 @@ export function opcionSankey(flujos: readonly FlujoTraslado[], ancho = 0): Dispo
   }
   const data = [...nodos.values()].map((n) => ({
     name: n.name, depth: n.depth, label: { formatter: n.label },
-    itemStyle: { color: n.depth === 0 ? PALETA.azul : PALETA.serie3, borderColor: "rgba(0,0,0,0.35)" },
+    itemStyle: { color: n.depth === 0 ? PALETA.neutro : PALETA.muted, borderColor: "rgba(0,0,0,0.35)" },
     nombreCompleto: n.label,
   }));
   // Las etiquetas se acortan con puntos suspensivos según el ancho disponible; el nombre completo queda en el tooltip.
@@ -136,10 +140,10 @@ export function opcionBalance(filas: readonly BalancePrograma[], sinEleccion: bo
     xAxis: { type: "value", axisLabel: { formatter: (v: number) => nf(Math.abs(v)) }, splitLine: { lineStyle: { color: PALETA.linea } } },
     yAxis: { type: "category", data: nombres, inverse: true, axisLabel: { fontSize: 13, width: 150, overflow: "truncate" } },
     series: [
-      { name: "Ganados", type: "bar", stack: "flujo", data: conDato.map(({ v }) => v.ganados), itemStyle: { color: PALETA.azul }, barMaxWidth: 16 },
-      { name: "Perdidos", type: "bar", stack: "flujo", data: conDato.map(({ v }) => -v.perdidos), itemStyle: { color: PALETA.adverso }, barMaxWidth: 16 },
+      { name: "Ganados", type: "bar", stack: "flujo", data: conDato.map(({ v }) => v.ganados), itemStyle: { color: COLOR_GANADOS }, barMaxWidth: 16 },
+      { name: "Perdidos", type: "bar", stack: "flujo", data: conDato.map(({ v }) => -v.perdidos), itemStyle: { color: COLOR_CAMBIO }, barMaxWidth: 16 },
       {
-        name: "Neto", type: "scatter", symbol: "diamond", symbolSize: 10, z: 5, itemStyle: { color: PALETA.serie3, borderColor: SUPERFICIE, borderWidth: 1 },
+        name: "Neto", type: "scatter", symbol: "diamond", symbolSize: 10, z: 5, itemStyle: { color: PALETA.fg, borderColor: SUPERFICIE, borderWidth: 1 },
         data: conDato.map(({ v }, i) => [v.neto, i]),
       },
     ],
@@ -159,9 +163,9 @@ export function opcionBalanceAnios(filas: readonly BalanceAnio[]): Record<string
     xAxis: { type: "category", data: filas.map((f) => String(f.anio)) },
     yAxis: { type: "value", axisLabel: { formatter: (v: number) => nf(v) } },
     series: [
-      { name: "Ganados", type: "bar", data: filas.map((f) => f.ganados), itemStyle: { color: PALETA.azul }, barMaxWidth: 22 },
-      { name: "Perdidos", type: "bar", data: filas.map((f) => f.perdidos), itemStyle: { color: PALETA.adverso }, barMaxWidth: 22 },
-      { name: "Neto", type: "line", data: filas.map((f) => f.neto), itemStyle: { color: PALETA.serie3 }, lineStyle: { width: 2 }, symbolSize: 7, connectNulls: false },
+      { name: "Ganados", type: "bar", data: filas.map((f) => f.ganados), itemStyle: { color: COLOR_GANADOS }, barMaxWidth: 22 },
+      { name: "Perdidos", type: "bar", data: filas.map((f) => f.perdidos), itemStyle: { color: COLOR_CAMBIO }, barMaxWidth: 22 },
+      { name: "Neto", type: "line", data: filas.map((f) => f.neto), itemStyle: { color: PALETA.fg }, lineStyle: { width: 2 }, symbolSize: 7, connectNulls: false },
     ],
   };
 }

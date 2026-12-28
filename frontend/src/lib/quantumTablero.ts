@@ -3,7 +3,7 @@
 import type { CatalogoPrograma, FilaIngresoUnidad, ResultadoEjecucion, TipoPalanca } from "./quantum";
 import { formatoCifra, formatoDiferencia, formatoDiferenciaMillones, formatoPorcentaje } from "./quantum";
 import { lecturaMargen, sinInvestigacionActiva, textoDiferenciaMillones } from "./quantumMargen";
-import { haySalud, referenciaElegida } from "./quantumSalud";
+import { haySalud, referenciaElegida, signoDepende } from "./quantumSalud";
 import { QUANTUM_TEXTOS } from "./quantumTextos";
 
 const TX = QUANTUM_TEXTOS.tablero;
@@ -24,6 +24,9 @@ export interface TarjetaKpi {
   nota?: string;
   /** Más líneas, tenues: «Con montos de 2024: 120 M$» en el Resultado UCN, que cambia mucho con el año de referencia. */
   extra?: string[];
+  /** Result by reference year, shown with equal weight when the sign changes from one to another. */
+  porReferencia?: ({ rotulo: string } & Cifras)[];
+  alerta?: string;
 }
 type Cifras = { base: string; escenario: string; diferencia: string };
 
@@ -106,8 +109,21 @@ function tarjetaResultadoUcn(r: Partial<Pick<ResultadoEjecucion, "salud">>, u: n
   // El signo cambia mucho con el año de referencia: las demás referencias van a la vista, con el resultado del escenario de cada una.
   const otras = r.salud.referencias.filter((x) => x !== ref && x.escenario.resultado[u] !== undefined)
     .map((x) => TX.resumen.otraReferencia.replace("{ref}", String(x.anio)).replace("{x}", textoMonto(x.escenario.resultado[u] / 1e6)));
+  const etiqueta = TX.resumen.resultadoUcn.replace("{anio}", String(anio));
+  if (signoDepende(r.salud, u)) {
+    const porReferencia = r.salud.referencias.map((x) => {
+      const [xb, xe] = [x.base.resultado[u], x.escenario.resultado[u]];
+      return { rotulo: TX.resumen.resultadoUcnNota.replace("{ref}", String(x.anio)), ...montosTarjeta(xb / 1e6, xe / 1e6), diferencia: `${formatoDiferencia((xe - xb) / 1e6, null)} M$` };
+    });
+    const sinCambio = porReferencia.every((x) => x.base === x.escenario);
+    return {
+      id: "resultadoUcn", etiqueta, ...porReferencia[r.salud.referencias.indexOf(ref)], unidad: "M$", sinCambio,
+      porReferencia: porReferencia.map((x) => ({ ...x, diferencia: x.base === x.escenario ? TX.resumen.sinCambio : TX.resumen.frenteBase.replace("{dif}", x.diferencia) })),
+      alerta: TX.resumen.signo,
+    };
+  }
   const inicio = ref.base.resultado[0];
-  return armar("resultadoUcn", TX.resumen.resultadoUcn.replace("{anio}", String(anio)),
+  return armar("resultadoUcn", etiqueta,
     { ...montosTarjeta(b / 1e6, e / 1e6), diferencia: `${formatoDiferencia((e - b) / 1e6, null)} M$` },
     { dinero: true, corte: u > 0 && inicio !== undefined ? inicio / 1e6 : null, nota: TX.resumen.resultadoUcnNota.replace("{ref}", String(ref.anio)), extra: otras }, anioCorte);
 }

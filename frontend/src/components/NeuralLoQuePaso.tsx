@@ -5,7 +5,7 @@
 // muestran numerador y denominador y se cuadran con la cifra oficial (SIES); después vienen sus bloques, cada uno con su gráfico, un número clave, una frase
 // de qué se está mirando y «Cómo usarlo». Los números vienen del servidor (todos los grupos, con la marca «pocos casos» bajo 10); aquí solo se ordenan y se
 // dibujan. Nunca hay una cifra ni una lista por estudiante. La facultad y el programa elegidos se mantienen al cambiar de sección y de pestaña.
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 import { neuralApi, type FacultadFiltro, type HistAlcance, type HistCausal, type HistEliminados, type HistoricoVista, type HistSemestres, type HistSiguieron } from "../lib/neural";
 import {
@@ -14,8 +14,7 @@ import {
 } from "../lib/neuralGraficosHistorico";
 import { COLORES_SEMESTRES } from "../lib/paletaHistorico";
 import { anioParcialDe, etiquetaAnio, rangoAnios, tasaDelAnio } from "../lib/neuralAnioParcial";
-import { lineasAparteAnio, resumenAnio, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
-import { textoCambioReglamento } from "../lib/neuralReglamento";
+import { resumenAnio, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
 import { HISTORICO_TEXTOS as TX, llenar, periodoLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
 import { PortadaHistorico } from "./NeuralHistoricoPortada";
@@ -27,7 +26,7 @@ import {
 import { PoblacionContext, textoPoblacion } from "./NeuralModeloEtiqueta";
 import { NeuralSelectorPoblacion, UCN, resolverFiltro, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
 import {
-  Aviso, Carga, type DatosGrafico, LeyendaPocosCasos, MarcoGrafico, Notas, POCOS_CASOS, PocosCasos, Vacio, entero, num, pct, pctDe, useAncho,
+  Aviso, Carga, CorteDatosContext, type DatosGrafico, LeyendaPocosCasos, MarcoGrafico, Notas, POCOS_CASOS, PocosCasos, Vacio, entero, num, pct, pctDe, useAncho,
   useCarga,
 } from "./NeuralUI";
 
@@ -38,13 +37,15 @@ function rango(r: readonly number[] | null | undefined): string {
   return a === b ? String(a) : b - a === 1 ? `${a} y ${b}` : `${a} a ${b}`;
 }
 
-export function NeuralLoQuePaso({ seleccion, onSeleccion }: { seleccion: SeleccionPoblacion; onSeleccion: (s: SeleccionPoblacion) => void }) {
+export function NeuralLoQuePaso({ seleccion, onSeleccion, seccion, onSeccion }: {
+  seleccion: SeleccionPoblacion; onSeleccion: (s: SeleccionPoblacion) => void; seccion: SeccionHistorico; onSeccion: (s: SeccionHistorico) => void;
+}) {
   const [jerarquia, setJerarquia] = useState<FacultadFiltro[] | null>(null);
-  const [seccion, setSeccion] = useState<SeccionHistorico>("trayectoria");
+  const reportarCorte = useContext(CorteDatosContext);
   const r = resolverFiltro(seleccion, jerarquia);
   // Una tarjeta de la portada lleva a su sección: la elige y, cuando ya está dibujada, lleva el scroll y el foco a su título.
   const irASeccion = (s: SeccionHistorico) => {
-    setSeccion(s);
+    onSeccion(s);
     requestAnimationFrame(() => {
       const h = document.getElementById(`neural-hist-sec-${s}`);
       h?.scrollIntoView({ block: "start" });
@@ -53,8 +54,10 @@ export function NeuralLoQuePaso({ seleccion, onSeleccion }: { seleccion: Selecci
   };
   const estado = useCarga((s) => neuralApi.historico(r.filtro, s), [r.filtro.facultad, r.filtro.programa]);
   useEffect(() => {
-    if (estado.fase === "ok") setJerarquia(estado.datos.jerarquia ?? []);
-  }, [estado]);
+    if (estado.fase !== "ok") return;
+    setJerarquia(estado.datos.jerarquia ?? []);
+    reportarCorte(estado.datos.generaciones?.corte);
+  }, [estado, reportarCorte]);
   return (
     <div className="space-y-5">
       <NeuralSelectorPoblacion idPrefijo="neural-hist" jerarquia={jerarquia} seleccion={r.seleccion} onSeleccion={onSeleccion} programaSinDatos={r.programaSinDatos} facultadSinDatos={r.facultadSinDatos}>
@@ -62,12 +65,11 @@ export function NeuralLoQuePaso({ seleccion, onSeleccion }: { seleccion: Selecci
           <p className="min-w-0 basis-full text-xs leading-5 text-[var(--portal-muted)]">{TX.leyenda}</p>
         ) : null}
       </NeuralSelectorPoblacion>
-      {!r.esperandoLista && estado.fase === "ok" && estado.datos.disponible ? (
-        <PortadaHistorico d={estado.datos} esUcn={estado.datos.filtro === UCN && !estado.datos.programa} onIr={irASeccion} />
-      ) : null}
-      <SelectorSeccion valor={seccion} onCambio={setSeccion} />
+      <SelectorSeccion valor={seccion} onCambio={onSeccion} />
       <Carga estado={r.esperandoLista ? { fase: "cargando" } : estado} filas={6} alto="h-10">
-        {(d) => (d.disponible ? <Bloques d={d} seccion={seccion} /> : <Vacio titulo="Aún no hay datos">{TX.noDisponible}</Vacio>)}
+        {(d) => (!d.disponible ? <Vacio titulo="Aún no hay datos">{TX.noDisponible}</Vacio>
+          : seccion === "resumen" ? <PortadaHistorico d={d} esUcn={d.filtro === UCN && !d.programa} onIr={irASeccion} />
+          : <Bloques d={d} seccion={seccion} />)}
       </Carga>
     </div>
   );
@@ -223,7 +225,7 @@ function BloqueSiguieron({ b, puntos, filtro, cohortes, sinFacultad }: {
   const g = puntos.length ? opcionPuntosFacultad(puntos, filtro === UCN ? null : filtro, ancho) : null;
   const dif = b ? Math.abs(b.diferencia) : 0;
   const datosFacultades: DatosGrafico = {
-    columnas: ["Facultad", "Estudiantes", "Siguieron", "El modelo esperaba"],
+    columnas: ["Facultad", "Estudiantes", "Siguieron", "El modelo anticipó"],
     filas: puntos.map((p) => [p.facultad, p.n, pct(p.pct_siguieron, 1), pct(p.pct_esperado, 1)]),
     columnaN: 1,
   };
@@ -237,9 +239,9 @@ function BloqueSiguieron({ b, puntos, filtro, cohortes, sinFacultad }: {
             </div>
             <div className="min-w-0 text-sm leading-6 text-[var(--portal-fg)]">
               <div><b>Ocurrió:</b> {entero(b.siguieron)} de {entero(b.n)}{b.pocos_casos ? <> <PocosCasos /></> : null}</div>
-              <div><b>El modelo esperaba:</b> {entero(Math.round(b.esperados))} de {entero(b.n)}{b.pocos_casos ? <> <PocosCasos /></> : null}</div>
+              <div><b>El modelo anticipó:</b> {entero(Math.round(b.esperados))} de {entero(b.n)}{b.pocos_casos ? <> <PocosCasos /></> : null}</div>
               <div className="text-[var(--ucn-azul-claro)]">
-                Diferencia: {entero(Math.round(dif))} ({pct(b.esperados ? dif / b.esperados : null, 1)}) {b.diferencia < 0 ? "menos" : "más"} de lo esperado
+                Diferencia: {entero(Math.round(dif))} ({pct(b.esperados ? dif / b.esperados : null, 1)}) {b.diferencia < 0 ? "menos" : "más"} de lo anticipado
               </div>
             </div>
           </div>
@@ -249,7 +251,7 @@ function BloqueSiguieron({ b, puntos, filtro, cohortes, sinFacultad }: {
                 <p className="mb-1 text-xs text-[var(--portal-muted)]">{filtro === UCN ? t.leyendaUcn : t.leyendaFiltro}</p>
                 {puntos.some((p) => p.pocos_casos) ? <div className="mb-1"><LeyendaPocosCasos grafico /></div> : null}
                 <MarcoGrafico datos={datosFacultades} descripcion={filtro === UCN ? t.descripcionUcn : t.descripcionFiltro}>
-                  <EChartsChart option={g.option} height={g.alto} ariaLabel="Puntos por facultad: lo que ocurrió frente a lo que el modelo esperaba." />
+                  <EChartsChart option={g.option} height={g.alto} ariaLabel="Puntos por facultad: lo que ocurrió frente a lo que el modelo anticipó." />
                 </MarcoGrafico>
                 {sinFacultad > 0 ? <p className="mt-1 text-xs text-[var(--portal-muted)]">{llenar(TX.secciones.reciente.sinFacultad, { k: entero(sinFacultad) })}</p> : null}
               </>
@@ -311,11 +313,9 @@ function ContenidoEliminadosAnio({ b, causalesDesde }: { b: HistEliminados; caus
     <>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-3">
-          {clave ? (
-            <Clave valor={entero(clave.eliminados)} texto={fila ? llenar(t.claveAnio, { anio: String(fila.anio) }) : <>estudiantes de pregrado eliminados en <b>{clave.anio}</b>, el último año completo</>}>
-              {fila ? lineasAparteAnio(fila).map((l) => <p key={l} className="mt-2 text-xs leading-5 text-[var(--portal-muted)]">{l}</p>) : null}
-              {textoCambioReglamento(clave.anio) ? <p className="mt-2 text-sm leading-6 text-[var(--portal-fg)]">{textoCambioReglamento(clave.anio)}</p> : null}
-            </Clave>
+          {/* With a yearly summary the section header already states these figures; only older documents need them here. */}
+          {!fila && clave ? (
+            <Clave valor={entero(clave.eliminados)} texto={<>estudiantes de pregrado eliminados en <b>{clave.anio}</b>, el último año completo</>} />
           ) : null}
           {tasa ? (
             <MarcoGrafico datos={datosTasa} descripcion="Porcentaje de los matriculados que fue eliminado, por año calendario; la cantidad de personas está en la tabla.">
@@ -363,7 +363,7 @@ function ContenidoRevisionT5({ b }: { b: HistEliminados }) {
   const ocurridos = conEsperado.reduce((s, a) => s + a.eliminados, 0);
   const hayPrueba = conEsperado.length > 0 && esperados > 0;
   const datosModelo: DatosGrafico = {
-    columnas: ["Año", "Estudiantes", "Eliminados", "Ocurrió", "El modelo esperaba"],
+    columnas: ["Año", "Estudiantes", "Eliminados", "Ocurrió", "El modelo anticipó"],
     filas: b.anios.map((a) => [`${a.anio}${a.parcial ? " (parcial)" : ""}`, a.n, a.eliminados, pct(a.tasa, 1), pct(a.tasa_esperada, 1)]),
     columnaN: 1,
   };
@@ -372,18 +372,18 @@ function ContenidoRevisionT5({ b }: { b: HistEliminados }) {
       <div className="max-w-3xl rounded-md border border-[var(--boveda-linea)] p-3">
         <p className="mb-2 text-xs text-[var(--portal-muted)]">
           De quienes terminaron su 2.º semestre, el porcentaje eliminado en los dos semestres siguientes.{" "}
-          <Cuadro color={COLOR_ELIMINADOS}>ocurrió</Cuadro>- - el modelo esperaba (solo años de prueba)
+          <Cuadro color={COLOR_ELIMINADOS}>ocurrió</Cuadro>- - el modelo anticipó (solo años de prueba)
         </p>
         {b.anios.some((a) => a.pocos_casos) ? <div className="mb-1"><LeyendaPocosCasos grafico /></div> : null}
-        <MarcoGrafico datos={datosModelo} descripcion="Porcentaje eliminado en el 2.º año de la carrera, ocurrido y esperado por el modelo.">
-          <EChartsChart option={modelo.option} height={modelo.alto} ariaLabel="Líneas por año: eliminación en el 2.º año, ocurrida y esperada por el modelo." />
+        <MarcoGrafico datos={datosModelo} descripcion="Porcentaje eliminado en el 2.º año de la carrera, ocurrido y anticipado por el modelo.">
+          <EChartsChart option={modelo.option} height={modelo.alto} ariaLabel="Líneas por año: eliminación en el 2.º año, ocurrida y anticipada por el modelo." />
         </MarcoGrafico>
       </div>
       <ComoUsarlo>
         {hayPrueba ? (
           <>
-            En los años de prueba ({conEsperado[0].anio}{conEsperado.length > 1 ? ` a ${conEsperado[conEsperado.length - 1].anio}` : ""}) el modelo esperaba{" "}
-            {entero(Math.round(esperados))} eliminados en el 2.º año y ocurrieron {entero(ocurridos)} ({ocurridos >= esperados ? "más" : "menos"} de lo esperado, {num(Math.abs(ocurridos - esperados) / esperados * 100, 0)} %).{" "}
+            En los años de prueba ({conEsperado[0].anio}{conEsperado.length > 1 ? ` a ${conEsperado[conEsperado.length - 1].anio}` : ""}) el modelo anticipó{" "}
+            {entero(Math.round(esperados))} eliminados en el 2.º año y ocurrieron {entero(ocurridos)} ({ocurridos >= esperados ? "más" : "menos"} de lo anticipado, {num(Math.abs(ocurridos - esperados) / esperados * 100, 0)} %).{" "}
             El reglamento {b.anio_reglamento} es posterior: antes de proyectar hacia adelante hay que comprobar que el modelo sigue calzando.
           </>
         ) : (

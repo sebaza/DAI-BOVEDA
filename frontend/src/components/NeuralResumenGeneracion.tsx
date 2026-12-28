@@ -37,11 +37,6 @@ export function periodoDeCurva(anio: string, deLaCurva: readonly string[]): { pe
   return { periodo: delAnio.includes(`${anio}10`) ? `${anio}10` : delAnio.sort()[0], varios: true };
 }
 
-/** «202610» -> «2026-1». Lo que no calza con un período se devuelve igual. */
-const corteCorto = (p: string): string => {
-  const m = /^(\d{4})([12])0$/.exec(p);
-  return m ? `${m[1]}-${m[2]}` : p;
-};
 
 const cifra = (a: number, n: number): string => llenar(TX.cifra, { a: entero(a), n: entero(n), pct: n > 0 ? pct(a / n, 1) : "—" });
 
@@ -65,7 +60,7 @@ export function NeuralResumenGeneracion({ hist, proy, opciones, valor, onValor }
 }) {
   return (
     <section className={CARD} aria-label={TX.titulo}>
-      <Titulo sub={TX.sub}>{TX.titulo}</Titulo>
+      <Titulo nivel={2} sub={TX.sub}>{TX.titulo}</Titulo>
       <p className="-mt-2 mb-3 max-w-3xl text-xs leading-5 text-[var(--portal-muted)]">{TX.notaCifras}</p>
       <div className="mb-4 w-full sm:w-64">
         <label htmlFor="neural-coh-sel" className="mb-1 block text-xs font-medium text-slate-400">{TX.selector}</label>
@@ -213,11 +208,11 @@ function UnaGeneracion({ fila, todas, tiempo, proy, anios, corte }: {
   return (
     <div className="space-y-4">
       <div>
-        <h4 className="text-base font-semibold leading-6 text-[var(--portal-fg)]">
+        <h3 className="text-base font-semibold leading-6 text-[var(--portal-fg)]">
           {llenar(TX.encabezado, { cohorte: String(fila.cohorte), n: entero(fila.n) })}{fila.pocos_casos ? <> <PocosCasos /></> : null}
-        </h4>
+        </h3>
         <p className="mt-0.5 text-sm leading-6 text-[var(--portal-muted)]">
-          {enCurso ? llenar(fila.semestres_observados === 1 ? TX.enCurso1 : TX.enCurso, { sem: entero(fila.semestres_observados), corte: corteCorto(corte) }) : llenar(TX.cerrada, { anios })}
+          {enCurso ? llenar(fila.semestres_observados === 1 ? TX.enCurso1 : TX.enCurso, { sem: entero(fila.semestres_observados), corte: periodoLegible(corte) }) : llenar(TX.cerrada, { anios })}
         </p>
       </div>
       <PasoSeEspera fila={fila} filas={filasGrafico} motivoSinProyeccion={proy.fase === "ok" ? motivoSinProyeccion(fila, proy.datos) : null} />
@@ -227,7 +222,7 @@ function UnaGeneracion({ fila, todas, tiempo, proy, anios, corte }: {
       {enCurso ? <AyudaPartesEnCurso fila={fila} /> : null}
       <details>
         <summary className={`min-h-11 cursor-pointer py-3 text-sm font-medium text-[var(--portal-fg)] ${FOCO}`}>{TXP.detalleTexto}</summary>
-        <h4 className="mb-2 text-sm font-semibold leading-5 text-[var(--portal-fg)]">{TX.preguntasTitulo}</h4>
+        <h3 className="mb-2 text-sm font-semibold leading-5 text-[var(--portal-fg)]">{TX.preguntasTitulo}</h3>
         <TablaScroll etiqueta={TX.preguntasTitulo}>
           <table className="w-full min-w-[40rem] border-collapse">
             <caption className="sr-only">{TX.preguntasCaption}</caption>
@@ -338,8 +333,8 @@ function TablaGeneraciones({ filas, proy, anios, corte, onValor }: {
   const orden = [...filas].sort((a, b) => b.cohorte - a.cohorte);
   return (
     <div className="space-y-2">
-      <h4 className="text-sm font-semibold leading-5 text-[var(--portal-fg)]">{TX.todasTitulo}</h4>
-      <p className="text-xs leading-5 text-[var(--portal-muted)]">{TX.todasDescripcion} {llenar(TX.cortePrograma, { corte: corteCorto(corte) })}</p>
+      <h3 className="text-sm font-semibold leading-5 text-[var(--portal-fg)]">{TX.todasTitulo}</h3>
+      <p className="text-xs leading-5 text-[var(--portal-muted)]">{TX.todasDescripcion} {llenar(TX.cortePrograma, { corte: periodoLegible(corte) })}</p>
       {proy.fase === "error" ? <div className="max-w-3xl"><Aviso>{TX.proyeccionNoDisponible}</Aviso></div> : null}
       <TablaScroll etiqueta={TX.todasTitulo}>
         <table className="w-full min-w-[64rem] border-collapse">

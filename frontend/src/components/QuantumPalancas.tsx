@@ -2,21 +2,27 @@
 
 // Panel de variables de DAI Quantum: una fila por variable con su ajuste principal (todo el alcance de la vista) y, si se quiere, ajustes adicionales para
 // otras facultades, unidades o carreras. Presentacional: el estado y las llamadas viven en SimuladorQuantum.
+import { useEffect, useState } from "react";
+
 import type { Alcance, CatalogoPrograma, PalancaDescriptor, TipoPalanca } from "../lib/quantum";
 import {
   avisoSuperposicion, bloqueoIngreso, claveDestino, etiquetaDestino, sumaFueraDeRango, textoBloqueo, type ContextoAjustes, type ParcheAjuste,
 } from "../lib/quantumAjustes";
-import { destinoEfectivo, esGrupal, pasosDelAlcance, variableOfrecida, type EstadoPalanca } from "../lib/quantumPalancas";
+import { destinoEfectivo, esGrupal, estaActiva, pasosDelAlcance, variableOfrecida, type EstadoPalanca } from "../lib/quantumPalancas";
 import { GRUPOS_PALANCAS } from "../lib/quantumTablero";
 import { acortar } from "../lib/quantumAjustesVista";
+import { CLAVE_OCULTAS, leerOcultas, marcarVariable, sinLasEnUso, variableVisible } from "../lib/simuladorVariables";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
 import type { DescriptoresPorDestino } from "../lib/useDescriptoresDestino";
 import { BOTON, CARD, Titulo } from "./NeuralUI";
 import { ListaAvisos } from "./QuantumAvisos";
 import { AjusteControles } from "./QuantumAjusteControles";
+import { SimuladorElegirVariables } from "./SimuladorElegirVariables";
 
 const TX = QUANTUM_TEXTOS.palancas;
 const TXA = TX.ajustes;
+const ID_ELEGIR = "quantum-elegir-variables";
+const TIPOS_CONOCIDOS = GRUPOS_PALANCAS.flatMap((g) => g.tipos);
 
 export interface PropsPalancas {
   descriptores: readonly PalancaDescriptor[];
@@ -50,41 +56,66 @@ export interface PropsPalancas {
 
 export function QuantumPalancas(p: PropsPalancas) {
   const ctx: ContextoAjustes = { catalogo: p.catalogo, vista: p.vista, anios: p.anios };
+  const filasDe = (tipos: readonly TipoPalanca[]) => tipos.flatMap((tipo) => {
+    const d = p.descriptores.find((x) => x.tipo === tipo);
+    const e = p.estados.find((x) => x.tipo === tipo);
+    if (!d || !e) return [];
+    // Una variable que esta vista no ofrece (planta y honorarios en una vista de carreras) solo se muestra si ya tiene ajustes puestos, para poder verlos y quitarlos.
+    const ofrecida = variableOfrecida(tipo, p.vista, p.descriptoresAlcance);
+    return ofrecida || (e.extras ?? []).length > 0 ? [{ tipo, d, e, ofrecida }] : [];
+  });
+  const enUso = (tipo: TipoPalanca, e: EstadoPalanca) => estaActiva(e) || (e.extras ?? []).length > 0 || !!p.errores.porTipo[tipo];
+  // All shown by default; the stored choice is read after mounting so server and client render the same first page.
+  const [ocultas, setOcultas] = useState<readonly TipoPalanca[]>([]);
+  const elegirOcultas = (nuevas: readonly TipoPalanca[]) => {
+    setOcultas(nuevas);
+    try { window.localStorage.setItem(CLAVE_OCULTAS, JSON.stringify(nuevas)); } catch { /* private mode: the choice lasts for this visit */ }
+  };
+  useEffect(() => {
+    try { setOcultas(leerOcultas(window.localStorage.getItem(CLAVE_OCULTAS), TIPOS_CONOCIDOS)); } catch { /* storage blocked: show all */ }
+  }, []);
+  const usadas = p.estados.filter((e) => enUso(e.tipo, e)).map((e) => e.tipo);
+  useEffect(() => {
+    const nuevas = sinLasEnUso(ocultas, usadas);
+    if (nuevas !== ocultas) elegirOcultas(nuevas);
+  }, [ocultas, usadas.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const ofrecidas = GRUPOS_PALANCAS.map((g) => ({
+    g, filas: filasDe(g.tipos).map((f) => ({ ...f, enUso: enUso(f.tipo, f.e), visible: variableVisible(f.tipo, ocultas, enUso(f.tipo, f.e)) })),
+  }));
+  const grupos = ofrecidas.map(({ g, filas: todas }) => {
+    const filas = todas.filter((f) => f.visible);
+    const avisoCostos = g.id === "finanzas" && !!p.costosDisponible && p.vista.tipo === "carreras";
+    // D151: AFD y FBD solo rigen para toda la UCN; en otra vista se avisa (el servidor las ofrece solo con los datos de la planilla, que el descriptor de toda la UCN trae).
+    const avisoEstado = g.id === "estado" && p.vista.tipo !== "ucn" && g.tipos.some((tipo) => p.descriptores.some((x) => x.tipo === tipo));
+    if (filas.length === 0 && !avisoCostos && !avisoEstado) return null;
+    const idGrupo = `quantum-palancas-g-${g.id}`;
+    return (
+      <div key={g.id} role="group" aria-labelledby={idGrupo}>
+        <h4 id={idGrupo} className="mb-2 text-sm font-semibold text-[var(--portal-fg)]">{QUANTUM_TEXTOS.tablero.riel.grupos[g.id]}</h4>
+        <ul className="space-y-2">
+          {filas.map(({ tipo, d, e, ofrecida }) => (
+            <FilaPalanca key={tipo} d={d} e={e} sinPrincipal={!ofrecida} estados={p.estados} ctx={ctx} dAlcance={p.descriptoresAlcance?.find((x) => x.tipo === tipo) ?? null} descriptoresDestino={p.descriptoresDestino}
+              grupal={p.grupal} anios={p.anios} nombreAlcance={p.nombreAlcance ?? TX.alcanceNombre.ucn} pasos={p.pasosVacantes} error={p.errores.porTipo[tipo] ?? null}
+              deshabilitado={p.deshabilitado} onCambio={(id, parche) => p.onCambio(tipo, id, parche)}
+              onQuitar={(id) => p.onQuitar(tipo, id)} />
+          ))}
+        </ul>
+        {avisoCostos ? <p className="mt-2 text-sm text-[var(--portal-muted)]">{TX.costos.soloAlcanceAmplio}</p> : null}
+        {avisoEstado ? <p className="mt-2 text-sm text-[var(--portal-muted)]">{TX.estado.soloUcn}</p> : null}
+      </div>
+    );
+  });
   return (
     <section className={`${CARD} min-w-0`} aria-labelledby="quantum-palancas-t">
       <Titulo sub={<span title={TX.ayudaDetalle}>{TX.ayuda}<span className="sr-only"> {TX.ayudaDetalle}</span></span>}><span id="quantum-palancas-t">{TX.titulo}</span></Titulo>
       {p.errores.general ? <div role="alert" className="mb-3 rounded-md border border-[var(--alerta-media)] bg-[var(--ucn-tierra-suave)] px-3 py-2 text-sm text-[var(--portal-fg)]"><p className="font-semibold">{TX.errorGeneral}</p><p>{p.errores.general}</p></div> : null}
-      <div className="space-y-4">
-        {GRUPOS_PALANCAS.map((g) => {
-          const filas = g.tipos.flatMap((tipo) => {
-            const d = p.descriptores.find((x) => x.tipo === tipo);
-            const e = p.estados.find((x) => x.tipo === tipo);
-            if (!d || !e) return [];
-            // Una variable que esta vista no ofrece (planta y honorarios en una vista de carreras) solo se muestra si ya tiene ajustes puestos, para poder verlos y quitarlos.
-            const ofrecida = variableOfrecida(tipo, p.vista, p.descriptoresAlcance);
-            return ofrecida || (e.extras ?? []).length > 0 ? [{ tipo, d, e, ofrecida }] : [];
-          });
-          const avisoCostos = g.id === "finanzas" && !!p.costosDisponible && p.vista.tipo === "carreras";
-          // D151: AFD y FBD solo rigen para toda la UCN; en otra vista se avisa (el servidor las ofrece solo con los datos de la planilla, que el descriptor de toda la UCN trae).
-          const avisoEstado = g.id === "estado" && p.vista.tipo !== "ucn" && g.tipos.some((tipo) => p.descriptores.some((x) => x.tipo === tipo));
-          if (filas.length === 0 && !avisoCostos && !avisoEstado) return null;
-          return (
-            <div key={g.id} role="group" aria-labelledby={`quantum-palancas-g-${g.id}`}>
-              <h4 id={`quantum-palancas-g-${g.id}`} className="mb-2 text-sm font-semibold text-[var(--portal-fg)]">{QUANTUM_TEXTOS.tablero.riel.grupos[g.id]}</h4>
-              <ul className="space-y-2">
-                {filas.map(({ tipo, d, e, ofrecida }) => (
-                  <FilaPalanca key={tipo} d={d} e={e} sinPrincipal={!ofrecida} estados={p.estados} ctx={ctx} dAlcance={p.descriptoresAlcance?.find((x) => x.tipo === tipo) ?? null} descriptoresDestino={p.descriptoresDestino}
-                    grupal={p.grupal} anios={p.anios} nombreAlcance={p.nombreAlcance ?? TX.alcanceNombre.ucn} pasos={p.pasosVacantes} error={p.errores.porTipo[tipo] ?? null}
-                    deshabilitado={p.deshabilitado} onCambio={(id, parche) => p.onCambio(tipo, id, parche)}
-                    onQuitar={(id) => p.onQuitar(tipo, id)} />
-                ))}
-              </ul>
-              {avisoCostos ? <p className="mt-2 text-sm text-[var(--portal-muted)]">{TX.costos.soloAlcanceAmplio}</p> : null}
-              {avisoEstado ? <p className="mt-2 text-sm text-[var(--portal-muted)]">{TX.estado.soloUcn}</p> : null}
-            </div>
-          );
-        })}
-      </div>
+      <SimuladorElegirVariables
+        idBoton={ID_ELEGIR}
+        grupos={ofrecidas.filter(({ filas }) => filas.length > 0).map(({ g, filas }) => ({ id: g.id, titulo: QUANTUM_TEXTOS.tablero.riel.grupos[g.id], variables: filas }))}
+        onMarcar={(tipo, mostrar) => elegirOcultas(marcarVariable(ocultas, tipo, mostrar))} onTodas={() => elegirOcultas([])}
+      />
+      <div className="space-y-4">{grupos}</div>
       {p.saturadas.length > 0 ? <div className="mt-4"><ListaAvisos avisos={p.saturadas} /></div> : null}
     </section>
   );

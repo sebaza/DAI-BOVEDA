@@ -14,7 +14,7 @@ import {
   alternarMarca, armarDesdePropuesta, editarValor, estadoInicial, propuestaParaSeguir, puedeGenerar, puedeSeguir, ultimosTextos, MAX_TEXTOS, type PropuestaLocal,
 } from "../lib/quantumTexto";
 import { QUANTUM_TEXTOS } from "../lib/quantumTextos";
-import { Aviso, BOTON, CARD, ETIQUETA_CAMPO, INPUT } from "./NeuralUI";
+import { Aviso, BOTON, ETIQUETA_CAMPO, INPUT } from "./NeuralUI";
 import { QuantumTextoResultado } from "./QuantumTextoResultado";
 
 const TX = QUANTUM_TEXTOS.texto;
@@ -121,8 +121,9 @@ export function QuantumTexto(p: PropsTexto) {
   const textoGenerar = n === 0 ? TX.generar : n === 1 ? TX.reemplazarUna : TX.reemplazarVarias.replace("{n}", String(n));
   const sinMarcadas = propuesta !== null && !puedeGenerar(propuesta, p.descriptores);
   return (
-    <section className={`${CARD} !p-2.5 sm:!p-3`} aria-label={TX.region}>
-      <button ref={boton} type="button" className={`${BOTON} min-h-11 w-full justify-between`} aria-expanded={abierto} aria-controls={`${id}-cuerpo`} onClick={() => setAbierto((a) => !a)}>
+    // Closed, it is one button in the scenario bar; open, it takes a full row of it.
+    <section className={abierto ? "min-w-0 basis-full" : "min-w-0"} aria-label={TX.region}>
+      <button ref={boton} type="button" className={`${BOTON} min-h-11 gap-2`} aria-expanded={abierto} aria-controls={`${id}-cuerpo`} onClick={() => setAbierto((a) => !a)}>
         <span>{TX.abrir}</span><span aria-hidden="true">{abierto ? "▴" : "▾"}</span>
       </button>
       <div id={`${id}-cuerpo`} className={abierto ? "mt-3 space-y-3" : "hidden"}>

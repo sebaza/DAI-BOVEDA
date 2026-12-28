@@ -14,7 +14,7 @@ import {
   COLOR_DEJAN, etiquetaReprobaciones, opcionCausalesPrograma, opcionCuellos, opcionEsperado, opcionPerfil, opcionPrimerSemestre, opcionRamos, opcionSemestreMalla,
   opcionSenales, opcionTiempo, TEXTURA_TIEMPO_CSS, type EntradaLeyendaTiempo, type FilaEsperado,
 } from "../lib/neuralGraficosHistorico";
-import { brechaGeneral, nombresConSede, ramoMasReprobado } from "../lib/neuralHistoricoResumen";
+import { brechaGeneral, masDeLoEsperado, nombresConSede, ramoMasReprobado } from "../lib/neuralHistoricoResumen";
 import { FICHA_SIMPLE, HISTORICO_TEXTOS as TX, llenar, momentoSimple, periodoLegible } from "../lib/neuralLenguaSimple";
 import { EChartsChart } from "./EChartsChart";
 import { ChipPoblacion, NeuralModeloEtiqueta } from "./NeuralModeloEtiqueta";
@@ -166,9 +166,9 @@ function Recorte({ mostrados, total, que, encabezados, filas, unidad }: {
 
 /** Celdas de una fila de ramo (inscripciones, reprobados y % con su intervalo): las usan la tabla «Ver los datos» y la de los recortados. */
 const celdasRamo = (f: { intentos: number; reprobados: number; tasa: number; lo: number | null; hi: number | null }): (string | number)[] =>
-  [f.intentos, f.reprobados, f.lo != null && f.hi != null ? `${pct(f.tasa, 0)} (${pct(f.lo, 0)}–${pct(f.hi, 0)})` : pct(f.tasa, 0)];
+  [f.intentos, f.reprobados, f.lo != null && f.hi != null ? `${pct(f.tasa, 0)} (entre ${pct(f.lo, 0)} y ${pct(f.hi, 0)})` : pct(f.tasa, 0)];
 const celdasEsperado = (f: { intentos: number; observados: number; esperados: number; diferencia: number; lo: number; hi: number }): (string | number)[] =>
-  [f.intentos, f.observados, Math.round(f.esperados), `${f.diferencia > 0 ? "+" : ""}${entero(Math.round(f.diferencia))} (${entero(Math.round(f.lo))} a ${entero(Math.round(f.hi))})`];
+  [f.intentos, f.observados, Math.round(f.esperados), `${f.diferencia > 0 ? "+" : ""}${entero(Math.round(f.diferencia))} (entre ${entero(Math.round(f.lo))} y ${entero(Math.round(f.hi))})`];
 
 const ventana = (desde: string, hasta: string) => llenar(TX.ventana, { desde: periodoLegible(desde), hasta: periodoLegible(hasta) });
 const NOTA_ASOCIACION = "Muestra asociación, no causa.";
@@ -198,11 +198,11 @@ export function BloquePerfil({ n, b, cohortes }: { n: number; b: HistPerfil | nu
                 <Grafico
                   construir={(ancho) => opcionPerfil(d, ancho)}
                   datos={{
-                    columnas: [t.dimensiones[d.dimension as keyof typeof t.dimensiones] ?? d.dimension, "Estudiantes", "Siguieron", "El modelo esperaba"],
+                    columnas: [t.dimensiones[d.dimension as keyof typeof t.dimensiones] ?? d.dimension, "Estudiantes", "Siguieron", "El modelo anticipó"],
                     filas: d.filas.map((f) => [f.etiqueta, f.n, pct(f.pct_siguieron, 1), pct(f.pct_esperado, 1)]),
                     columnaN: 1,
                   }}
-                  descripcion={`Porcentaje que siguió y que el modelo esperaba, según ${t.dimensiones[d.dimension as keyof typeof t.dimensiones] ?? d.dimension}.`}
+                  descripcion={`Porcentaje que siguió y que el modelo anticipó, según ${t.dimensiones[d.dimension as keyof typeof t.dimensiones] ?? d.dimension}.`}
                   aria={`Barras: continuidad según ${t.dimensiones[d.dimension as keyof typeof t.dimensiones] ?? d.dimension}.`}
                 />
               </div>
@@ -286,7 +286,7 @@ export function BloqueRamos({ n, b }: { n: number; b: HistRamos | null | undefin
   const filas = todas.slice(0, 10);
   const titular = ramoMasReprobado(b);
   const mayor = titular?.masReprobaciones;
-  const icTexto = mayor && mayor.lo != null && mayor.hi != null ? `; intervalo de 95 %: ${pct(mayor.lo, 0)}–${pct(mayor.hi, 0)}` : "";
+  const icTexto = mayor && mayor.lo != null && mayor.hi != null ? `; intervalo de 95 %: entre ${pct(mayor.lo, 0)} y ${pct(mayor.hi, 0)}` : "";
   return (
     <Bloque modelo={b} n={n} titulo={t.titulo} definicion={llenar(t.definicion, { ...periodo, minimo: String(titular?.minimo ?? 100) })} poblacion={`Período: ${periodo.desde} a ${periodo.hasta}, todas las cohortes de pregrado.`}>
       {b == null || !mayor ? <BloqueSinDatos /> : (
@@ -349,7 +349,6 @@ export function BloqueEsperado({ n, b }: { n: number; b: HistEsperado | null | u
         .sort((x, y) => y.diferencia - x.diferencia)
     : [];
   const filas = todas.slice(0, 10);
-  const conMas = filas.filter((f) => f.lo > 0).length;
   const brecha = brechaGeneral(v?.total);
   const textoVentana = v ? ventana(v.desde, v.hasta) : "";
   return (
@@ -368,8 +367,11 @@ export function BloqueEsperado({ n, b }: { n: number; b: HistEsperado | null | u
           {filas.length ? (
             <>
               <Clave
-                valor={entero(filas.length)}
-                texto={<>{llenar(t.clave, { que: nivel === "ramos" ? "ramos" : "departamentos", conMas: entero(conMas) })}</>}
+                valor={entero(masDeLoEsperado(todas))}
+                texto={<>{llenar(t.clave, {
+                  que: masDeLoEsperado(todas) === 1 ? (nivel === "ramos" ? "ramo reprueba" : "departamento reprueba") : (nivel === "ramos" ? "ramos reprueban" : "departamentos reprueban"),
+                  total: entero(todas.length),
+                })}</>}
               />
               {brecha ? (
                 <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">
@@ -386,8 +388,8 @@ export function BloqueEsperado({ n, b }: { n: number; b: HistEsperado | null | u
                   columnaN: 1,
                   unidad: "inscripciones",
                 }}
-                descripcion="Diferencia entre reprobados y reprobados esperados por el modelo, con su rango."
-                aria="Puntos y líneas: reprobados de más o de menos que lo esperado."
+                descripcion="Diferencia entre reprobados y los que anticipó el modelo, con su rango."
+                aria="Puntos y líneas: reprobados de más o de menos que lo anticipado."
               />
               <Recorte
                 mostrados={filas.length} total={todas.length} que={nivel === "ramos" ? TX.recorte.ramos : TX.recorte.departamentos} unidad="inscripciones"
@@ -786,7 +788,7 @@ export function BloqueEsperar({ n, b, filtro }: { n: number; b: HistEsperar | nu
             {comps.map((c) => (
               <div key={`${c.tarea}-${c.k_antes}-${c.k_despues}`} className="min-w-0 rounded-md border border-[var(--boveda-linea)] p-3">
                 <p className="mb-2 text-sm font-semibold text-[var(--portal-fg)]">{nombreTarea(c.tarea)}</p>
-                {([[t.antes, c.k_antes, c.de_cada_10_antes, COLOR_DEJAN], [t.despues, c.k_despues, c.de_cada_10_despues, "#9DBAD6"]] as const).map(([rotulo, k, valor, color]) => {
+                {([[t.antes, c.k_antes, c.de_cada_10_antes, COLOR_DEJAN], [t.despues, c.k_despues, c.de_cada_10_despues, "#bcb5f2"]] as const).map(([rotulo, k, valor, color]) => {
                   const llenos = puntos(valor);
                   return (
                     <div key={rotulo} className="mb-2">

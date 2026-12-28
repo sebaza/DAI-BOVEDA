@@ -28,6 +28,7 @@ import { useSolicitudVigente } from "../lib/solicitud";
 import { PALETA } from "@/lib/paleta";
 
 import { esCancelacion, percepcionApi, type ConflictoResponse, type Filtro } from "../lib/percepcion";
+import { decimalesEsCL, pct } from "../lib/percepcionFormato";
 import { CARD, COLOR_NEG, COLOR_POS, TituloBloque, fmt, nro } from "./PercepcionUI";
 
 const COLOR_TENDENCIA: Record<string, string> = {
@@ -41,6 +42,9 @@ const TITULO_TENDENCIA: Record<string, string> = {
   baja: "El conflicto bajó",
   igual: "El conflicto se mantiene",
 };
+
+/** Server sentences say "adversos" for negative tone; "adverso" on screen means the stance block. */
+const legible = (t: string) => decimalesEsCL(t).replace(/\*\*/g, "").replace(/adverso/g, "negativo").replace(/Adverso/g, "Negativo");
 
 export function PercepcionConflicto({ filtro }: { filtro: Filtro }) {
   const [data, setData] = useState<ConflictoResponse | null>(null);
@@ -85,33 +89,36 @@ export function PercepcionConflicto({ filtro }: { filtro: Filtro }) {
     <div className={`${CARD} transition-opacity duration-200`} style={{ opacity: cargando ? 0.55 : 1 }} aria-busy={cargando}>
       <TituloBloque titulo="Conflicto: cuántos, no cuánto">
         El índice de arriba es un <strong>promedio de tono</strong>: sobre cientos de
-        mensajes amables, una decena de mensajes duros no lo mueve. Acá va el volumen
-        adverso en crudo, y si su variación se sostiene mirando distintos períodos de
-        comparación.
+        mensajes amables, una decena de mensajes duros no lo mueve. Acá se cuentan los
+        comentarios negativos, y si su variación se sostiene al compararla con distintos
+        períodos.
       </TituloBloque>
 
       <div className="flex flex-wrap items-end gap-4">
         <div>
           <p className="text-xs text-slate-500">
-            Comentarios adversos
+            Comentarios negativos
           </p>
           <p className="text-3xl font-bold" style={{ color }}>
             {nro(a.n_adversos)}
           </p>
           <p className="text-sm text-slate-500">
-            {a.pct_adversos !== null ? `${fmt(a.pct_adversos)}% de ${nro(a.n)}` : `de ${nro(a.n)}`}
+            {a.pct_adversos !== null ? `${pct(a.pct_adversos)} de ${nro(a.n)}` : `de ${nro(a.n)}`}
           </p>
         </div>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <p className="text-sm font-medium" style={{ color }}>
             {data.consistente && tend ? TITULO_TENDENCIA[tend] : "Variación no concluyente"}
           </p>
           {data.explicacion ? (
-            <p className="mt-0.5 text-sm leading-5 text-slate-400">{data.explicacion}</p>
+            <p className="mt-0.5 text-sm leading-5 text-slate-400">{legible(data.explicacion)}</p>
           ) : null}
         </div>
       </div>
+      <p className="mt-1 text-sm text-slate-500">
+        Tono negativo, sobre todos los comentarios del período, tengan o no tema asignado.
+      </p>
 
       {data.comparaciones.length ? (
         <div className="mt-3 border-t border-white/5 pt-2">
@@ -120,7 +127,7 @@ export function PercepcionConflicto({ filtro }: { filtro: Filtro }) {
             onClick={() => setVerBarrido((v) => !v)}
             className="toque rounded border border-white/10 px-2.5 py-1 text-sm text-slate-400 transition hover:border-white/25 hover:text-slate-100"
           >
-            {verBarrido ? "Ocultar" : `Ver el barrido de ${data.comparaciones.length} períodos`}
+            {verBarrido ? "Ocultar" : `Ver la comparación con ${data.comparaciones.length} períodos`}
           </button>
 
           {verBarrido ? (
@@ -130,8 +137,8 @@ export function PercepcionConflicto({ filtro }: { filtro: Filtro }) {
                   <tr>
                     <th className="py-1 text-left font-medium">Comparado contra</th>
                     <th className="px-2 py-1 text-right font-medium">n</th>
-                    <th className="px-2 py-1 text-right font-medium">% adversos</th>
-                    <th className="px-2 py-1 text-right font-medium">Δ adversos</th>
+                    <th className="px-2 py-1 text-right font-medium">% negativos</th>
+                    <th className="px-2 py-1 text-right font-medium">Δ negativos</th>
                     <th className="px-2 py-1 text-right font-medium">Δ índice</th>
                   </tr>
                 </thead>
@@ -145,7 +152,7 @@ export function PercepcionConflicto({ filtro }: { filtro: Filtro }) {
                         {nro(c.n_previo)}
                       </td>
                       <td className="px-2 py-1 text-right tabular-nums text-slate-400">
-                        {fmt(c.pct_adversos_previo)}%
+                        {pct(c.pct_adversos_previo)}
                       </td>
                       <td
                         className="px-2 py-1 text-right font-semibold tabular-nums"
@@ -167,7 +174,7 @@ export function PercepcionConflicto({ filtro }: { filtro: Filtro }) {
               </table>
               <p className="mt-1 text-sm leading-4 text-slate-500">
                 Cada fila compara el período actual contra un tramo previo distinto. Si
-                la columna «Δ adversos» no mantiene el signo, el resultado depende de
+                la columna «Δ negativos» no mantiene el signo, el resultado depende de
                 dónde se ponga el corte y por eso no se afirma.
               </p>
             </div>
@@ -179,7 +186,7 @@ export function PercepcionConflicto({ filtro }: { filtro: Filtro }) {
         <ul className="mt-2 space-y-1 border-t border-white/5 pt-2">
           {data.avisos.map((av) => (
             <li key={av} className="text-sm leading-5 text-slate-500">
-              · {av}
+              · {legible(av)}
             </li>
           ))}
         </ul>

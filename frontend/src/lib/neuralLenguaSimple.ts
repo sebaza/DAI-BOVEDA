@@ -49,7 +49,7 @@ export const FICHA_SIMPLE: Record<TareaId, FichaSimple> = {
     quienes: "Cada ramo que un estudiante de pregrado cursa en un semestre regular; se estima antes de que comience el semestre.",
     nivel: "cautela",
     significado: "El modelo ordena los ramos por riesgo de reprobar bastante mejor que una regla simple, sobre todo gracias a la historia del propio curso. También usa cómo le fue antes a la persona en el mismo tipo de ramo (formación profesional, ciencias básicas, formación general u otras disciplinas) y en las familias de ciencias básicas. Pero la reprobación cambia de un año a otro y el modelo la subestima, así que conviene leerlo como orden de riesgo y no como porcentaje exacto.",
-    resumen: "Ordena los ramos por riesgo de reprobar; léelo como un orden de riesgo, no como un porcentaje exacto.",
+    resumen: "Ordena los ramos por riesgo de reprobar; léalo como un orden de riesgo, no como un porcentaje exacto.",
     base: (t) => `En el período evaluado se reprobó ${t} ramos cursados`,
     eventoPasado: "reprobaron",
     sujeto: "ramos",
@@ -121,46 +121,45 @@ export interface TextoCorte { selector: string; frase: string }
 
 const CORTES: Partial<Record<TareaId, Record<number, TextoCorte>>> = {
   t1: {
-    1: { selector: "k = 1 · primer semestre", frase: "k = 1 · al terminar el primer semestre: se mira a cada estudiante con su primer semestre ya cerrado y se estima si seguirá matriculado un año después." },
-    2: { selector: "k = 2 · primer año", frase: "k = 2 · al terminar el primer año (dos semestres): se mira a cada estudiante con su primer año ya cerrado y se estima si seguirá matriculado un año después." },
-    4: { selector: "k = 4 · segundo año", frase: "k = 4 · al terminar el segundo año (cuatro semestres): se mira a cada estudiante con dos años cerrados y se estima si seguirá matriculado un año después." },
+    1: { selector: "Primer semestre", frase: "Al terminar el primer semestre: se mira a cada estudiante con su primer semestre ya cerrado y se estima si seguirá matriculado un año después." },
+    2: { selector: "Primer año", frase: "Al terminar el primer año (dos semestres): se mira a cada estudiante con su primer año ya cerrado y se estima si seguirá matriculado un año después." },
+    4: { selector: "Segundo año", frase: "Al terminar el segundo año (cuatro semestres): se mira a cada estudiante con dos años cerrados y se estima si seguirá matriculado un año después." },
   },
   t3: {
-    0: { selector: "k = 0 · al ingreso", frase: "k = 0 · al ingresar: solo se conoce el perfil de ingreso, aún no hay notas." },
-    2: { selector: "k = 2 · primer año", frase: "k = 2 · tras el primer año (dos semestres): se suma lo que el estudiante rindió en su primer año." },
-    4: { selector: "k = 4 · segundo año", frase: "k = 4 · tras el segundo año (cuatro semestres): se suma lo que el estudiante rindió en dos años." },
+    0: { selector: "Al ingreso", frase: "Al ingresar: solo se conoce el perfil de ingreso, aún no hay notas." },
+    2: { selector: "Primer año", frase: "Tras el primer año (dos semestres): se suma lo que el estudiante rindió en su primer año." },
+    4: { selector: "Segundo año", frase: "Tras el segundo año (cuatro semestres): se suma lo que el estudiante rindió en dos años." },
   },
   t4: {
-    2: { selector: "k = 2 · primer año", frase: "k = 2 · al terminar el primer año (dos semestres): se estima qué ocurrirá en los dos semestres siguientes." },
-    4: { selector: "k = 4 · segundo año", frase: "k = 4 · al terminar el segundo año (cuatro semestres): se estima qué ocurrirá en los dos semestres siguientes." },
+    2: { selector: "Primer año", frase: "Al terminar el primer año (dos semestres): se estima qué ocurrirá en los dos semestres siguientes." },
+    4: { selector: "Segundo año", frase: "Al terminar el segundo año (cuatro semestres): se estima qué ocurrirá en los dos semestres siguientes." },
   },
 };
 CORTES.t5 = CORTES.t4;
 
 const SIN_CORTE: Partial<Record<TareaId, string>> = {
   t2: "No hay cortes por año: cada ramo se evalúa antes de que comience el semestre en que se cursa.",
-  t6: "No hay corte «k»: se mira a quienes ya egresaron y se cuenta el tiempo que pasa desde el egreso.",
+  t6: "No hay cortes por año: se mira a quienes ya egresaron y se cuenta el tiempo que pasa desde el egreso.",
 };
 
 /** Texto de un corte «k» (el mismo en el selector, la tarjeta y la página). */
 export function textoCorte(tarea: TareaId, k: number): TextoCorte | null {
   const t = CORTES[tarea]?.[k];
-  return t ?? (CORTES[tarea] ? { selector: `k = ${k}`, frase: `k = ${k} · tras ${k} semestres.` } : null);
+  return t ?? (CORTES[tarea] ? { selector: `Tras ${k} semestres`, frase: `Tras ${k} semestres.` } : null);
 }
 export const textoSinCorte = (tarea: TareaId): string | null => SIN_CORTE[tarea] ?? null;
 
-/** Etiqueta corta del corte para tarjetas y subtítulos («k = 1 · primer semestre»); vacía si la tarea no usa «k». */
+/** Etiqueta corta del corte para tarjetas y subtítulos («Primer semestre»); vacía si la tarea no usa cortes. */
 export function etiquetaCorte(tarea: TareaId, k: number): string {
   return textoCorte(tarea, k)?.selector ?? "";
 }
 
-/** El momento en que se mide, en palabras («Se mide al terminar el primer semestre»); vacía si la tarea no usa «k». Sin «k = 1 ·». */
+/** El momento en que se mide, en palabras («Se mide al terminar el primer semestre»); vacía si la tarea no usa cortes. */
 export function corteEnPalabras(tarea: TareaId, k: number): string {
   const sel = textoCorte(tarea, k)?.selector;
   if (!sel) return "";
   if (k === 0) return "Se mide al ingresar, antes de que haya notas";
-  const momento = sel.replace(/^k = \d+( · )?/, "");
-  return momento ? `Se mide al terminar el ${momento}` : `Se mide tras ${k} semestres`;
+  return sel.startsWith("Tras ") ? `Se mide tras ${k} semestres` : `Se mide al terminar el ${sel.toLowerCase()}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,8 +238,8 @@ export function frasesResultado(
     return {
       base,
       titular: `Al comparar a dos estudiantes, el modelo anticipa correctamente a cuál egresa primero en ${deCada10(c)} comparaciones.`,
-      complemento: cr != null ? `Una regla simple basada solo en el programa acierta ${deCada10(cr)}; al azar sería 5 de cada 10.` : "Al azar acertaría 5 de cada 10.",
-      nota: "Es una medida de orden (C a 12 semestres): no dice cuántos semestres tardará cada persona.",
+      complemento: cr != null ? `Una regla simple basada solo en el programa lo anticipa en ${deCada10(cr)}; al azar sería 5 de cada 10.` : "Al azar serían 5 de cada 10.",
+      nota: "Es una medida de orden: no dice cuántos semestres tardará cada persona.",
     };
   }
   if (tarea === "t2") {
@@ -298,8 +297,7 @@ export const GLOSARIO: readonly { termino: string; definicion: string }[] = [
 export const ENCABEZADO_NEURAL = {
   titulo: "Trayectorias estudiantiles",
   bajada:
-    "Dónde y cuándo se pierden estudiantes de pregrado de la UCN, qué se espera para las cohortes actuales y cuánto confiar en cada cifra. " +
-    "Son cifras de conjuntos: no se muestran nombres, RUT ni listas de estudiantes.",
+    "Dónde y cuándo se pierden estudiantes de pregrado de la UCN, qué se espera y cuánto confiar en cada cifra.",
   comoLeerla: "Cómo leerla",
 } as const;
 
@@ -307,10 +305,11 @@ export const ACCIONES_NEURAL = {
   etiqueta: "Acciones de la página",
   copiarEnlace: "Copiar enlace a esta vista",
   enlaceCopiado: "Enlace copiado.",
-  enlaceNoCopiado: "No se pudo copiar. Copia la dirección desde la barra del navegador.",
+  enlaceNoCopiado: "No se pudo copiar. Copie la dirección desde la barra del navegador.",
   imprimir: "Imprimir o guardar en PDF",
   impresoEl: "Impreso el {fecha}",
   publicadoEl: "Datos publicados el {fecha}",
+  datosHasta: "Datos hasta el {periodo}",
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -321,7 +320,7 @@ export interface PropositoVista { proposito: string; leer: string }
 export const PROPOSITO_PESTANA = {
   historico: {
     proposito: "Muestra, en cantidades de estudiantes, lo que ya ocurrió: en qué semestre se pierden, cuántos siguieron, cuántos fueron eliminados y cuánto habría ayudado usar el modelo.",
-    leer: "Cada bloque responde una pregunta, trae un número clave y una línea «Cómo usarlo». Elige una facultad, y luego un programa, para ver solo sus estudiantes.",
+    leer: "Cada bloque responde una pregunta, trae un número clave y una línea «Cómo usarlo». Elija una facultad, y luego un programa, para ver solo sus estudiantes.",
   },
   proyeccion: {
     proposito: "Muestra, en cantidades de estudiantes actuales, quiénes están cerca de la eliminación por reprobaciones, cuántos se espera que continúen, cuántos podrían ser eliminados y cuántos podrían egresar.",
@@ -329,28 +328,28 @@ export const PROPOSITO_PESTANA = {
   },
   modelos: {
     proposito: "Muestra qué tan bien pueden los modelos anticipar seis situaciones de la trayectoria de los estudiantes de pregrado y si ya sirven para apoyar decisiones.",
-    leer: "Empieza por el semáforo de cada tarea: «Útil» se puede usar, «Útil con cautela» se cita con sus límites y «Aún no es útil» es solo exploratorio.",
+    leer: "Empiece por el semáforo de cada tarea: «Útil» se puede usar, «Útil con cautela» se cita con sus límites y «Aún no es útil» es solo exploratorio.",
   },
   facultad: {
     proposito: "Aquí se mide el modelo, no la historia: para cada tarea, qué porcentaje de estudiantes de una facultad o de un programa vivió la situación y cuánto lo anticipó el modelo. Para ver la historia de una facultad, usa Histórico.",
-    leer: "Compara «Lo que ocurrió» con «Lo que anticipó el modelo»: si se parecen, el modelo describe bien a la facultad o al programa. Son porcentajes de conjuntos, nunca de personas.",
+    leer: "Compare «Lo que ocurrió» con «Lo que anticipó el modelo»: si se parecen, el modelo describe bien a la facultad o al programa. Son porcentajes de conjuntos, nunca de personas.",
   },
   cohortes: {
     proposito: "Muestra qué pasó con cada generación de ingreso de un programa: cuántos siguen tras el primer año y cuántos se titulan a tiempo.",
-    leer: "Busca o elige un programa; cada fila es una generación. «En curso» significa que aún no pasa el tiempo para saberlo, no que el resultado sea cero.",
+    leer: "Busque o elija un programa; cada fila es una generación. «En curso» significa que aún no pasa el tiempo para saberlo, no que el resultado sea cero.",
   },
   traslados: {
     proposito: "Muestra cuántos estudiantes pasan de un programa de pregrado a otro y qué programas ganan o pierden estudiantes con esos movimientos.",
-    leer: "Mira primero el balance por programa: un neto positivo (azul) recibe más de lo que pierde; uno negativo (naranjo) pierde más de lo que recibe.",
+    leer: "Mire primero el balance por programa: un neto positivo recibe más de lo que pierde; uno negativo pierde más de lo que recibe.",
   },
   calidad: {
     proposito: "Indica si los datos que alimentan el módulo están completos y consistentes, y qué límites tienen.",
-    leer: "Si todos los chequeos están aprobados no hay nada que hacer; las tablas técnicas están plegadas para quien las necesite.",
+    leer: "La primera frase dice qué significan los chequeos para usted; las tablas están en «Detalle técnico».",
   },
 } as const satisfies Record<string, PropositoVista>;
 
 export const PROPOSITO_MODELOS = {
-  panorama: "Las seis preguntas que se probaron, cada una con su semáforo. Entra a una tarea para ver el detalle.",
+  panorama: "Las seis preguntas que se probaron, cada una con su semáforo. Entre a una tarea para ver el detalle.",
   tareas: "Una tarea a la vez: qué responde, qué tan bien lo hace el modelo y cómo le va a cada programa y facultad.",
   gru: "Explicación técnica de cómo funciona esta red; no hace falta para leer los resultados.",
   graphsage: "Explicación técnica de cómo funciona esta red; no hace falta para leer los resultados.",
@@ -368,7 +367,6 @@ export const TERMINOS_MODULO: readonly { termino: string; definicion: string }[]
   { termino: "Cohorte", definicion: "Generación: las personas que ingresaron a un programa en el mismo período." },
   { termino: "Traslado", definicion: "Paso de una persona de un programa de pregrado a otro de la UCN." },
   { termino: "Tarea (T1 a T6)", definicion: "Cada una de las seis preguntas que se probaron con los modelos: continuidad, aprobación de ramos, egreso, cambio de programa, eliminación y postgrado." },
-  { termino: "k", definicion: "Momento en que se hace la estimación, contado en semestres desde el ingreso (k = 2 es al terminar el primer año)." },
   { termino: "Semáforo", definicion: "Juicio de utilidad de cada tarea: «Útil», «Útil con cautela» o «Aún no es útil». Siempre se muestra con texto, no solo con color." },
   { termino: "Datos agregados", definicion: "Cifras de grupos, siempre con el número de personas de que salen. Un grupo de menos de 10 se muestra con la marca «pocos casos»; no hay listas ni predicciones sobre una persona." },
 ];
@@ -432,7 +430,7 @@ export const GRUPOS_TEXTOS = {
     sexo: "Sexo", via: "Vía de ingreso", tipo_colegio: "Tipo de colegio",
   },
   vacio: "Con este nivel y esta vista no hay grupos.",
-  grupos: "{n} grupos en esta vista; se muestran todos.",
+  grupos: "Grupos en esta vista: {n}. Se muestran todos.",
   recortado: "El gráfico muestra los {max} grupos más grandes; la tabla lista todos ({n}).",
   notas: "Cómo leer estas cifras",
 } as const;
@@ -464,6 +462,9 @@ export const SELECTOR_TEXTOS = {
   programa: "Programa",
   todaFacultad: "Toda la facultad",
   buscador: "Buscar facultad o programa",
+  poblacion: "Población",
+  cambiar: "Cambiar",
+  cerrar: "Cerrar",
   buscadorAyuda: "Escriba al menos 2 caracteres: nombre o código",
   buscadorCargando: "Cargando…",
   buscadorFacultad: "Facultad",
@@ -471,9 +472,9 @@ export const SELECTOR_TEXTOS = {
   buscadorResultados: "{n} resultados",
   buscadorSinResultados: "Sin coincidencias para «{texto}»",
   buscadorMas: "y {n} más; escriba más caracteres",
-  sinDatosFacultad: "{facultad} no tiene datos en esta pestaña: se muestra Toda la UCN. Tu elección de facultad se conserva para la otra pestaña.",
-  sinDatosProgramaUcn: "{programa} no tiene datos en esta pestaña: se muestra Toda la UCN. Tu elección de programa se conserva para la otra pestaña.",
-  sinDatosPrograma: "{programa} no tiene datos en esta pestaña: se muestra la facultad completa. Tu elección de programa se conserva para la otra pestaña.",
+  sinDatosFacultad: "{facultad} no tiene datos en esta pestaña: se muestra Toda la UCN. Su elección de facultad se conserva para la otra pestaña.",
+  sinDatosProgramaUcn: "{programa} no tiene datos en esta pestaña: se muestra Toda la UCN. Su elección de programa se conserva para la otra pestaña.",
+  sinDatosPrograma: "{programa} no tiene datos en esta pestaña: se muestra la facultad completa. Su elección de programa se conserva para la otra pestaña.",
   /** Una línea arriba de las pestañas que no usan la población elegida (solo con una población distinta de Toda la UCN). */
   seccionSinPoblacion: "Esta sección no cambia con la población elegida.",
 } as const;
@@ -509,12 +510,16 @@ export const TRASLADOS_TEXTOS = {
 // Pestañas «Cohortes» y «Modelo por facultad»: avisos cuando la selección compartida no calza con lo que la pestaña trae
 // ---------------------------------------------------------------------------
 export const COHORTES_TEXTOS = {
-  elige: "Elige un programa",
-  eligeAyuda: "Busca el programa por nombre o código, o elige una facultad y luego uno de sus programas, para ver sus cohortes.",
-  eligeDeFacultad: "Elegiste {facultad}: falta elegir uno de sus programas para ver sus cohortes.",
-  sinDatosFacultad: "{facultad} no tiene programas con cohortes en esta pestaña. Tu elección de facultad se conserva para las otras pestañas.",
-  sinDatosPrograma: "{programa} no tiene cohortes en esta pestaña. Tu elección de programa se conserva para las otras pestañas.",
+  elige: "Elija un programa",
+  eligeAyuda: "Pulse un programa de la lista o búsquelo arriba por nombre o código.",
+  eligeDeFacultad: "Programas de {facultad}: pulse uno para ver sus cohortes.",
+  sinDatosFacultad: "{facultad} no tiene programas con cohortes en esta pestaña. Su elección de facultad se conserva para las otras pestañas.",
+  sinDatosPrograma: "{programa} no tiene cohortes en esta pestaña. Su elección de programa se conserva para las otras pestañas.",
   otrosProgramas: "Otros programas",
+  coincideUno: "1 programa coincide",
+  coinciden: "{n} programas coinciden",
+  sinCoincidencias: "Sin programas que coincidan con «{texto}».",
+  limpiar: "Limpiar búsqueda",
   verTraslados: "Ver los traslados de este programa →",
   verDatos: "Ver los datos",
   grafico: {
@@ -532,10 +537,10 @@ export const COHORTES_TEXTOS = {
 } as const;
 
 export const FACULTAD_TEXTOS = {
-  sinDatosUcn: "Toda la UCN no se ve en esta pestaña: aquí el modelo se mide por facultad o por programa. Se muestra {otra}; elige otra arriba.",
-  sinDatosFacultad: "{facultad} no tiene cifras por facultad en esta pestaña: se muestra {otra}. Tu elección se conserva para las otras pestañas.",
-  sinDatosPrograma: "{programa} no está en esta pestaña; se muestra {otro}. Tu elección se conserva para las otras pestañas.",
-  programaAFacultad: "{programa} no está en esta pestaña; se muestra su facultad, {facultad}. Tu elección se conserva para las otras pestañas.",
+  elijaFacultad: "Elija una facultad arriba, o pulse su nombre en la tabla, para ver sus seis cifras.",
+  elijaPrograma: "Elija un programa: pulse su nombre en la tabla o búsquelo arriba, para ver sus seis cifras.",
+  sinDatosFacultad: "{facultad} no tiene cifras en esta pestaña. Su elección se conserva para las otras pestañas.",
+  sinDatosPrograma: "{programa} no está en esta pestaña. Su elección se conserva para las otras pestañas.",
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -597,9 +602,9 @@ export const HISTORICO_TEXTOS = {
   siguieron: {
     titulo: "¿Cuántos pasaron al año siguiente?",
     definicion:
-      "Estudiantes de las cohortes {cohortes} que terminaron su primer semestre; «siguió» quien seguía matriculado un año después. Son cohortes que el modelo nunca vio al entrenarse. «El modelo esperaba» es la suma de las probabilidades que dio a cada estudiante.",
-    leyendaUcn: "Por facultad: ● ocurrió · ○ el modelo esperaba",
-    leyendaFiltro: "Todas las facultades de la UCN; se resalta la del grupo elegido: ● ocurrió · ○ el modelo esperaba",
+      "Estudiantes de las cohortes {cohortes} que terminaron su primer semestre; «siguió» quien seguía matriculado un año después. Son cohortes que el modelo nunca vio al entrenarse. «El modelo anticipó» es la suma de las probabilidades que dio a cada estudiante.",
+    leyendaUcn: "Por facultad: ● ocurrió · ○ el modelo anticipó",
+    leyendaFiltro: "Todas las facultades de la UCN; se resalta la del grupo elegido: ● ocurrió · ○ el modelo anticipó",
     descripcionUcn: "Porcentaje que siguió, ocurrido y esperado por el modelo, en cada facultad.",
     descripcionFiltro: "Porcentaje que siguió, ocurrido y esperado por el modelo, en todas las facultades de la UCN; se resalta la del grupo elegido.",
     comoUsar:
@@ -632,7 +637,7 @@ export const HISTORICO_TEXTOS = {
   perfil: {
     titulo: "¿Qué perfil de ingreso tiene más riesgo de no seguir?",
     definicion:
-      "Estudiantes de las cohortes {cohortes} que terminaron su primer semestre, agrupados según cómo ingresaron: vía de admisión, tipo de colegio y quinto del puntaje ponderado. «Siguió» es quien seguía matriculado un año después; «el modelo esperaba» es lo que el modelo anticipó para ese mismo grupo. Muestra asociación, no causa. Cada porcentaje indica de cuántas personas sale; los grupos de menos de 10 llevan la marca «pocos casos».",
+      "Estudiantes de las cohortes {cohortes} que terminaron su primer semestre, agrupados según cómo ingresaron: vía de admisión, tipo de colegio y quinto del puntaje ponderado. «Siguió» es quien seguía matriculado un año después; «el modelo anticipó» es lo que el modelo anticipó para ese mismo grupo. Muestra asociación, no causa. Cada porcentaje indica de cuántas personas sale; los grupos de menos de 10 llevan la marca «pocos casos».",
     dimensiones: {
       via: "Vía de ingreso",
       colegio: "Tipo de colegio",
@@ -661,15 +666,15 @@ export const HISTORICO_TEXTOS = {
       "Para dar más apoyo a un ramo, mire primero cuántas reprobaciones hay y luego el porcentaje: un ramo con menos porcentaje pero mucha matrícula puede necesitar más apoyo que uno pequeño.",
   },
   ramosEsperado: {
-    titulo: "¿En qué ramos y departamentos se reprueba más de lo esperado?",
+    titulo: "¿En qué ramos y departamentos se reprueba más de lo que anticipó el modelo?",
     definicion:
-      "Compara cuántas inscripciones terminaron en reprobación con cuántas el modelo esperaba, dados el estudiante y el ramo. La diferencia se muestra con su rango: si todo el rango queda sobre cero, se reprueba más de lo esperado. Los años de prueba son los que el modelo no vio al entrenarse; los posteriores son más recientes. No hay cifras por sección ni por docente: solo ramo y departamento. El gráfico muestra los 10 con mayor diferencia y, si hay más, una tabla plegada los lista todos.",
-    clave: "{que} con la mayor diferencia entre lo reprobado y lo esperado (en {conMas} todo el rango queda sobre cero)",
-    brecha: "En este período el modelo subestima la reprobación en general: esperaba {esperado} de las inscripciones y se observó {observado} ({n} inscripciones). Por eso una parte de cada exceso de abajo es esa diferencia general y no algo propio del ramo.",
-    brechaSobre: "En este período el modelo sobreestima la reprobación en general: esperaba {esperado} de las inscripciones y se observó {observado} ({n} inscripciones).",
+      "Compara cuántas inscripciones terminaron en reprobación con cuántas anticipó el modelo, dados el estudiante y el ramo. La diferencia se muestra con su rango: si todo el rango queda sobre cero, se reprueba más de lo anticipado. Los años de prueba son los que el modelo no vio al entrenarse; los posteriores son más recientes. No hay cifras por sección ni por docente: solo ramo y departamento. El gráfico muestra los 10 con mayor diferencia y, si hay más, una tabla plegada los lista todos.",
+    clave: "{que} claramente más de lo que anticipó el modelo (de {total} analizados)",
+    brecha: "En este período el modelo subestima la reprobación en general: anticipó {esperado} de las inscripciones y se observó {observado} ({n} inscripciones). Por eso una parte de cada exceso de abajo es esa diferencia general y no algo propio del ramo.",
+    brechaSobre: "En este período el modelo sobreestima la reprobación en general: anticipó {esperado} de las inscripciones y se observó {observado} ({n} inscripciones).",
     ventanas: { prueba: "Años de prueba", posterior: "Años posteriores" },
     comoUsar:
-      "Un ramo que reprueba más de lo esperado es candidato para revisar su apoyo o su diseño. Un valor cercano a cero indica que el resultado es el que se anticipaba.",
+      "Un ramo que reprueba más de lo anticipado es candidato para revisar su apoyo o su diseño. Un valor cercano a cero indica que el resultado es el que se anticipaba.",
   },
   cuellos: {
     titulo: "¿Qué ramos frenan el avance?",
@@ -752,6 +757,7 @@ export const HISTORICO_TEXTOS = {
   secciones: {
     etiqueta: "Sección",
     titulos: {
+      resumen: "Resumen",
       trayectoria: "Trayectoria de una generación",
       reciente: "Generación reciente y modelo",
       anio: "Por año calendario",
@@ -789,8 +795,6 @@ export const HISTORICO_TEXTOS = {
     },
     reciente: {
       poblacion: "Estudiantes de las generaciones {cohortes} que terminaron el 1.er semestre: {n}.",
-      resumen:
-        "De {n} que terminaron el 1.er semestre (la población del modelo), {s} siguieron un año después ({pct}); el modelo esperaba {e} ({pctE}). No siguieron: {no}.",
       puenteTitulo: "De los ingresos que mira SIES a la población del modelo",
       revisionT5: "Revisión del modelo de eliminación: estudiantes en su 2.º año (generación + 1), años {anios}. No entra en el resumen.",
       sinRamos: "Sin ramos registrados: {k}.",
@@ -843,10 +847,9 @@ export const HISTORICO_TEXTOS = {
         enlace: "Ver las eliminaciones por año",
       },
       modelo: {
-        pregunta: "¿El modelo acierta y sirve para elegir a quién apoyar?",
+        pregunta: "¿El modelo sirve para elegir a quién apoyar?",
         cifra: "{pct} de quienes no continuaron",
         contexto: "Se alcanzan apoyando al {apoyo} de mayor riesgo.",
-        nota: "El modelo erró el total por {puntos} puntos.",
         enlace: "Ver cómo se compara el modelo",
         conModelo: "Con el modelo",
         alAzar: "Al azar",
@@ -934,7 +937,7 @@ export const HISTORICO_TEXTOS = {
     programas: "programas",
     col: {
       ramo: "Ramo", departamento: "Departamento", programa: "Programa", inscripciones: "Inscripciones", reprobados: "Reprobados",
-      pctReprobado: "% reprobado (intervalo de 95 %)", reprobaron: "Reprobaron", esperados: "El modelo esperaba", diferencia: "Diferencia (rango)",
+      pctReprobado: "% reprobado (intervalo de 95 %)", reprobaron: "Reprobaron", esperados: "El modelo anticipó", diferencia: "Diferencia (rango)",
       reprobaciones: "Reprobaciones", dependientes: "Ramos que dependen", impacto: "Impacto", estudiantes: "Estudiantes",
       aTiempo: "A tiempo", mas1: "Con 1 año de atraso", mas2: "Con 2 años de atraso",
     },
@@ -964,7 +967,7 @@ export function periodoLegible(periodo: string): string {
 export const PROYECCION_TEXTOS = {
   soloGrupos: "Cada cifra indica de cuántos estudiantes sale; los grupos de menos de 10 llevan la marca «pocos casos».",
   /** Qué pregunta responde toda la pestaña: el horizonte y el corte de los datos. */
-  horizonte: "Las proyecciones responden sobre 2027 con datos hasta el cierre del 1.er semestre de 2026 (2026-1); el 2.º semestre de 2026 está en curso y no se lee.",
+  horizonte: "Las proyecciones responden sobre 2027 con datos hasta el cierre del 1.er semestre de 2026; el 2.º semestre de 2026 está en curso y no se lee.",
   corte: "Corte: {corte}",
   sinDatos: "Este grupo no tiene datos para este bloque.",
   noDisponible: "Aún no hay una proyección publicada.",
@@ -1020,7 +1023,7 @@ export const PROYECCION_TEXTOS = {
   continuidad: {
     titulo: "¿Cuántos seguirán estudiando en 2027?",
     definicion:
-      "Con datos hasta 2026-1, se estima cuántos de los estudiantes actuales seguirán en la carrera en 2027. Para la generación 2026 el modelo de continuidad mira un año después de su corte (matriculados en el 1.er semestre de 2027). Para las generaciones 2025 y 2024 se usa el modelo de tiempo hasta el egreso: siguen en 2027 quienes, al terminar 2026, ni egresaron ni salieron. El modelo da una probabilidad a cada estudiante; aquí solo se suman para el grupo, y el rango incluye cuánto se equivocó el modelo en generaciones pasadas, no solo la variación al azar de esa suma.",
+      "Con datos hasta el 1.er semestre de 2026, se estima cuántos de los estudiantes actuales seguirán en la carrera en 2027. Para la generación 2026 el modelo de continuidad mira un año después de su corte (matriculados en el 1.er semestre de 2027). Para las generaciones 2025 y 2024 se usa el modelo de tiempo hasta el egreso: siguen en 2027 quienes, al terminar 2026, ni egresaron ni salieron. El modelo da una probabilidad a cada estudiante; aquí solo se suman para el grupo, y el rango incluye cuánto se equivocó el modelo en generaciones pasadas, no solo la variación al azar de esa suma.",
     comoUsar: "Si la continuidad esperada de un grupo es baja, el apoyo del primer año conviene fortalecerlo ahí.",
     clave: "de los estudiantes proyectados se espera que siga en 2027",
     ejeX: "% del grupo",
@@ -1046,7 +1049,7 @@ export const PROYECCION_TEXTOS = {
   egreso: {
     titulo: "¿Cuántos podrían egresar hasta fines de 2027?",
     definicion:
-      "Con datos hasta 2026-1, para los estudiantes actuales de las cohortes 2024, 2025 y 2026 se estima cuántos egresarán, cuántos saldrán (la eliminación incluida: el modelo no las separa) y cuántos seguirán estudiando al terminar 2027. Debajo se estima también cuántos egresarían hasta el final de la duración nominal de su programa y hasta dos semestres después. Cada cifra trae el período calendario al que corresponde, porque cada cohorte parte desde un corte distinto; por eso los totales no se interpretan como una sola fecha.",
+      "Con datos hasta el 1.er semestre de 2026, para los estudiantes actuales de las cohortes 2024, 2025 y 2026 se estima cuántos egresarán, cuántos saldrán (la eliminación incluida: el modelo no las separa) y cuántos seguirán estudiando al terminar 2027. Debajo se estima también cuántos egresarían hasta el final de la duración nominal de su programa y hasta dos semestres después. Cada cifra trae el período calendario al que corresponde, porque cada cohorte parte desde un corte distinto; por eso los totales no se interpretan como una sola fecha.",
     comoUsar: "Sirve para dimensionar cuántos egresos esperar en cada ventana de años, no para saber quién egresará.",
     horizonte: {
       titulo: "Hasta el final de 2027",
@@ -1078,9 +1081,9 @@ export const ACEPTACION_TEXTOS = {
   confirmacion: "Confirmo lo anterior",
   boton: "Aceptar y continuar",
   enviando: "Guardando…",
-  errorGuardar: "No se pudo registrar la aceptación. Inténtalo nuevamente.",
+  errorGuardar: "No se pudo registrar la aceptación. Inténtelo nuevamente.",
   errorCargar: "No se pudo cargar la declaración de confidencialidad.",
-  errorInconsistente: "El servidor registra la aceptación, pero rechazó la consulta de datos. Inténtalo nuevamente o avisa a la DAI.",
+  errorInconsistente: "El servidor registra la aceptación, pero rechazó la consulta de datos. Inténtelo nuevamente o avise a la DAI.",
   versionCambio: "La declaración cambió. Léela y confírmala de nuevo.",
 } as const;
 
@@ -1089,7 +1092,7 @@ export const ACEPTACION_TEXTOS = {
 // ---------------------------------------------------------------------------
 export const GENERACION_TEXTOS = {
   titulo: "Resumen de la generación",
-  sub: "Elige una generación para ver qué pasó con quienes ingresaron en ese año y, si el modelo la proyecta, qué se espera. Cada cifra indica de cuántas personas sale.",
+  sub: "Elija una generación para ver qué pasó con quienes ingresaron en ese año y, si el modelo la proyecta, qué se espera. Cada cifra indica de cuántas personas sale.",
   selector: "Generación",
   todas: "Todas las generaciones",
   opcion: "Generación {cohorte}",

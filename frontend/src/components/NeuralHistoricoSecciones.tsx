@@ -159,12 +159,6 @@ export function ResumenReciente({ s, cohortes, esUcn }: { s: HistSiguieron | nul
         <>
           <LineaPoblacion texto={llenar(x.poblacion, { cohortes, n: entero(s.n) })} />
           {s.pocos_casos ? <PocosCasos n={s.n} /> : null}
-          <p className="max-w-3xl text-sm leading-6 text-[var(--portal-fg)]">
-            {llenar(x.resumen, {
-              n: entero(s.n), s: entero(s.siguieron), pct: pct(s.pct_siguieron, 1), e: entero(Math.round(s.esperados)), pctE: pct(s.pct_esperado, 1),
-              no: entero(s.n - s.siguieron),
-            })}
-          </p>
           {s.puente ? (
             <div className="max-w-3xl">
               <Puente pasos={pasosPuenteModelo(s.puente)} titulo={x.puenteTitulo} unidad={S.cuadre.puente.unidadIngresos} />
@@ -213,10 +207,10 @@ export function ResumenAnio({ e, esUcn }: { e: HistEliminados | null | undefined
 // ---------------------------------------------------------------------------
 // Selector de sección
 // ---------------------------------------------------------------------------
-/** Los botones de las cinco secciones; envuelven en el celular y cada uno mide al menos 44 px de alto. */
+/** Section buttons; envuelven en el celular y cada uno mide al menos 44 px de alto. */
 export function SelectorSeccion({ valor, onCambio }: { valor: SeccionHistorico; onCambio: (s: SeccionHistorico) => void }) {
   return (
-    <div role="group" aria-label={S.etiqueta} className="flex max-w-full flex-wrap gap-2">
+    <div role="group" aria-label={S.etiqueta} className="flex max-w-full gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0 [&>button]:shrink-0">
       {SECCIONES.map((id) => {
         const sel = id === valor;
         return (

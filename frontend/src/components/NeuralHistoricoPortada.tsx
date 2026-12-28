@@ -7,12 +7,11 @@ import type { ReactNode, RefObject } from "react";
 
 import type { HistCuadre, HistCuadreCohorte, HistEmbudo, HistTrayectoria, HistoricoVista } from "../lib/neural";
 import { etiquetaAnio } from "../lib/neuralAnioParcial";
-import { textoCambioReglamento } from "../lib/neuralReglamento";
 import { opcionRetencionCohortes, opcionTasaEliminacion } from "../lib/neuralGraficosHistorico";
 import { GENERACIONES_PANDEMIA, explicacionBrecha, partesEmbudo, pctDe, resumenAnio, retencionDesdeGeneraciones, retencionPorTramo, ultimaConAmbas, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
 import { HISTORICO_TEXTOS as TX, llenar } from "../lib/neuralLenguaSimple";
 import { PALETA } from "../lib/paleta";
-import { COLORES_EMBUDO, COLOR_NEURAL } from "../lib/paletaHistorico";
+import { COLORES_EMBUDO, COLOR_DEJARON } from "../lib/paletaHistorico";
 import { EChartsChart } from "./EChartsChart";
 import { RellenoAnimado } from "./RellenoAnimado";
 import { MarcoGrafico, POCOS_CASOS, PocosCasos, entero, pct, useAncho, type DatosGrafico } from "./NeuralUI";
@@ -24,7 +23,6 @@ const ALTO_GRAFICO = 230;
 const ANCHO_ROTULO = 52;
 const FOCO = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]";
 
-const decimal = (v: number): string => v.toLocaleString("es-CL", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 /** La tarjeta: pregunta, cifra principal, texto de apoyo, gráfico (o «sin datos» del mismo alto) y el enlace a su sección. */
 function Tarjeta({ id, pregunta, cifra, apoyo, enlace, onIr, destino, children }: {
@@ -104,7 +102,7 @@ export function BarraEmbudo({ t }: { t: HistTrayectoria }) {
 function BarrasAlcance({ conModelo, alAzar, alcanzados, eventos }: { conModelo: number; alAzar: number; alcanzados: number; eventos: number }) {
   const t = P.modelo;
   const filas = [
-    { clave: "modelo", etiqueta: t.conModelo, v: conModelo, color: COLOR_NEURAL },
+    { clave: "modelo", etiqueta: t.conModelo, v: conModelo, color: COLOR_DEJARON },
     { clave: "azar", etiqueta: t.alAzar, v: alAzar, color: PALETA.neutro },
   ];
   const datos: DatosGrafico = {
@@ -183,7 +181,12 @@ function TarjetaRetencionSerie({ serie, cuadre, refGrafico, ancho, onIr }: {
           {ultima.neural.denominador < POCOS_CASOS ? <p><PocosCasos /></p> : null}
           {conOficial ? null : <p>{P.sinOficial}</p>}
           {promedio ? <p>{promedio}</p> : null}
-          {explicacionBrecha(cuadre) ? <p>{explicacionBrecha(cuadre)}</p> : null}
+          {explicacionBrecha(cuadre) ? (
+            <details>
+              <summary className={`min-h-11 cursor-pointer py-3 font-medium text-[var(--ucn-azul-claro)] ${FOCO}`}>¿Por qué difieren las cifras?</summary>
+              <p>{explicacionBrecha(cuadre)}</p>
+            </details>
+          ) : null}
         </>
       )}
     >
@@ -265,10 +268,6 @@ export function PortadaHistorico({ d, esUcn, onIr }: { d: HistoricoVista; esUcn:
   };
 
   const a = d.alcance;
-  const s = d.siguieron;
-  // Los puntos se calculan con las tasas redondeadas a un decimal, como se leen en la sección 2.
-  const r1 = (v: number) => Math.round(v * 1000) / 10;
-  const puntos = s ? Math.abs(r1(s.pct_siguieron) - r1(s.pct_esperado)) : null;
 
   return (
     <section aria-label={P.titulo}>
@@ -294,7 +293,6 @@ export function PortadaHistorico({ d, esUcn, onIr }: { d: HistoricoVista; esUcn:
             <>
               <p>{anio.matriculados == null ? llenar(P.eliminados.notaSinMatricula, { anio: String(anio.anio), eliminados: entero(anio.eliminados) }) : llenar(P.eliminados.nota, { anio: String(anio.anio), eliminados: entero(anio.eliminados), matriculados: entero(anio.matriculados) })}</p>
               {anio.pocos_casos ? <p><PocosCasos /></p> : null}
-              {textoCambioReglamento(anio.anio) ? <p>{textoCambioReglamento(anio.anio)}</p> : null}
             </>
           )}
         >
@@ -311,7 +309,6 @@ export function PortadaHistorico({ d, esUcn, onIr }: { d: HistoricoVista; esUcn:
           apoyo={(
             <>
               <p>{llenar(P.modelo.contexto, { apoyo: pct(a.fraccion_apoyo, 0) })}</p>
-              {puntos != null ? <p>{llenar(P.modelo.nota, { puntos: decimal(puntos) })}</p> : null}
               {a.pocos_casos || a.eventos < POCOS_CASOS ? <p><PocosCasos /></p> : null}
             </>
           )}

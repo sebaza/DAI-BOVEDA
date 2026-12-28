@@ -67,17 +67,6 @@ export async function cargarFacultades(signal: AbortSignal): Promise<DatosFacult
   return { tareas, facultades: [...nombres].sort((a, b) => a.localeCompare(b, "es")) };
 }
 
-/** Facultad con cifras en más tareas (desempata por orden alfabético): sirve de selección inicial. */
-export function facultadInicial(d: DatosFacultades): string {
-  let mejor = "";
-  let max = -1;
-  for (const f of d.facultades) {
-    const n = d.tareas.filter((t) => t.porGrupo.has(f)).length;
-    if (n > max) { mejor = f; max = n; }
-  }
-  return mejor;
-}
-
 // ---------------------------------------------------------------------------
 // Nivel programa
 // ---------------------------------------------------------------------------
@@ -101,17 +90,6 @@ export async function cargarProgramas(signal: AbortSignal): Promise<DatosProgram
   }
   const programas = [...mapa.values()].sort((a, b) => a.facultad.localeCompare(b.facultad, "es") || a.nombre.localeCompare(b.nombre, "es"));
   return { tareas, programas };
-}
-
-/** Programa con cifras en más tareas (desempata por el orden de la lista): selección inicial. */
-export function programaInicial(d: DatosProgramas): string {
-  let mejor = "";
-  let max = -1;
-  for (const p of d.programas) {
-    const n = d.tareas.filter((t) => t.porGrupo.has(p.codigo)).length;
-    if (n > max) { mejor = p.codigo; max = n; }
-  }
-  return mejor;
 }
 
 /** Programa por nombre y código entre paréntesis, como en el resto del módulo. */

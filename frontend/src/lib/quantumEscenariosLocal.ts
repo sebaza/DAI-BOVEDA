@@ -17,8 +17,8 @@ export const MENSAJES_LOCAL = {
   sinAlmacen: "No se pudo guardar en este navegador (el almacenamiento está lleno o bloqueado).",
   noExiste: "El escenario no existe en este navegador.",
   lleno: `Este navegador ya guarda ${MAX_ESCENARIOS} escenarios. Archive alguno para guardar otro.`,
-  archivoInvalido: "El archivo no es una exportación de escenarios de DAI Quantum.",
-  archivoNuevo: "El archivo fue creado con una versión más nueva de DAI Quantum y no se puede importar.",
+  archivoInvalido: "El archivo no es una exportación de escenarios de DAI Simulador.",
+  archivoNuevo: "El archivo fue creado con una versión más nueva de DAI Simulador y no se puede importar.",
 } as const;
 
 export interface Almacen { getItem(clave: string): string | null; setItem(clave: string, valor: string): void }

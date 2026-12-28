@@ -2,14 +2,15 @@
 
 // DAI Neural — panel del módulo: pestañas principales. Las ya visitadas siguen montadas (ocultas) para que
 // las selecciones no se pierdan al cambiar de pestaña.
-// Orden pensado como un relato para quien decide, en tres grupos: «Lo que pasó» (Histórico, Cohortes, Traslados), «Lo que viene»
-// (Proyecciones) y «Cuánto confiar» (Modelos, Modelo por facultad, Calidad de los datos).
+// Three groups, by how often a reader needs them: «Lo principal» (Histórico, Proyecciones), «En detalle» (Cohortes, Traslados)
+// and «Cuánto confiar» (Modelos, Modelo por facultad, Calidad de los datos).
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { esCancelacion, neuralApi } from "../lib/neural";
 import { escribirEnlace, leerEnlace } from "../lib/neuralEnlace";
-import { ACCIONES_NEURAL, ENCABEZADO_NEURAL, PROPOSITO_PESTANA, TERMINOS_MODULO, llenar } from "../lib/neuralLenguaSimple";
+import { SECCIONES, type SeccionHistorico } from "../lib/neuralHistoricoResumen";
+import { ACCIONES_NEURAL, ENCABEZADO_NEURAL, PROPOSITO_PESTANA, TERMINOS_MODULO, llenar, periodoLegible } from "../lib/neuralLenguaSimple";
 import { NeuralAceptacion } from "./NeuralAceptacion";
 import { NeuralCalidad } from "./NeuralCalidad";
 import { NeuralCohortes } from "./NeuralCohortes";
@@ -19,17 +20,17 @@ import { NeuralLoQueViene } from "./NeuralLoQueViene";
 import { NeuralModelos } from "./NeuralModelos";
 import { AvisoSeccionSinPoblacion, SELECCION_UCN, UCN, type SeleccionPoblacion } from "./NeuralSelectorPoblacion";
 import { NeuralTraslados } from "./NeuralTraslados";
-import { AceptacionRevocadaContext, Insignia, Pestanas, type PestanaDef } from "./NeuralUI";
+import { AceptacionRevocadaContext, CorteDatosContext, Insignia, Pestanas, type PestanaDef } from "./NeuralUI";
 
 type Vista = "historico" | "proyeccion" | "modelos" | "facultad" | "cohortes" | "traslados" | "calidad";
-const PASO = "Lo que pasó";
-const VIENE = "Lo que viene";
+const PRINCIPAL = "Lo principal";
+const DETALLE = "En detalle";
 const CONFIAR = "Cuánto confiar";
 const PESTANAS: readonly PestanaDef<Vista>[] = [
-  { id: "historico", label: "Histórico", grupo: PASO },
-  { id: "cohortes", label: "Cohortes", grupo: PASO },
-  { id: "traslados", label: "Traslados", grupo: PASO },
-  { id: "proyeccion", label: "Proyecciones", grupo: VIENE },
+  { id: "historico", label: "Histórico", grupo: PRINCIPAL },
+  { id: "proyeccion", label: "Proyecciones", grupo: PRINCIPAL },
+  { id: "cohortes", label: "Cohortes", grupo: DETALLE },
+  { id: "traslados", label: "Traslados", grupo: DETALLE },
   { id: "modelos", label: "Modelos", grupo: CONFIAR },
   { id: "facultad", label: "Modelo por facultad", grupo: CONFIAR },
   { id: "calidad", label: "Calidad de los datos", grupo: CONFIAR },
@@ -70,6 +71,10 @@ export function NeuralPanel() {
   const [rechazada, setRechazada] = useState(false);
   const alAceptar = useCallback(() => { setRechazada(false); setAceptada(true); }, []);
   const volverALaPuerta = useCallback(() => { setRechazada(true); setAceptada(false); }, []);
+  const [seccion, setSeccion] = useState<SeccionHistorico>("resumen");
+  // Latest data cut reported by a loaded tab (all tabs read the same publication).
+  const [corte, setCorte] = useState<string | null>(null);
+  const alCorte = useCallback((c: string | null | undefined) => { if (c) setCorte(c); }, []);
   const cambiar = (v: Vista) => {
     setVista(v);
     setVisitadas((s) => (s.has(v) ? s : new Set(s).add(v)));
@@ -85,20 +90,23 @@ export function NeuralPanel() {
       setVista(v);
       setVisitadas((s) => (s.has(v) ? s : new Set(s).add(v)));
     }
+    const s = SECCIONES.find((x) => x === e.seccion);
+    if (s) setSeccion(s);
     if (e.facultad || e.programa) setSeleccion({ facultad: e.facultad ?? UCN, programa: e.programa, nombrePrograma: null });
     setEnlaceLeido(true);
   }, []);
   useEffect(() => {
     if (!enlaceLeido) return;
     const consulta = escribirEnlace({
-      vista: vista === "historico" ? null : vista,
+      vista,
+      seccion,
       facultad: seleccion.facultad === UCN ? null : seleccion.facultad,
       programa: seleccion.programa,
     });
     window.history.replaceState(window.history.state, "", window.location.pathname + consulta);
-  }, [enlaceLeido, vista, seleccion.facultad, seleccion.programa]);
+  }, [enlaceLeido, vista, seccion, seleccion.facultad, seleccion.programa]);
   const contenido: Record<Vista, () => ReactNode> = {
-    historico: () => <NeuralLoQuePaso seleccion={seleccion} onSeleccion={setSeleccion} />,
+    historico: () => <NeuralLoQuePaso seleccion={seleccion} onSeleccion={setSeleccion} seccion={seccion} onSeccion={setSeccion} />,
     proyeccion: () => <NeuralLoQueViene seleccion={seleccion} onSeleccion={setSeleccion} />,
     modelos: () => <NeuralModelos onVerFacultades={() => cambiar("facultad")} />,
     facultad: () => <NeuralFacultades seleccion={seleccion} onSeleccion={setSeleccion} />,
@@ -110,15 +118,23 @@ export function NeuralPanel() {
     <div className="space-y-4">
       <div>
         <h1 className="portal-title text-2xl font-bold text-[var(--portal-fg)]">{ENCABEZADO_NEURAL.titulo}</h1>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-[var(--portal-muted)]">{ENCABEZADO_NEURAL.bajada}</p>
-        {publicadoEl ? <p className="mt-1 text-xs text-[var(--portal-muted)]">{llenar(ACCIONES_NEURAL.publicadoEl, { fecha: publicadoEl })}.</p> : null}
+        {/* On a phone the tab sentence below says the same; the first figure has to come sooner. */}
+        <p className="mt-1 hidden max-w-3xl text-sm leading-6 text-[var(--portal-muted)] sm:block">{ENCABEZADO_NEURAL.bajada}</p>
+        {corte || publicadoEl ? (
+          <p className="mt-1 text-xs text-[var(--portal-muted)]">
+            {[
+              corte ? llenar(ACCIONES_NEURAL.datosHasta, { periodo: periodoLegible(corte) }) : null,
+              publicadoEl ? llenar(ACCIONES_NEURAL.publicadoEl, { fecha: publicadoEl }) : null,
+            ].filter(Boolean).join(". ")}.
+          </p>
+        ) : null}
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-1.5" aria-label="Condiciones de uso del módulo">
+          <div className="hidden flex-wrap gap-1.5 sm:flex" aria-label="Condiciones de uso del módulo">
             <Insignia tono="azul">Solo lectura</Insignia>
             <Insignia>Sin nombres ni listas de estudiantes</Insignia>
           </div>
           <details data-no-imprimir className="group min-w-0 text-sm">
-            <summary className="cursor-pointer rounded-md px-1 py-3 font-semibold text-[var(--ucn-azul-claro)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
+            <summary className="cursor-pointer rounded-md px-1 py-1.5 font-semibold sm:py-3 text-[var(--ucn-azul-claro)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
               Palabras que se usan en este módulo
             </summary>
             <dl className="mt-2 grid max-w-3xl gap-x-6 gap-y-2 rounded-md border border-[var(--boveda-linea)] px-3 py-2 md:grid-cols-2">
@@ -130,7 +146,7 @@ export function NeuralPanel() {
               ))}
             </dl>
           </details>
-          <div data-acciones-neural data-no-imprimir role="group" aria-label={ACCIONES_NEURAL.etiqueta} className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          <div data-acciones-neural data-no-imprimir role="group" aria-label={ACCIONES_NEURAL.etiqueta} className="grid w-full grid-cols-2 items-center gap-2 sm:ml-auto sm:flex sm:w-auto sm:flex-wrap">
             <BotonCopiarEnlace />
             <button type="button" onClick={() => window.print()} className={BOTON_ACCION}>{ACCIONES_NEURAL.imprimir}</button>
           </div>
@@ -140,6 +156,7 @@ export function NeuralPanel() {
         <NeuralAceptacion onAceptada={alAceptar} trasRechazo={rechazada} onReintentar={alAceptar} />
       ) : (
         <AceptacionRevocadaContext.Provider value={volverALaPuerta}>
+        <CorteDatosContext.Provider value={alCorte}>
           <div data-no-imprimir>
             <Pestanas pestanas={PESTANAS} activa={vista} onCambio={cambiar} etiqueta="Secciones de DAI Neural" prefijo={PREFIJO} />
           </div>
@@ -160,6 +177,7 @@ export function NeuralPanel() {
               </div>
             ) : null,
           )}
+        </CorteDatosContext.Provider>
         </AceptacionRevocadaContext.Provider>
       )}
     </div>
@@ -167,7 +185,7 @@ export function NeuralPanel() {
 }
 
 const BOTON_ACCION =
-  "inline-flex min-h-11 items-center rounded-md border border-[var(--boveda-linea)] px-3 text-sm font-medium text-[var(--portal-fg)] transition hover:bg-white/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]";
+  "inline-flex min-h-11 flex-1 items-center justify-center rounded-md border border-[var(--boveda-linea)] px-2 text-xs font-medium sm:flex-none sm:px-3 sm:text-sm text-[var(--portal-fg)] transition hover:bg-white/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]";
 
 /** Hoy como «dd-mm-aaaa», el formato de fecha del módulo. */
 function hoyDdMmAaaa(): string {
@@ -228,7 +246,7 @@ function BotonCopiarEnlace() {
   return (
     <>
       <button type="button" onClick={copiar} className={BOTON_ACCION}>{ACCIONES_NEURAL.copiarEnlace}</button>
-      <span role="status" aria-live="polite" className="text-xs leading-5 text-[var(--portal-muted)]">{aviso ?? ""}</span>
+      <span role="status" aria-live="polite" className="col-span-2 row-start-2 empty:sr-only text-xs leading-5 text-[var(--portal-muted)]">{aviso ?? ""}</span>
     </>
   );
 }
@@ -238,7 +256,7 @@ function Proposito({ id }: { id: Vista }) {
   const t = PROPOSITO_PESTANA[id];
   return (
     <div className="max-w-3xl">
-      <p className="text-base leading-7 text-[var(--portal-fg)]">{t.proposito}</p>
+      <p className="text-sm leading-6 text-[var(--portal-fg)] sm:text-base sm:leading-7">{t.proposito}</p>
       <details className="mt-1 text-sm leading-6 text-[var(--portal-muted)]">
         <summary className="cursor-pointer py-2.5 font-semibold text-[var(--portal-fg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--ucn-azul-claro)]">
           {ENCABEZADO_NEURAL.comoLeerla}

@@ -10,6 +10,7 @@ import { esCancelacion } from "../lib/percepcion";
 
 import {
   percepcionApi,
+  revisionApi,
   type ComentarioCurar,
   type PublicacionCurar,
   type TemaAsignable,
@@ -51,9 +52,9 @@ export function PercepcionCuracion({ onCambio }: { onCambio: () => void }) {
     setError(null);
     try {
       const [t, p, c] = await Promise.all([
-        percepcionApi.curacionTemas(opts),
-        percepcionApi.curacionPublicaciones(opts),
-        percepcionApi.curacionComentarios(opts),
+        revisionApi.curacionTemas(opts),
+        revisionApi.curacionPublicaciones(opts),
+        revisionApi.curacionComentarios(opts),
       ]);
       setTemas(t.items);
       setPubs(p.items);

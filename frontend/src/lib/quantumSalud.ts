@@ -20,6 +20,9 @@ export function referenciaElegida(s: ResultadoSalud, anio: number | null): Refer
 /** Hay algo que mostrar: el resultado trae al menos una referencia. */
 export const haySalud = (r: Pick<ResultadoEjecucion, "salud">): r is { salud: ResultadoSalud } => !!r.salud && r.salud.referencias.length > 0;
 
+/** The scenario result of year `u` is a surplus with one reference year and a deficit with another. */
+export const signoDepende = (s: ResultadoSalud, u: number): boolean => s.referencias.some((r) => r.escenario.resultado[u] < 0) && s.referencias.some((r) => r.escenario.resultado[u] > 0);
+
 const palabra = (v: number): string => (v < 0 ? TX.palabras.deficit : TX.palabras.superavit);
 /** «superávit de 1.200 M$» / «déficit de 300 M$» (la cifra va sin signo: el signo lo dice la palabra). */
 const conPalabra = (pesos: number): string => poner(TX.base, { palabra: palabra(pesos), x: enMillones(Math.abs(pesos)) });

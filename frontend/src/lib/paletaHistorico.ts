@@ -1,43 +1,54 @@
-// «Histórico»: colores de las gráficas nuevas (tema oscuro, superficie #20242a). Los cinco categóricos pasaron el validador de paleta sobre #20242a; los cuatro tonos ordinales son una rampa (el validador categórico no aplica) y todos llegan a 3:1 contra la superficie y se oscurecen en orden.
-// las asignaciones de abajo también, leídas en el orden en que se dibujan (el validador mide los vecinos).
-import type { HistEmbudo, HistGeneracionResultado } from "./neural";
+// Neural chart colours (dark theme, surface #20242a). One colour per outcome in every chart. The five outcome colours passed the
+// palette validator on #20242a, colour-blind safe, in this order: graduated, enrolled, changed programme, left UCN, eliminated.
+import type { HistEmbudo, HistGeneracionResultado, TareaId } from "./neural";
 import { PALETA } from "./paleta";
 
-/** Azul, naranja, aqua, amarillo, magenta. */
-export const CATEGORICO = ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181"] as const;
-/** Azul ordinal: a tiempo → después. */
-export const TRAMOS_TIEMPO = ["#a9cbf4", "#78aaec", "#4a8be2", "#2670c4"] as const;
+export const COLOR_EGRESADOS = "#199e70";
+export const COLOR_MATRICULADOS = "#3987e5";
+export const COLOR_CAMBIO = "#c98500";
+export const COLOR_DEJARON = "#9085e9";
+export const COLOR_ELIMINADOS = "#d95926";
+/** Failed courses: not one of the five outcomes, so it has its own colour. */
+export const COLOR_REPROBACION = "#d55181";
 
-export const COLOR_NEURAL: string = CATEGORICO[0];
-export const COLOR_SIES: string = CATEGORICO[1];
+/** Ordinal green ramp for graduation timing: on time → later. */
+export const TRAMOS_TIEMPO = ["#b3e8d4", "#74ceac", "#35b287", "#1b8a63"] as const;
 
-/** Orden de la barra: egresados, matriculados, cambio de programa, dejaron la UCN, eliminados. Los vecinos pasan el validador (matriculados y dejaron cambian de ficha
- *  respecto del reparto por orden para que naranja no quede junto a magenta ni a amarillo). */
+export const COLOR_NEURAL: string = COLOR_MATRICULADOS;
+/** The official SIES series: neutral and dashed, so it is not read as an outcome. */
+export const COLOR_SIES: string = PALETA.fg;
+
+/** Colour of the event each model task is about. */
+export const COLOR_TAREA: Record<TareaId, string> = {
+  t1: COLOR_DEJARON, t2: COLOR_REPROBACION, t3: COLOR_EGRESADOS, t4: COLOR_CAMBIO, t5: COLOR_ELIMINADOS, t6: PALETA.azulClaro,
+};
+
+/** Bar order: graduated, enrolled, changed programme, left UCN, eliminated. */
 export const COLORES_EMBUDO: Record<keyof HistEmbudo, string> = {
-  egresados: CATEGORICO[0],
-  matriculados: CATEGORICO[4],
-  cambio_programa: CATEGORICO[3],
-  dejaron_ucn: CATEGORICO[2],
-  eliminados: CATEGORICO[1],
+  egresados: COLOR_EGRESADOS,
+  matriculados: COLOR_MATRICULADOS,
+  cambio_programa: COLOR_CAMBIO,
+  dejaron_ucn: COLOR_DEJARON,
+  eliminados: COLOR_ELIMINADOS,
   sin_informacion: PALETA.neutro,
 };
 
-/** Las tres partes de quien aún no tiene egreso, salida ni cambio (generaciones en curso): tonos neutros de la paleta (claro, medio, oscuro), sin color de acento, porque ninguna es un resultado todavía. */
-const NEUTROS_EN_CURSO: Record<"matriculado_en_plazo" | "matriculado_sobre_plazo" | "sin_matricula_actual", string> = {
+/** Generations still in progress: three neutral tones, because none of them is an outcome yet (a second blue read as «siguen matriculados»). */
+const EN_CURSO: Record<"matriculado_en_plazo" | "matriculado_sobre_plazo" | "sin_matricula_actual", string> = {
   matriculado_en_plazo: PALETA.muted,
   matriculado_sobre_plazo: PALETA.neutro,
   sin_matricula_actual: "#6B7079", // 3.1:1 on the #20242a surface (the line tone #343A42 was 1.4:1, invisible)
 };
 
-/** Color de cada parte del resultado de una generación: las del embudo usan el de la portada; las tres en curso y «sin información» van en neutros. */
+/** Colour of each part of a generation's result: the funnel parts use the funnel colours. */
 export function colorParteGeneracion(k: keyof HistGeneracionResultado): string {
   if (k === "sin_informacion") return PALETA.neutro;
-  return k in NEUTROS_EN_CURSO ? NEUTROS_EN_CURSO[k as keyof typeof NEUTROS_EN_CURSO] : COLORES_EMBUDO[k as keyof HistEmbudo];
+  return k in EN_CURSO ? EN_CURSO[k as keyof typeof EN_CURSO] : COLORES_EMBUDO[k as keyof HistEmbudo];
 }
 
-/** Orden de la leyenda: cambio de programa, deja la UCN, eliminado. Mismos colores que en el embudo. */
+/** Legend order: changed programme, left UCN, eliminated. Same colours as the funnel. */
 export const COLORES_SEMESTRES = {
-  cambio: CATEGORICO[3],
-  dejaUcn: CATEGORICO[2],
-  eliminado: CATEGORICO[1],
+  cambio: COLOR_CAMBIO,
+  dejaUcn: COLOR_DEJARON,
+  eliminado: COLOR_ELIMINADOS,
 } as const;

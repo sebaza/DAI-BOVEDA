@@ -32,7 +32,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useSolicitudVigente } from "../lib/solicitud";
-import { esCancelacion } from "../lib/percepcion";
+import { esCancelacion, esEquipoDai } from "../lib/percepcion";
+import { num } from "../lib/percepcionFormato";
 
 import {
   percepcionApi,
@@ -48,7 +49,7 @@ function costoLegible(usd: number | null): string {
   if (usd === null || usd === undefined) return "";
   // Son milésimas de dólar: con 2 decimales se ve "0,00" y parece gratis por error
   // de redondeo, no por ser barato. Cuatro decimales dicen la verdad.
-  return `US$ ${usd.toFixed(4)}`;
+  return `US$ ${num(usd, 4)}`;
 }
 
 function cuandoLegible(iso: string | null): string {
@@ -121,6 +122,9 @@ export function PercepcionResumenSemanal() {
   const [regenerando, setRegenerando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leerMas, setLeerMas] = useState(false);
+  // Model name and cost are internal: DAI team only (never in Pages).
+  const [equipo, setEquipo] = useState(false);
+  useEffect(() => { setEquipo(esEquipoDai()); }, []);
 
   // El catálogo se pide UNA vez: es lectura pura, no gasta tokens, y sin él la
   // navegación tendría que adivinar a qué semanas puede saltar.
@@ -255,8 +259,8 @@ export function PercepcionResumenSemanal() {
           </>
         ) : null}
         . Lo escribe un modelo a partir de los datos ya agregados de este tablero —
-        interpreta, no calcula: todas las cifras salen de los mismos conteos que ves
-        más abajo. Se regenera cuando entran datos nuevos, no en cada visita.
+        interpreta, no calcula: todas las cifras salen de los mismos conteos de esta
+        pantalla. Se regenera cuando entran datos nuevos, no en cada visita.
       </TituloBloque>
 
       {data.texto ? (
@@ -286,7 +290,7 @@ export function PercepcionResumenSemanal() {
       {/* Avisos que cambian cómo hay que leer el texto. */}
       {data.cifras_dudosas?.length ? (
         <p className="mt-3 rounded-md border border-[var(--alerta-media)] bg-[var(--ucn-tierra-suave)] px-3 py-2 text-sm leading-5 text-ucn-tierra-clara">
-          <strong>Revisa antes de citar.</strong> El texto menciona cifras que no están
+          <strong>Revise antes de citar.</strong> El texto menciona cifras que no están
           en los datos de la semana ({data.cifras_dudosas.slice(0, 5).join(", ")}). El
           resto del tablero no está afectado: es este párrafo el que hay que verificar.
         </p>
@@ -300,7 +304,7 @@ export function PercepcionResumenSemanal() {
       {pocaEvidencia ? (
         <p className="mt-3 rounded-md border border-white/10 bg-white/5 px-3 py-2 text-sm leading-5 text-slate-400">
           Solo {nro(data.n_comentarios)} comentarios en la semana (el módulo pide{" "}
-          {N_MIN_EVIDENCIA} para afirmar algo de una unidad). Léelo como indicio, no
+          {N_MIN_EVIDENCIA} para afirmar algo de una unidad). Léalo como indicio, no
           como medición.
         </p>
       ) : null}
@@ -309,8 +313,8 @@ export function PercepcionResumenSemanal() {
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/5 pt-3 text-sm text-slate-500">
         {data.hay_datos ? <span>{nro(data.n_comentarios)} comentarios</span> : null}
         {data.generado_en ? <span>· generado {cuandoLegible(data.generado_en)}</span> : null}
-        {data.modelo ? <span>· {data.modelo}</span> : null}
-        {data.costo_usd !== null ? <span>· {costoLegible(data.costo_usd)}</span> : null}
+        {equipo && data.modelo ? <span>· {data.modelo}</span> : null}
+        {equipo && data.costo_usd !== null ? <span>· {costoLegible(data.costo_usd)}</span> : null}
         {data.desde_cache && !data.desactualizado ? (
           <span
             className="text-slate-400"

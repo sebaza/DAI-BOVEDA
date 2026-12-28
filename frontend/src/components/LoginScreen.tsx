@@ -154,7 +154,7 @@ export function LoginScreen({ aviso, onAuthenticated }: LoginScreenProps) {
         <div className="mt-6 flex flex-col gap-4">
           {errorConfig ? (
             <div className="flex flex-col gap-3 rounded-md border border-dashed border-[var(--portal-line)] p-4 text-sm text-[var(--portal-muted)]">
-              <span>No se pudo leer la configuración de acceso. Revisa que el servidor esté en marcha.</span>
+              <span>No se pudo leer la configuración de acceso. Revise que el servidor esté en marcha.</span>
               <button
                 type="button"
                 onClick={() => setReintento((n) => n + 1)}
@@ -189,7 +189,7 @@ export function LoginScreen({ aviso, onAuthenticated }: LoginScreenProps) {
               ) : (
                 <p className="rounded-md border border-dashed border-[var(--portal-line)] p-4 text-sm text-[var(--portal-muted)]">
                   {config.dev_login_enabled
-                    ? "Google no está configurado (falta GOOGLE_CLIENT_ID). Puedes entrar en modo desarrollo."
+                    ? "Google no está configurado (falta GOOGLE_CLIENT_ID). Puede entrar en modo desarrollo."
                     : "El inicio de sesión con Google no está configurado en el servidor."}
                 </p>
               )}
